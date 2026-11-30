@@ -117,9 +117,9 @@ function Get-LoomCatalog {
                 -Display "cargo build --locked --release -p loom-daemon -p loom-cli -p loom-plugin-cli" `
                 -LogName "build-01.log"
             New-CommandSpec -Executable "cmd.exe" `
-                -Arguments @("/d", "/c", "npm ci") `
+                -Arguments @("/d", "/c", "npm ci --no-audit --no-fund --prefer-offline") `
                 -WorkingDirectory (Join-Path $repoRoot "apps\desktop") `
-                -Display "npm ci" `
+                -Display "npm ci --no-audit --no-fund --prefer-offline" `
                 -LogName "build-02.log"
             New-CommandSpec -Executable "cmd.exe" `
                 -Arguments @("/d", "/c", "npm run tauri build -- --no-bundle") `

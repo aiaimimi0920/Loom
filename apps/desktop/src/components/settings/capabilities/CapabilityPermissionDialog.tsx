@@ -52,7 +52,7 @@ export function CapabilityPermissionDialog({
         <footer className="n-dialog-actions">
           <Button type="button" disabled={busy} onClick={onCancel}>{t("settings.capabilities.review.cancel")}</Button>
           <Button ref={confirmRef} variant="primary" type="button" loading={busy} onClick={onConfirm}>
-            {busy ? t("settings.capabilities.review.processing") : t(ACTION_LABEL_KEYS[review.action])}
+            {t(ACTION_LABEL_KEYS[review.action])}
           </Button>
         </footer>
     </Dialog>

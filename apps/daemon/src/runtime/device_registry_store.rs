@@ -59,6 +59,7 @@ struct DeviceRegistryStore {
     challenges: BTreeMap<String, DeviceSessionChallenge>,
     sessions: BTreeMap<String, ActiveDeviceSession>,
     locales: otter_locale::Store,
+    shortcuts: otter_shortcuts::Store,
 }
 
 const DEVICE_CHALLENGE_TTL_MILLIS: u64 = 60_000;
@@ -205,6 +206,7 @@ impl DeviceRegistryStore {
             challenges: BTreeMap::new(),
             sessions: BTreeMap::new(),
             locales: otter_locale::Store::default(),
+            shortcuts: Default::default(),
         };
         if let Err(error) = store.expire_pending_pairings(now) {
             // The cleanup restores every record; readable authorization state is
@@ -440,6 +442,7 @@ impl DeviceRegistryStore {
 
     fn revoke_device_sessions(&mut self, device_id: &str) {
         self.locales.revoke(device_id);
+        self.shortcuts.revoke(device_id);
         self.sessions.retain(|_, session| {
             if session.device_id == device_id {
                 session.revoked.store(true, Ordering::SeqCst);

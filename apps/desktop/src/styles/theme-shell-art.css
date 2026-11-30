@@ -21,6 +21,6 @@
 }
 
 code {
-  background: var(--loom-theme-control-hover);
-  color: inherit;
+  background: transparent;
+  color: var(--loom-theme-muted);
 }

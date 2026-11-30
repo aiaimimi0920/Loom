@@ -17,8 +17,8 @@
 .mcp-hub__pagination-summary {
   flex: 0 0 auto;
   color: var(--loom-theme-muted);
-  font-size: 0.76rem;
-  font-weight: 800;
+  font-size: 0.75rem;
+  font-weight: 500;
 }
 
 .mcp-hub__pagination-controls {

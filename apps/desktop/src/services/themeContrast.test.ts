@@ -169,7 +169,14 @@ test("functional graphics and product marks use theme-aware colors", () => {
   assert.match(appSource, /stroke="var\(--loom-brand-primary\)"/);
   assert.match(appSource, /stroke="var\(--loom-brand-secondary\)"/);
   assert.match(styleSource, /\.rail-item__icon \{[^}]*color: inherit;/);
-  assert.match(styleSource, /\.settings-section__icon \{[\s\S]*?color: var\(--loom-theme-accent-text\);/);
+  assert.match(
+    styleSource,
+    /\.settings-section__icon,\s*\.settings-group-band svg,\s*\.otter-shortcut-group__heading svg \{[^}]*color: var\(--loom-theme-muted\);/,
+  );
+  assert.match(
+    styleSource,
+    /\.otter-shortcut-group\[open\] > summary svg \{[\s\S]*?color: var\(--loom-theme-accent-text\);/,
+  );
 });
 
 test("shared application surfaces consume semantic theme aliases", () => {

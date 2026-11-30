@@ -84,7 +84,7 @@ New-Item -ItemType Directory -Force -Path $stagingRoot | Out-Null
 if ($env:CARGO_TARGET_DIR -and $env:CARGO_TARGET_DIR -notmatch '^[A-Za-z]:[\\/]') {
     throw 'Framework builds require an absolute local CARGO_TARGET_DIR.'
 }
-$cargoArguments = @("build", "--manifest-path", $runtimeHostManifest)
+$cargoArguments = @("build", "--locked", "--manifest-path", $runtimeHostManifest)
 if ($Configuration -eq "Release") {
     $cargoArguments += "--release"
 }

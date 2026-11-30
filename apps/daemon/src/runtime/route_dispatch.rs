@@ -244,14 +244,16 @@ fn route(
             return response;
         }
     }
-    if let Some(response) = otter_locale::handle(
-        request,
-        route_path,
-        authenticated_device_id.as_deref(),
-        admin_authenticated,
-        device_registry,
-    ) {
-        return response;
+    for handle in [otter_locale::handle, otter_shortcuts::handle] {
+        if let Some(response) = handle(
+            request,
+            route_path,
+            authenticated_device_id.as_deref(),
+            admin_authenticated,
+            device_registry,
+        ) {
+            return response;
+        }
     }
     if let Some(response) = local_art::route(
         request,

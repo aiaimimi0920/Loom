@@ -48,7 +48,6 @@ export function McpServicesPanel({
             const snapshot = testSnapshots[server.id];
             const busy = busyServerId === server.id;
             const stateLabel = enabled ? t("mcp.status.enabled") : t("mcp.status.disabled");
-            const descriptionText = server.description || t("mcp.service.noDescription");
             return (
               <Panel
                 className="mcp-card mcp-service-card"
@@ -65,9 +64,11 @@ export function McpServicesPanel({
                   </span>
                 </div>
                 <div className="mcp-card__body">
-                  <p className="mcp-card__description" title={descriptionText}>
-                    {descriptionText}
-                  </p>
+                  {server.description ? (
+                    <p className="mcp-card__description" title={server.description}>
+                      {server.description}
+                    </p>
+                  ) : null}
                   <p
                     className="mcp-card__identity"
                     title={
@@ -115,9 +116,7 @@ export function McpServicesPanel({
                           ? t("mcp.service.credentialConfigured")
                           : t("mcp.service.credentialRequired")}
                       </Badge>
-                    ) : (
-                      <Badge role="status">{t("mcp.service.credentialNotNeeded")}</Badge>
-                    )}
+                    ) : null}
                   </div>
                   {server.usageCount ? (
                     <p className="mcp-card__usage">{tf("mcp.service.usedByArts", { count: server.usageCount })}</p>
@@ -156,7 +155,7 @@ export function McpServicesPanel({
                     <ActionTooltip label={enabled ? t("mcp.action.disable") : t("mcp.action.enable")}>
                       <IconButton
                         compact
-                        variant={enabled ? "positive" : "quiet"}
+                        variant="quiet"
                         label={
                           enabled
                             ? tf("mcp.action.disableFor", { name: server.name })
@@ -171,7 +170,8 @@ export function McpServicesPanel({
                     <ActionTooltip label={t("mcp.action.delete")}>
                       <IconButton
                         compact
-                        variant="danger"
+                        variant="quiet"
+                        className="mcp-card__delete-action"
                         label={tf("mcp.action.deleteFor", { name: server.name })}
                         disabled={operationBusy}
                         onClick={() => onRemove(server)}

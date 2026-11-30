@@ -1,16 +1,17 @@
-// Composes managed-device cards and dialogs around the application-owned controller.
-import { Badge, Button, EmptyState } from "@neuro/ui";
+// Composes managed-device rows and dialogs inside the Gateway-style single-sheet device workspace.
+import { Badge, Button, EmptyState, Notice } from "@neuro/ui";
 import { useRef } from "react";
 import { useUiText } from "../../i18n/index.ts";
+import { formatManagedDeviceAddress } from "../../services/managedDeviceGroups.ts";
 import { ShellIcon } from "../app/appShell";
 import { ManagedDeviceDialogs } from "./ManagedDeviceDialogs";
-import { deviceKindLabels, useManagedDevicesController } from "./useManagedDevicesController";
+import { useManagedDevicesController } from "./useManagedDevicesController";
 
 export function ManagedDevicesPanel(props: { baseUrl: string; online: boolean }) {
   const { t, tf } = useUiText();
   const controller = useManagedDevicesController(props);
   const {
-    devices,
+    deviceGroups,
     pending,
     loading,
     editingDevice,
@@ -18,43 +19,55 @@ export function ManagedDevicesPanel(props: { baseUrl: string; online: boolean })
     setSelectedPendingIds,
     setApprovalDialogOpen,
   } = controller;
+  const containerRef = useRef<HTMLDivElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
-  const visibleDevices = devices.filter((device) => !device.isLocal)
-    .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+  const addressLabels = {
+    localOtter: t("devices.managed.addressLocalOtter"),
+    otterSession: t("devices.managed.addressOtterSession"),
+  };
   return (
-    <div className="loom-managed-devices">
-      <div className="loom-managed-devices__toolbar">
-        <div className="loom-managed-devices__title">
-          <h2>{t("devices.managed.heading")}</h2>
-          <Badge>{tf("devices.managed.countBadge", { count: visibleDevices.length })}</Badge>
-        </div>
-        <div className="loom-managed-devices__actions">
-          <Button
-            ref={createButton}
-            variant="quiet"
-            onClick={() => {
-              setSelectedPendingIds([]);
-              setApprovalDialogOpen(true);
-            }}
-          >
-            {t("devices.managed.approveDevices")} {pending.length > 0 ? <Badge tone="warning">{pending.length}</Badge> : null}
-          </Button>
-        </div>
-      </div>
+    <div className="loom-managed-devices" ref={containerRef} tabIndex={-1}>
+      <header className="settings-group-band">
+        <span className="settings-group-band__title">
+          <ShellIcon kind="device" />
+          <strong>{t("devices.tabs.devices")}</strong>
+        </span>
+        {pending.length > 0 ? (
+          <div className="loom-managed-devices__pending-actions">
+            <span className="loom-managed-devices__pending-count">
+              {tf("devices.managed.dialog.pendingBadge", { count: pending.length })}
+            </span>
+            <Button
+              ref={createButton}
+              compact
+              variant="primary"
+              onClick={() => {
+                setSelectedPendingIds([]);
+                setApprovalDialogOpen(true);
+              }}
+            >
+              {t("devices.managed.approveDevices")}
+            </Button>
+          </div>
+        ) : null}
+      </header>
       {loading ? (
-        <div role="status">
-          <EmptyState title={t("devices.managed.loading")} />
+        <Notice role="status">{t("devices.managed.loading")}</Notice>
+      ) : deviceGroups.length === 0 ? (
+        <div className="loom-device-sheet__empty">
+          <EmptyState title={t("devices.managed.empty")} compact />
         </div>
-      ) : visibleDevices.length === 0 ? (
-        <EmptyState title={t("devices.managed.empty")} />
       ) : (
-        <div className="loom-managed-devices__grid">
-          {visibleDevices.map((device) => {
-            const selected = editingDevice?.id === device.id;
+        <div className="loom-managed-devices__list">
+          {deviceGroups.map((group) => {
+            const device = group.primary;
+            const selected = Boolean(editingDevice && group.memberIds.includes(editingDevice.id));
             const enabled = device.enabled ?? true;
+            const displayAddress = formatManagedDeviceAddress(device.address, addressLabels);
             return (
               <Button
-                key={device.id}
+                key={group.key}
+                variant="quiet"
                 className="loom-managed-device"
                 aria-pressed={selected}
                 onClick={() => setEditingDevice({ ...device, enabled })}
@@ -62,20 +75,19 @@ export function ManagedDevicesPanel(props: { baseUrl: string; online: boolean })
                 <span className="loom-managed-device__icon" aria-hidden="true">
                   <ShellIcon kind="device" />
                 </span>
-                <span className="loom-managed-device__body">
-                  <span className="loom-managed-device__heading">
-                    <strong title={device.name}>{device.name}</strong>
-                    <Badge tone={device.online ? "success" : "neutral"}>
-                      {!enabled
-                        ? t("devices.status.disabled")
-                        : device.online
-                          ? t("devices.status.online")
-                          : t("devices.status.offline")}
-                    </Badge>
+                <span className="loom-managed-device__identity">
+                  <strong title={device.name}>{device.name}</strong>
+                  <span className="loom-managed-device__address" title={device.address}>
+                    {displayAddress}
                   </span>
-                  {!device.isLocal ? <span>{deviceKindLabels[device.kind]}</span> : null}
-                  <code title={device.address}>{device.address}</code>
                 </span>
+                <Badge tone={device.online ? "success" : "neutral"}>
+                  {!enabled
+                    ? t("devices.status.disabled")
+                    : device.online
+                      ? t("devices.status.online")
+                      : t("devices.status.offline")}
+                </Badge>
               </Button>
             );
           })}
@@ -84,7 +96,9 @@ export function ManagedDevicesPanel(props: { baseUrl: string; online: boolean })
       <ManagedDeviceDialogs
         controller={controller}
         resolveReturnFocus={(target) =>
-          target?.isConnected && !target.closest("[hidden], [inert]") ? target : createButton.current
+          target?.isConnected && !target.closest("[hidden], [inert]")
+            ? target
+            : (createButton.current ?? containerRef.current)
         }
       />
     </div>

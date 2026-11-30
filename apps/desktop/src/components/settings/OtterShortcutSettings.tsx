@@ -8,14 +8,14 @@ export function OtterShortcutSettings({ controller }: { controller: ReturnType<t
   const { t, tf } = useUiText();
   const { availableArtToolById, availableArtTools, draft, openShortcutEditor, openQuickBindingEditor,
     openShortcutGroups, resolveShortcutKeys, setDraft, toggleShortcutGroup } = controller;
-  return <div className="otter-shortcut-groups">
+  return <div className="otter-shortcut-groups" data-setting-id="otter-shortcuts" tabIndex={-1}>
     {HOOK_SHORTCUT_GROUPS.map(group => {
       const open = openShortcutGroups.has(group.id);
       return <Disclosure key={group.id} className="otter-shortcut-group" open={open} onOpenChange={() => toggleShortcutGroup(group.id)}
         title={<h3 className="otter-shortcut-group__heading"><OtterShortcutGroupIcon kind={group.icon} /><span>{group.label}</span></h3>}>
         {open ? <div className="otter-shortcut-list">
           {group.items.map(item => <div className="otter-shortcut-row" key={item.id}>
-            <span className="otter-shortcut-row__text"><strong>{item.label}</strong><small>{item.description}</small></span>
+            <span className="otter-shortcut-row__text"><strong>{item.label}</strong></span>
             {item.sourceId ? <Button compact variant="quiet" className="otter-shortcut-row__keys" aria-label={tf("settings.shortcuts.editShortcutAria", { label: item.label })}
               onClick={() => openShortcutEditor(item)}><ShortcutKeySequence shortcuts={resolveShortcutKeys(item)} /></Button>
               : <span className="otter-shortcut-row__keys" aria-label={tf("settings.shortcuts.gestureAria", { label: item.label })}><ShortcutKeySequence shortcuts={item.keys} /></span>}
@@ -25,7 +25,7 @@ export function OtterShortcutSettings({ controller }: { controller: ReturnType<t
               const tool = availableArtToolById.get(binding.art)!;
               const toolLabel = tool.name || tool.id;
               return <div className="otter-shortcut-row otter-shortcut-row--art-binding" key={binding.id}>
-                <span className="otter-shortcut-row__text"><strong>{toolLabel}</strong><small>{t("settings.shortcuts.quickAddArtDescription")}</small></span>
+                <span className="otter-shortcut-row__text"><strong>{toolLabel}</strong></span>
                 <span className="otter-quick-binding-actions">
                   <Button compact variant="quiet" className="otter-shortcut-row__keys" aria-label={tf("settings.shortcuts.editShortcutAria", { label: toolLabel })}
                     onClick={() => openQuickBindingEditor(binding)}><ShortcutKeySequence shortcuts={splitShortcutAlternatives(binding.key)} /></Button>
@@ -37,7 +37,9 @@ export function OtterShortcutSettings({ controller }: { controller: ReturnType<t
                 </span>
               </div>;
             })}
-            <Button compact className="otter-shortcut-add-art" disabled={!availableArtTools.length} onClick={() => openQuickBindingEditor()}>{t("settings.shortcuts.addArtShortcut")}</Button>
+            <div className="otter-shortcut-add-row">
+              <Button compact className="otter-shortcut-add-art" disabled={!availableArtTools.length} onClick={() => openQuickBindingEditor()}>{t("settings.shortcuts.addArtShortcut")}</Button>
+            </div>
           </> : null}
         </div> : null}
       </Disclosure>;

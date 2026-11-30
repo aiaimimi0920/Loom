@@ -72,31 +72,7 @@ pub fn run() {
                 let icon = tauri::image::Image::from_bytes(include_bytes!("../../icons/icon.png"))?;
                 window.set_icon(icon)?;
             }
-            let show_item = MenuItem::with_id(app, "show", "Show Loom", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
-            let mut tray_builder = TrayIconBuilder::with_id("loom")
-                .menu(&tray_menu)
-                .tooltip("Loom")
-                .show_menu_on_left_click(true)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.unminimize();
-                            let _ = window.set_focus();
-                        }
-                    }
-                    "quit" => {
-                        begin_desktop_exit();
-                        app.exit(0);
-                    }
-                    _ => {}
-                });
-            if let Some(icon) = app.default_window_icon().cloned() {
-                tray_builder = tray_builder.icon(icon);
-            }
-            app.manage(tray_builder.build(app)?);
+            tray::setup_tray(app.handle())?;
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -120,6 +96,7 @@ pub fn run() {
             diagnostics::open_external_url,
             diagnostics::open_mcp_source_url,
             loom_cache::apply_loom_general_settings,
+            tray::set_loom_tray_language,
             loom_cache::get_loom_cache_snapshot,
             loom_cache::apply_loom_cache_settings,
             loom_cache::clear_loom_cache,

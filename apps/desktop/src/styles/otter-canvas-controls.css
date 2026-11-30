@@ -2,7 +2,7 @@
 
 .otter-canvas-thumbnail {
   display: grid;
-  gap: 14px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -14,10 +14,37 @@
 .otter-canvas-toolbar {
   display: flex;
   min-width: 0;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
+.neuro-root .otter-canvas-toolbar .n-field {
+  gap: 4px;
+}
+
+.neuro-root .otter-canvas-toolbar .n-field > label {
+  color: var(--loom-theme-muted);
+  font-size: 0.7rem;
+  font-weight: 550;
+}
+
+.neuro-root .otter-canvas-toolbar select.n-input {
+  height: 30px;
+  min-height: 30px;
+  padding-block: 4px;
+  font-size: 0.78125rem;
+  line-height: 20px;
+}
+
+.neuro-root .otter-canvas-toolbar .n-button {
+  min-height: 30px;
+  height: 30px;
+  padding-inline: 10px;
+  font-size: 0.78125rem;
 }
 
 .otter-canvas-toolbar__controls {
@@ -25,15 +52,15 @@
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   gap: 10px;
   margin-left: auto;
 }
 
 .otter-canvas-workflow-select {
-  flex: 1 1 220px;
+  flex: 0 1 320px;
   min-width: 0;
-  max-width: 100%;
+  max-width: 320px;
 }
 
 .otter-canvas-workflow-actions {
@@ -41,7 +68,7 @@
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   gap: 6px;
 }
 
@@ -83,7 +110,7 @@
 .otter-canvas-node-props__title {
   margin: 0 0 10px;
   font-size: 0.82rem;
-  font-weight: 800;
+  font-weight: 650;
 }
 
 .otter-canvas-node-props__grid {
@@ -107,7 +134,7 @@
 .otter-canvas-node-props__row dt {
   flex: 0 0 auto;
   font-size: 0.74rem;
-  font-weight: 700;
+  font-weight: 550;
   color: var(--loom-theme-muted);
 }
 
@@ -145,7 +172,7 @@
 .otter-canvas-workflow-io__title {
   margin: 0;
   font-size: calc(14rem / 16);
-  font-weight: 800;
+  font-weight: 650;
 }
 
 .otter-canvas-workflow-io__action {
@@ -175,7 +202,7 @@
 .otter-canvas-workflow-io__label {
   margin: 0;
   font-size: 0.74rem;
-  font-weight: 700;
+  font-weight: 550;
   color: var(--loom-theme-muted);
 }
 
@@ -239,7 +266,7 @@
 .otter-canvas-param-expose__node {
   margin: 0;
   font-size: calc(13rem / 16);
-  font-weight: 800;
+  font-weight: 650;
   overflow-wrap: anywhere;
 }
 
@@ -277,12 +304,11 @@
 .otter-canvas-surface {
   position: relative;
   width: 100%;
+  max-width: min(100%, calc((100dvh - 168px) * 1000 / 620));
   overflow: hidden;
-  border: 1px solid rgba(17, 22, 20, 0.2);
-  border-radius: 16px;
-  background:
-    radial-gradient(circle at 12% 12%, color-mix(in srgb, var(--loom-theme-accent) 18%, transparent), transparent 22%),
-    linear-gradient(135deg, #101722, #18252b 58%, #11171d);
+  border: 1px solid var(--loom-theme-line);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #080b10, #0b0f16);
   isolation: isolate;
   /* The canvas is a browser surface, so a drag would otherwise text/image-select
      nodes and flash them blue. Disable selection across the whole canvas. */

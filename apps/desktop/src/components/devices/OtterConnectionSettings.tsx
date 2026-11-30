@@ -95,22 +95,39 @@ export function OtterConnectionSettings({ baseUrl, online }: { baseUrl: string; 
     if (draft) setDraft({ ...draft, ...patch });
     setNotice("");
   };
+  const policyDirty = Boolean(
+    view &&
+      draft &&
+      (draft.name !== view.loom.name ||
+        draft.approval !== view.loom.approval ||
+        passwordEnabled !== view.loom.passwordRequired ||
+        (passwordEnabled && password.length > 0)),
+  );
   return (
     <section
       className="loom-device-settings otter-connection-settings"
       aria-label={t("devices.otterConnection.ariaLabel")}
       aria-busy={busy || undefined}
     >
-      <header>
-        <h2>{t("devices.otterConnection.heading")}</h2>
-        <code title={view?.loom.loomId}>{view?.loom.loomId ?? "-"}</code>
+      <header className="settings-group-band">
+        <span className="settings-group-band__title">
+          <h2>{t("devices.otterConnection.heading")}</h2>
+        </span>
       </header>
-      {!online && <Notice tone="warning">{t("devices.otterConnection.offlineNotice")}</Notice>}
-      {error && <Notice tone="danger">{error}</Notice>}
-      {notice && <Notice tone="success">{notice}</Notice>}
+      {error && (
+        <div className="loom-device-sheet__message">
+          <Notice tone="danger">{error}</Notice>
+        </div>
+      )}
+      {notice && (
+        <div className="loom-device-sheet__message">
+          <Notice tone="success">{notice}</Notice>
+        </div>
+      )}
       <LoomLanSettings baseUrl={baseUrl} online={online} />
       {draft && (
         <form
+          className="otter-connection-form"
           onSubmit={(event) => {
             event.preventDefault();
             void perform(
@@ -124,62 +141,61 @@ export function OtterConnectionSettings({ baseUrl, online }: { baseUrl: string; 
           }}
         >
           <fieldset className="loom-device-settings__fields" disabled={!online || busy}>
-            <div className="loom-device-settings__wide">
-              <Field label={t("devices.common.name")}>
-                <Input
-                  maxLength={80}
-                  value={draft.name}
-                  onChange={(event) => change({ name: event.target.value })}
-                  required
-                />
-              </Field>
-            </div>
-            <div className="loom-device-settings__wide">
-              <Field label={t("devices.otterConnection.approvalLabel")}>
-                <Select
-                  value={draft.approval}
-                  onChange={(event) => change({ approval: event.target.value as OtterApprovalPolicy })}
-                >
-                  <option value="manual">{t("devices.otterConnection.approval.manual")}</option>
-                  <option value="lan">{t("devices.otterConnection.approval.lan")}</option>
-                  <option value="authenticated">{t("devices.otterConnection.approval.authenticated")}</option>
-                </Select>
-              </Field>
-            </div>
-            <div className="otter-connection-password loom-device-settings__wide">
-              <Switch
-                label={t("devices.otterConnection.codeSwitch")}
-                checked={passwordEnabled}
-                onChange={(event) => {
-                  setPasswordEnabled(event.target.checked);
-                  setNotice("");
-                }}
+            <Field label={t("devices.common.name")}>
+              <Input
+                maxLength={80}
+                value={draft.name}
+                onChange={(event) => change({ name: event.target.value })}
+                required
               />
-              <div className="otter-connection-secret-slot">
-                <div hidden={!passwordEnabled} inert={!passwordEnabled}>
-                  <Input
-                    aria-label={t("devices.otterConnection.codeAriaLabel")}
-                    type="password"
-                    autoComplete="new-password"
-                    minLength={8}
-                    maxLength={256}
-                    value={password}
-                    disabled={!passwordEnabled}
-                    required={passwordEnabled && !view?.loom.passwordRequired}
-                    placeholder={
-                      view?.loom.passwordRequired
-                        ? t("devices.otterConnection.codePlaceholderKeep")
-                        : t("devices.otterConnection.codePlaceholderMin")
-                    }
-                    onChange={(event) => setPassword(event.target.value)}
-                  />
-                </div>
+            </Field>
+            <Field label={t("devices.otterConnection.approvalLabel")}>
+              <Select
+                value={draft.approval}
+                onChange={(event) => change({ approval: event.target.value as OtterApprovalPolicy })}
+              >
+                <option value="manual">{t("devices.otterConnection.approval.manual")}</option>
+                <option value="lan">{t("devices.otterConnection.approval.lan")}</option>
+                <option value="authenticated">{t("devices.otterConnection.approval.authenticated")}</option>
+              </Select>
+            </Field>
+            <div className="device-setting-row otter-connection-password">
+              <div className="device-setting-row__identity">
+                <strong>{t("devices.otterConnection.codeSwitch")}</strong>
               </div>
-            </div>
-            <div className="loom-device-settings__actions loom-device-settings__wide">
-              <Button type="submit" variant="primary" loading={busy}>
-                {t("devices.common.save")}
-              </Button>
+              <div className="otter-connection-password__controls">
+                <Switch
+                  aria-label={t("devices.otterConnection.codeSwitch")}
+                  checked={passwordEnabled}
+                  onChange={(event) => {
+                    setPasswordEnabled(event.target.checked);
+                    setNotice("");
+                  }}
+                />
+                <div className="otter-connection-secret-slot">
+                  <div hidden={!passwordEnabled} inert={!passwordEnabled}>
+                    <Input
+                      aria-label={t("devices.otterConnection.codeAriaLabel")}
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      maxLength={256}
+                      value={password}
+                      disabled={!passwordEnabled}
+                      required={passwordEnabled && !view?.loom.passwordRequired}
+                      placeholder={
+                        view?.loom.passwordRequired
+                          ? t("devices.otterConnection.codePlaceholderKeep")
+                          : t("devices.otterConnection.codePlaceholderMin")
+                      }
+                      onChange={(event) => setPassword(event.target.value)}
+                    />
+                  </div>
+                </div>
+                <Button type="submit" variant={policyDirty ? "primary" : "secondary"} loading={busy}>
+                  {t("devices.common.save")}
+                </Button>
+              </div>
             </div>
           </fieldset>
         </form>

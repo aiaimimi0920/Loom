@@ -1,49 +1,35 @@
 .otter-connection-settings {
-  max-width: 900px;
+  width: 100%;
 }
-.otter-connection-password {
-  display: grid;
+
+.otter-connection-password__controls {
+  display: flex;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
+
 .otter-connection-secret-slot {
   display: grid;
+  width: 184px;
+  max-width: 100%;
   min-width: 0;
 }
+
 .otter-connection-secret-slot > div {
   grid-area: 1 / 1;
   min-width: 0;
 }
+
 .otter-connection-settings .otter-connection-secret-slot > [hidden] {
   display: block !important;
   visibility: hidden;
 }
-.otter-connection-requests {
-  display: grid;
-  min-width: 0;
-  gap: 10px;
-  max-height: 320px;
-  grid-auto-rows: max-content;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-}
-.otter-connection-request {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 6px;
-}
-.otter-connection-request > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+
 @media (max-width: 560px) {
-  .otter-connection-password {
-    grid-template-columns: minmax(0, 1fr);
+  .otter-connection-secret-slot {
+    width: 100%;
   }
 }

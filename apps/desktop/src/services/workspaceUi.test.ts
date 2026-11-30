@@ -45,7 +45,7 @@ test("keeps Otter zoom controls readable while preserving the fixed dark canvas"
   assert.doesNotMatch(styleSource, /\.otter-canvas-zoom__slider(?:::|:focus|\s*\{)/);
   assert.match(
     styleSource,
-    /\.otter-canvas-surface \{[\s\S]*?linear-gradient\(135deg, #101722, #18252b 58%, #11171d\);/,
+    /\.otter-canvas-surface \{[\s\S]*?linear-gradient\(180deg, #080b10, #0b0f16\);/,
   );
   assert.match(styleSource, /\.otter-canvas-surface \{[\s\S]*?color-scheme: dark;/);
   assert.doesNotMatch(styleSource, /:root\[data-loom-theme="light"\] \.otter-canvas-surface/);

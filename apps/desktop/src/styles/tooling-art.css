@@ -5,9 +5,7 @@
    interaction contracts remain owned by the feature components above. */
 .workspace-panel--tooling,
 .workspace-scroll--tooling {
-  background:
-    linear-gradient(120deg, color-mix(in srgb, var(--loom-theme-accent) 2.5%, transparent), transparent 32%),
-    var(--loom-theme-surface);
+  background: var(--loom-theme-surface);
   color: var(--loom-theme-text);
 }
 
@@ -22,9 +20,9 @@
 }
 
 .art-registry-card__framework-icon {
-  border-color: var(--loom-theme-line);
-  background: var(--loom-theme-control);
-  color: var(--loom-theme-text);
+  border: 0;
+  background: transparent;
+  color: var(--loom-theme-muted);
 }
 
 .art-registry-card__description,

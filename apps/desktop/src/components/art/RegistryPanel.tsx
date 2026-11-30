@@ -1,5 +1,5 @@
 // Owns installed Art registry actions and authoring orchestration.
-import { Badge, Button, IconButton, Notice, Panel } from "@neuro/ui";
+import { Badge, Button, EmptyState, IconButton, Notice, Panel } from "@neuro/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUiText } from "../../i18n/index.ts";
 import {
@@ -305,6 +305,9 @@ export function RegistryPanel({
           {registryMessage.text}
         </Notice>
       ) : null}
+      {visibleTools.length === 0 ? (
+        <EmptyState title={tools.length === 0 ? t("art.registry.empty") : t("art.store.empty")} />
+      ) : null}
       <div className="card-grid art-registry-grid">
         {visibleTools.map((tool) => {
           const enabled = tool.enabled !== false;
@@ -318,7 +321,7 @@ export function RegistryPanel({
             : artFrameworkIconLabel(frameworkReference);
           const mcpDependencies = resolveArtMcpDependencies(tool, mcpServers);
           const blockedMcpDependency = mcpDependencies.find((dependency) => dependency.status !== "ready");
-          const displayedMcpDependency = blockedMcpDependency ?? mcpDependencies[0];
+          const displayedMcpDependency = blockedMcpDependency;
           const mcpStatus = displayedMcpDependency?.status;
           const mcpStatusText =
             mcpStatus === "credentials_required"
@@ -384,6 +387,8 @@ export function RegistryPanel({
               <div className="art-registry-card__actions">
                 <IconButton
                   label={tf("art.action.editFor", { name: displayName })}
+                  compact
+                  variant="quiet"
                   title={t("art.action.edit")}
                   onClick={() => {
                     void openToolEditor(tool);
@@ -393,8 +398,9 @@ export function RegistryPanel({
                   <ArtIcon kind="edit" />
                 </IconButton>
                 <IconButton
-                  variant={enabled ? "positive" : "secondary"}
                   label={tf(enabled ? "art.action.disableFor" : "art.action.enableFor", { name: displayName })}
+                  compact
+                  variant="quiet"
                   aria-pressed={enabled}
                   loading={toolBusy && busyToolAction === "toggle"}
                   title={enabled ? t("art.action.disable") : t("art.action.enable")}
@@ -404,8 +410,10 @@ export function RegistryPanel({
                   <ArtIcon kind="power" />
                 </IconButton>
                 <IconButton
-                  variant="danger"
                   label={tf("art.action.deleteFor", { name: displayName })}
+                  compact
+                  variant="quiet"
+                  className="art-registry-card__delete"
                   loading={toolBusy && busyToolAction === "delete"}
                   title={t("art.action.delete")}
                   onClick={() => void removeTool(tool)}

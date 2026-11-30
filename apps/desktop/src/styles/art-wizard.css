@@ -22,7 +22,17 @@
 .n-tab-list.loom-art-mode-tabs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
   flex-shrink: 0;
+}
+
+.neuro-root .n-tab-list.loom-art-mode-tabs {
+  padding-right: max(0px, calc(100% - 480px));
+}
+
+.n-tab-list.loom-art-mode-tabs > .n-tab {
+  justify-content: center;
+  text-align: center;
 }
 
 .art-creator-panel__scroll {
@@ -58,10 +68,30 @@
 
 .art-creator-field--wide,
 .art-creator-field--full,
+.art-creator-cloud-bar,
+.art-creator-cloud-pair,
 .art-creator-inline-action,
 .art-workflow-preview-policy {
   grid-column: 1 / -1;
   min-width: 0;
+}
+
+.art-creator-cloud-bar {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.art-creator-cloud-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.art-creator-cloud-pair textarea.n-input {
+  min-height: 76px;
+  font-family: var(--n-mono);
 }
 
 .art-creator-path-row {
@@ -127,7 +157,9 @@
   min-width: min(180px, 100%);
 }
 
-@media (max-width: 520px) {
+@media (max-width: 680px) {
+  .art-creator-cloud-bar,
+  .art-creator-cloud-pair,
   .art-creator-path-row {
     grid-template-columns: minmax(0, 1fr);
   }

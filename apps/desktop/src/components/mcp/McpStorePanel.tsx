@@ -89,7 +89,7 @@ export function McpStorePanel({
                 <div className="mcp-card__head">
                   <h3>{marketItem.name}</h3>
                   <div className="mcp-card__badges">
-                    <Badge tone={configured ? "success" : marketItem.sourceKind === "registry" ? "info" : "neutral"}>
+                    <Badge tone={configured ? "success" : "neutral"}>
                       {sourceLabel}
                     </Badge>
                     <span className="mcp-card__icon" title={t("mcp.icon.label")} aria-label={t("mcp.icon.label")}>
@@ -120,21 +120,9 @@ export function McpStorePanel({
                       <McpIcon kind="external" />
                     </IconButton>
                   </ActionTooltip>
-                  {requiresConfiguration && !configured ? (
-                    <Button
-                      compact
-                      variant="quiet"
-                      aria-label={tf("mcp.store.configureFor", { name: marketItem.name })}
-                      disabled={operationBusy}
-                      onClick={() => onConfigure(marketItem, server)}
-                    >
-                      {t("mcp.store.configureBeforeInstall")}
-                    </Button>
-                  ) : null}
                   {configured ? (
                     <Button
                       compact
-                      variant="primary"
                       loading={configuredBusy}
                       aria-label={
                         configuredSnapshot?.status === "error"
@@ -157,10 +145,18 @@ export function McpStorePanel({
                             ? t("mcp.status.disabled")
                             : t("mcp.action.connect")}
                     </Button>
+                  ) : requiresConfiguration ? (
+                    <Button
+                      compact
+                      aria-label={tf("mcp.store.configureFor", { name: marketItem.name })}
+                      disabled={operationBusy}
+                      onClick={() => onConfigure(marketItem, server)}
+                    >
+                      {t("mcp.store.configureBeforeInstall")}
+                    </Button>
                   ) : (
                     <Button
                       compact
-                      variant="primary"
                       loading={busyMarketplaceId === marketItem.id}
                       disabled={operationBusy}
                       onClick={() => onInstall(marketItem)}

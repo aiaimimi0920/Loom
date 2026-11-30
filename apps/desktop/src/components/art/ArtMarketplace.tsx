@@ -103,7 +103,7 @@ export function ArtStoreCard({
         >
           <span>{message.text}</span>
           {!message.ok ? (
-            <Button onClick={() => void loadCatalog()} disabled={catalogLoading} loading={catalogLoading}>
+            <Button compact onClick={() => void loadCatalog()} disabled={catalogLoading} loading={catalogLoading}>
               {t("art.action.retry")}
             </Button>
           ) : null}
@@ -126,7 +126,7 @@ export function ArtStoreCard({
               <div className="art-store-card__head">
                 <h3 title={art.name ?? art.id}>{art.name ?? art.id}</h3>
                 <div className="art-store-card__badges">
-                  <Badge tone={art.official === true ? "success" : "warning"}>
+                  <Badge tone={art.official === true ? "success" : "neutral"}>
                     {art.official === true ? t("art.store.badge.official") : t("art.store.badge.unverified")}
                   </Badge>
                   <span
@@ -152,7 +152,7 @@ export function ArtStoreCard({
               </div>
               <div className="art-store-card__actions">
                 <Button
-                  variant="primary"
+                  compact
                   loading={installing}
                   onClick={() => void install(art)}
                   disabled={installingId !== null || !canInstallCloudPackage(art.publication)}

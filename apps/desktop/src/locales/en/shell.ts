@@ -2,7 +2,7 @@ export const enShell = {
   "shell.nav.mcp": "MCP",
   "shell.nav.art": "Art",
   "shell.nav.otterSync": "Otter Sync",
-  "shell.nav.devices": "Device Management",
+  "shell.nav.devices": "Devices",
   "shell.nav.settings": "Settings",
   "shell.titlebar.backToMcp": "Back to MCP",
   "shell.window.minimize": "Minimize",

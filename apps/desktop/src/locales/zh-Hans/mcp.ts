@@ -21,13 +21,13 @@ export const zhHansMcp = {
   "mcp.draft.remoteName": "远程 MCP",
   "mcp.draft.localName": "本地 MCP 服务",
 
-  "mcp.toolbar.installPackage": "安装 MCP 包",
-  "mcp.toolbar.addManual": "添加手动配置",
+  "mcp.toolbar.installPackage": "安装包",
+  "mcp.toolbar.addManual": "手动添加",
   "mcp.toolbar.addByLink": "链接添加",
   "mcp.toolbar.searchServicesAria": "搜索 MCP 服务",
   "mcp.toolbar.searchStoreAria": "搜索 MCP 商店",
-  "mcp.toolbar.searchServicesPlaceholder": "搜索服务",
-  "mcp.toolbar.searchStorePlaceholder": "搜索商店",
+  "mcp.toolbar.searchServicesPlaceholder": "搜索",
+  "mcp.toolbar.searchStorePlaceholder": "搜索",
   "mcp.toolbar.categoryAria": "MCP 商店分类",
 
   "mcp.category.all": "全部",

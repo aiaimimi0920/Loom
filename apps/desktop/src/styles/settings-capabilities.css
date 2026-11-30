@@ -7,14 +7,40 @@
   color: var(--loom-theme-text);
 }
 
-.capability-settings__header {
+.capability-settings__toolbar {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 18px;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-bottom: 1px solid var(--loom-theme-line);
+  padding-bottom: 6px;
 }
 
-.capability-settings__header h2,
+.capability-settings > .n-notice > div {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.capability-settings__toolbar > .n-tab-list {
+  display: grid;
+  grid-template-columns: repeat(2, 120px);
+  flex: 0 0 auto;
+  gap: 6px;
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.capability-settings__toolbar > .n-tab-list > .n-tab {
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+}
+
 .capability-card h3,
 .capability-permission-list h3 {
   margin: 0;
@@ -95,15 +121,22 @@
 .capability-card {
   display: grid;
   align-content: start;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
+  padding: 14px 16px;
+  box-shadow: none;
+  transition: border-color 140ms ease;
+}
+
+.capability-card:hover {
+  border-color: color-mix(in srgb, var(--loom-theme-text) 22%, var(--loom-theme-line));
 }
 
 .capability-card__header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .capability-card__header > div {
@@ -112,22 +145,22 @@
 
 .capability-card__header h3 {
   overflow-wrap: anywhere;
-  font-size: 16px;
+  font-size: 0.9rem;
+  font-weight: 600;
 }
 
 .capability-evidence-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 14px;
   margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--loom-theme-line);
+  border-bottom: 1px solid var(--loom-theme-line);
 }
 
 .capability-evidence-grid > div {
   min-width: 0;
-  padding: 9px 10px;
-  border: 1px solid var(--loom-theme-line);
-  border-radius: 8px;
-  background: var(--loom-theme-surface);
 }
 
 .capability-evidence-grid dt {
@@ -139,7 +172,11 @@
   overflow: hidden;
   margin: 3px 0 0;
   color: var(--loom-theme-text);
-  font: 650 12px/1.35 ui-monospace, "SFMono-Regular", "Menlo", monospace;
+  font-family: var(--n-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -166,13 +203,18 @@
 }
 
 .capability-permission-summary {
-  display: grid;
-  gap: 7px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  color: var(--loom-theme-muted);
+  font-size: 12px;
 }
 
 .capability-permission-summary > strong {
   color: var(--loom-theme-muted);
   font-size: 12px;
+  font-weight: 550;
 }
 
 .capability-permission-summary ul,
@@ -205,6 +247,15 @@
 .capability-card__actions {
   align-self: end;
   padding-top: 2px;
+}
+
+.capability-card__actions .n-button.capability-card__uninstall {
+  color: var(--loom-theme-muted);
+}
+
+.capability-card__actions .n-button.capability-card__uninstall:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--loom-theme-danger) 12%, transparent);
+  color: var(--loom-theme-danger);
 }
 
 .capability-plugin-settings__body {
@@ -258,7 +309,7 @@
 }
 
 @media (max-width: 720px) {
-  .capability-settings__header,
+  .capability-settings__toolbar,
   .capability-card__header {
     align-items: stretch;
     flex-direction: column;
@@ -278,6 +329,6 @@
   }
 
   .capability-evidence-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

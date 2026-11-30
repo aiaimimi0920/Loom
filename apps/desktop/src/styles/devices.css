@@ -1,96 +1,281 @@
-/* Owns device workspace geometry and modal content layout; standard controls own their skin. */
+/* Owns Gateway-aligned device workspace container, left-rail tree tabs, single-sheet rows, and dialogs. */
+.loom-devices-navigation-root {
+  display: contents;
+}
+
 .workspace-scroll--devices {
-  padding: 0;
+  background: var(--loom-theme-surface);
+  color: var(--loom-theme-text);
+  padding: 14px 20px 28px;
+  scrollbar-gutter: stable;
 }
-.loom-device-workspaces {
-  display: grid;
-  min-width: 0;
-  gap: 16px;
-  padding: 16px;
+
+/* Expanded devices rail treats Devices as the open parent group and highlights only the active child tab. */
+.neuro-root .desktop-shell--devices:not(.desktop-shell--rail-collapsed) .n-navigation-item.rail-device-button[aria-current="page"] {
+  color: var(--loom-theme-text);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
-.loom-managed-devices {
-  display: grid;
-  min-width: 0;
-  align-content: start;
-  gap: 14px;
+
+.desktop-shell--devices:not(.desktop-shell--rail-collapsed) .n-navigation-item.rail-device-button[aria-current="page"] .rail-item__icon {
+  color: var(--loom-theme-muted);
 }
-.loom-managed-devices__toolbar,
-.loom-managed-devices__title,
-.loom-managed-devices__actions {
+
+.neuro-root .left-rail .loom-devices-tabs {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  margin: 2px 0 4px 18px;
+  padding: 0 0 0 10px;
+  border-bottom: 0;
+  border-left: 1px solid var(--loom-theme-line);
+}
+
+.neuro-root .left-rail .loom-devices-tabs > .n-tab {
+  flex: 0 0 auto;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 27px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 0.78125rem;
+  font-weight: 400;
+  box-shadow: none;
+}
+
+.neuro-root .left-rail .loom-devices-tabs > .n-tab:hover:not(:disabled) {
+  background: var(--loom-theme-hover);
+}
+
+.neuro-root .left-rail .loom-devices-tabs > .n-tab[data-state="active"] {
+  color: var(--loom-theme-text);
+  font-weight: 600;
+  background: var(--loom-theme-control);
+  border-color: var(--loom-theme-line);
+  box-shadow: inset 2px 0 var(--loom-theme-accent-text);
+}
+
+.neuro-root .app-titlebar .loom-devices-tabs {
   display: flex;
   min-width: 0;
+  flex: 0 1 auto;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
+  gap: 2px;
+  border-bottom: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-.loom-managed-devices__toolbar {
-  justify-content: space-between;
+
+.neuro-root .app-titlebar .loom-devices-tabs::-webkit-scrollbar {
+  display: none;
 }
-.loom-managed-devices__title h2 {
-  margin: 0;
-  font-size: 1.2rem;
+
+.neuro-root .app-titlebar .loom-devices-tabs > .n-tab {
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: 5px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  box-shadow: none;
 }
-.loom-managed-devices__actions {
-  justify-content: flex-end;
+
+.neuro-root .app-titlebar .loom-devices-tabs > .n-tab[data-state="active"] {
+  background: var(--loom-theme-control);
+  color: var(--loom-theme-text);
+  font-weight: 550;
+  box-shadow: none;
 }
-.loom-managed-devices__grid {
+
+.loom-device-workspaces {
   display: grid;
+  width: min(100%, 920px);
   min-width: 0;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
   gap: 10px;
 }
-.loom-managed-device {
+
+.loom-device-workspaces > .n-tab-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 136px));
+  justify-content: start;
+  gap: 6px;
+}
+
+.loom-device-workspaces > .n-tab-list > .n-tab {
+  width: 100%;
   min-width: 0;
-  min-height: 106px;
-  padding: 12px;
+  justify-content: center;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loom-device-sheet {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--loom-theme-line);
+  border-radius: 6px;
+  background: var(--loom-theme-panel);
+  overflow: hidden;
+}
+
+.loom-device-sheet[hidden] {
+  display: none;
+}
+
+/* Gateway compact row-sheet control density */
+.neuro-root .loom-device-sheet .n-button:not(.loom-managed-device) {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 0.75rem;
+  font-weight: 450;
+  line-height: 1.4;
+}
+
+.neuro-root .loom-device-sheet .n-button.n-button--primary:not(.loom-managed-device) {
+  font-weight: 600;
+}
+
+.neuro-root .loom-device-sheet input.n-input {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 9px;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.neuro-root .loom-device-sheet select.n-input {
+  height: 28px;
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: 0.75rem;
+  line-height: 20px;
+}
+
+.loom-device-sheet > .loom-managed-devices > .n-notice,
+.loom-device-sheet > .wall-management > .n-notice {
+  margin: 8px 16px;
+}
+
+.loom-device-sheet__message {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
+.loom-device-sheet__empty {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
+.loom-device-sheet__empty > .n-empty {
+  border: 0;
+  padding: 8px 0;
+  background: transparent;
+}
+
+.loom-managed-devices {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  outline: none;
+}
+
+.loom-managed-devices__pending-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.loom-managed-devices__pending-count {
+  color: var(--loom-theme-accent-text);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.loom-managed-devices__list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.loom-managed-device,
+.n-button.loom-managed-device {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--loom-theme-line);
+  border-radius: 0;
+  background: transparent;
+  font-weight: 400;
   text-align: left;
   white-space: normal;
+  justify-content: stretch;
 }
+
+.n-button.loom-managed-device:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--loom-theme-hover) 55%, transparent);
+}
+
+.n-button.loom-managed-device[aria-pressed="true"] {
+  color: var(--loom-theme-text);
+  background: color-mix(in srgb, var(--loom-theme-accent) 7%, var(--loom-theme-panel));
+  box-shadow: inset 2px 0 var(--loom-theme-accent-text);
+}
+
 .loom-managed-device .n-button-label {
   display: grid;
   width: 100%;
   min-width: 0;
-  grid-template-columns: 20px minmax(0, 1fr);
+  grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
 }
+
+.loom-managed-device__icon {
+  color: var(--loom-theme-muted);
+}
+
 .loom-managed-device__icon .shell-icon {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
 }
-.loom-managed-device__body {
-  display: grid;
-  min-width: 0;
-  gap: 5px;
-}
-.loom-managed-device__heading {
+
+.loom-managed-device__identity {
   display: flex;
   min-width: 0;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
 }
-.loom-managed-device__heading > strong {
+
+.loom-managed-device__identity > strong {
   min-width: 0;
   overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.loom-managed-device__heading > .n-badge {
-  flex: 0 0 auto;
-}
-.loom-managed-device__body > span:not(.loom-managed-device__heading) {
-  color: var(--loom-theme-muted);
-  font-size: 0.76rem;
-}
-.loom-managed-device code {
+
+.loom-managed-device__address {
   min-width: 0;
   overflow: hidden;
-  color: var(--loom-theme-secondary-text);
-  font-size: 0.73rem;
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
   font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .n-dialog.loom-device-dialog,
 .n-dialog.loom-credential-dialog {
   display: flex;
@@ -98,6 +283,7 @@
   max-height: calc(100dvh - 32px);
   flex-direction: column;
 }
+
 .loom-device-dialog__fields,
 .loom-device-dialog__pending,
 .loom-credential-dialog__fields {
@@ -111,33 +297,41 @@
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
+
 .loom-device-dialog__fields {
   grid-template-columns: minmax(0, 1fr) minmax(120px, 0.45fr);
 }
+
 .loom-device-dialog__wide {
   grid-column: 1 / -1;
 }
+
 .loom-device-dialog__choices {
   display: grid;
   min-width: 0;
   gap: 12px;
 }
+
 .loom-device-dialog__choices > .n-check {
   min-width: 0;
   align-items: flex-start;
 }
+
 .loom-device-dialog__choices > .n-check > span {
   min-width: 0;
 }
+
 .loom-device-choice {
   display: grid;
   gap: 3px;
   overflow-wrap: anywhere;
 }
+
 .loom-device-choice > span {
   color: var(--loom-theme-muted);
   font-size: 0.76rem;
 }
+
 .loom-device-dialog__actions,
 .loom-device-dialog__actions > div {
   display: flex;
@@ -148,18 +342,22 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
 .loom-device-dialog__actions {
   margin-top: auto;
 }
+
 .loom-device-dialog__actions--split {
   justify-content: space-between;
 }
+
 .loom-credential-dialog__value {
   min-height: 110px;
   resize: vertical;
 }
+
 @media (max-width: 560px) {
-  .loom-device-workspaces {
+  .workspace-scroll--devices {
     padding: 12px;
   }
   .loom-device-dialog__fields {

@@ -27,6 +27,7 @@ export interface LoomManagedDevice {
   isLocal?: boolean;
   enabled?: boolean;
   locale?: OtterLocaleState | null;
+  shortcuts?: unknown;
 }
 
 export interface LoomDevicesResponse {

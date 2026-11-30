@@ -38,6 +38,7 @@ export function ArtPanel({
   mcpServers,
   workflows,
   baseUrl,
+  online = true,
   refresh,
   pendingCreationRequest,
   onCreationRequestHandled,
@@ -46,6 +47,7 @@ export function ArtPanel({
   mcpServers: LoomMcpServer[];
   workflows: LoomWorkflowMetadata[];
   baseUrl: string;
+  online?: boolean;
   refresh: () => Promise<void>;
   pendingCreationRequest: ArtCreationRequest | null;
   onCreationRequestHandled: () => void;
@@ -96,13 +98,19 @@ export function ArtPanel({
 
   useEffect(() => {
     setSnapshotRefreshError(null);
+    if (!online) {
+      setFrameworksLoading(false);
+      setFrameworkError(null);
+      return () => { frameworkLoadVersion.current += 1; };
+    }
     void loadFrameworks();
     return () => {
       frameworkLoadVersion.current += 1;
     };
-  }, [loadFrameworks]);
+  }, [loadFrameworks, online]);
 
   useEffect(() => {
+    if (!online) return;
     let cancelled = false;
     void getLoomSettings(baseUrl)
       .then((settings) => {
@@ -112,7 +120,7 @@ export function ArtPanel({
     return () => {
       cancelled = true;
     };
-  }, [baseUrl]);
+  }, [baseUrl, online]);
 
   useEffect(() => {
     if (!pendingCreationRequest) return;
@@ -227,6 +235,7 @@ export function ArtPanel({
               <>
                 <Button
                   className="framework-filter__create"
+                  variant="primary"
                   type="button"
                   onClick={() => {
                     setFrameworkDialogOpen(false);
@@ -292,17 +301,17 @@ export function ArtPanel({
         ) : null}
       </div>
 
-      {frameworkError ? (
+      {frameworkError && activeWorkspace !== "security" ? (
         <Notice tone="danger" className="loom-art-workspace-message" role="alert">
           <span>{frameworkError}</span>
-          <Button onClick={() => void loadFrameworks()}>{t("art.framework.retryStatus")}</Button>
+          <Button compact onClick={() => void loadFrameworks()}>{t("art.framework.retryStatus")}</Button>
         </Notice>
       ) : null}
 
       {snapshotRefreshError ? (
         <Notice tone="warning" className="loom-art-workspace-message" role="alert">
           <span>{snapshotRefreshError}</span>
-          <Button onClick={() => void synchronizeArtState()}>{t("art.snapshot.resyncStatus")}</Button>
+          <Button compact onClick={() => void synchronizeArtState()}>{t("art.snapshot.resyncStatus")}</Button>
         </Notice>
       ) : null}
 
@@ -338,7 +347,7 @@ export function ArtPanel({
       >
         <ArtStoreCard
           baseUrl={baseUrl}
-          active={activeWorkspace === "store"}
+          active={online && activeWorkspace === "store"}
           frameworks={frameworks}
           selectedFrameworkIds={selectedFrameworkIds}
           searchText={storeSearchText}
@@ -355,7 +364,7 @@ export function ArtPanel({
         aria-labelledby="art-tab-security"
         hidden={activeWorkspace !== "security"}
       >
-        <PluginSecurityPanel baseUrl={baseUrl} />
+        <PluginSecurityPanel baseUrl={baseUrl} online={online} />
       </TabPanel>
       <FrameworkManagementDialog
         open={frameworkDialogOpen}

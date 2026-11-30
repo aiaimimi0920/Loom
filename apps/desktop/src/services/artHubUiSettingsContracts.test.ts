@@ -5,43 +5,46 @@ import { appSource, styleSource } from "./artHubUiContractSource.ts";
 
 const uiStyles = readFileSync(new URL(import.meta.resolve("@neuro/ui/styles.css")), "utf8");
 
-test("renders Loom and Otter as attached application settings tabs", () => {
+test("renders Gateway-aligned settings navigation, app switcher, search, and single-panel category sheets", () => {
   assert.match(appSource, /type SettingsAppId = "loom" \| "hook"/);
   assert.match(
     appSource,
     /type SettingsSectionId = "general" \| "shortcuts" \| "mcp" \| "art-store" \| "capabilities" \| "network" \| "cache" \| "about"/,
   );
-  assert.match(appSource, /function SettingsAccordionSection\(/);
-  assert.match(appSource, /<Disclosure className="settings-section" open=\{open\} onOpenChange=\{onToggle\}/);
-  assert.match(appSource, /open \? <div className="settings-section__body" id=\{contentId\}/);
-  assert.match(appSource, /<TabsRoot asChild value=\{activeSettingsApp\}/);
+  assert.match(appSource, /function SettingsNavigationProvider\(/);
+  assert.match(appSource, /function SettingsCategoryTabs\(/);
+  assert.match(appSource, /function SettingsAppSwitcher\(/);
+  assert.match(appSource, /function SettingsSearch\(/);
+  assert.match(appSource, /function ShellPageTitle\(/);
+  assert.match(appSource, /<TabList className="loom-settings-tabs" label=\{t\("settings\.page\.categoriesAria"\)\}/);
   assert.match(appSource, /<TabList className="settings-app-tabs" label=\{t\("settings\.page\.appTabsAria"\)\}/);
-  assert.match(appSource, /<Tab value="loom" onClick=\{\(\) => selectSettingsApp\("loom"\)\}/);
-  assert.match(appSource, /<Tab value="hook" onClick=\{\(\) => selectSettingsApp\("hook"\)\}/);
-  assert.match(appSource, /<TabPanel className="settings-app-panel" value="loom"/);
-  assert.match(appSource, /<TabPanel className="settings-app-panel" value="hook"/);
-  assert.match(appSource, /<SettingsAccordionSection id="general" label=\{t\("settings\.sections\.general"\)\}/);
-  assert.equal(
-    (appSource.match(/<SettingsAccordionSection id="about" label=\{t\("settings\.sections\.about"\)\}/g) || []).length,
-    2,
-  );
+  assert.match(appSource, /value="loom"[\s\S]*?navigation\.selectSettingsApp\("loom"\)/);
+  assert.match(appSource, /value="hook"[\s\S]*?navigation\.selectSettingsApp\("hook"\)/);
+  assert.match(appSource, /<TabPanel value=\{activeCategory\} className=\{contentClassName\}>/);
   assert.match(appSource, /<AboutPanel[\s\S]*?app="loom"/);
   assert.match(appSource, /<AboutPanel[\s\S]*?app="hook"/);
-  assert.match(appSource, /<SettingsAccordionSection id="shortcuts" label=\{t\("settings\.sections\.shortcuts"\)\}/);
-  assert.doesNotMatch(appSource, /<SettingsAccordionSection id="bindings"/);
-  assert.match(appSource, /activeSection === "settings"[\s\S]*?app-titlebar__back/);
+  assert.match(appSource, /activeCategory === "shortcuts"[\s\S]*?<OtterShortcutSettings/);
+  assert.doesNotMatch(appSource, /SettingsAccordionSection|id="bindings"/);
+  assert.match(appSource, /isSettings[\s\S]*?app-titlebar__back/);
   assert.doesNotMatch(appSource, /settings-subnav|legacy-settings-grid|settings-card--wide|settings-page__save/);
   assert.match(
     styleSource,
     /\.workspace-panel,\s*\.workspace-scroll\s*\{[^}]*background: var\(--loom-theme-surface\);/,
   );
-  assert.match(styleSource, /\.settings-app-panel \{[\s\S]*?min-width: 0;/);
+  assert.match(styleSource, /\.settings-workspace__content \{[\s\S]*?border: 1px solid var\(--loom-theme-line\);[\s\S]*?background: var\(--loom-theme-panel\);/);
+  assert.match(styleSource, /\.neuro-root \.left-rail \.loom-settings-tabs \{[\s\S]*?border-left: 1px solid var\(--loom-theme-line\);/);
   assert.doesNotMatch(
     styleSource,
     /\.settings-app-tab--active|\.settings-section__trigger|\.otter-shortcut-group__trigger/,
   );
-  assert.match(styleSource, /\.settings-section__heading,[\s\S]*?display: flex;/);
-  assert.match(styleSource, /\.settings-section__icon,[\s\S]*?color: var\(--loom-theme-secondary-text\);/);
+  assert.match(
+    styleSource,
+    /\.settings-section__icon,\s*\.settings-group-band svg,\s*\.otter-shortcut-group__heading svg \{[^}]*color: var\(--loom-theme-muted\);/,
+  );
+  assert.match(
+    styleSource,
+    /\.otter-shortcut-group\[open\] > summary svg \{[\s\S]*?color: var\(--loom-theme-accent-text\);/,
+  );
 });
 
 test("shows compact About and diagnostic log content for Loom and Otter", () => {
@@ -113,7 +116,7 @@ test("settings navigation and shortcut dialogs use the standard runtime without 
 
 test("uses the dark Settings visual baseline for Art and Otter Sync without changing their content", () => {
   assert.match(appSource, /workspace-panel workspace-panel--tooling/);
-  assert.match(appSource, /workspace-header workspace-header--tooling/);
+  assert.match(appSource, /<ShellPageTitle title=\{t\(activeNavigation\.labelKey\)\} settings=\{isSettings\} \/>/);
   assert.match(appSource, /workspace-scroll workspace-scroll--tooling/);
   assert.match(uiStyles, /\.neuro-root\s*\{[^}]*--n-panel: #0e1218;/);
   assert.match(styleSource, /\.neuro-root\s*\{[^}]*--loom-theme-panel: var\(--n-panel\);/);
@@ -132,11 +135,8 @@ test("uses the dark Settings visual baseline for Art and Otter Sync without chan
 });
 
 test("provides independent proxy settings for Loom and Otter", () => {
-  assert.equal(
-    (appSource.match(/<SettingsAccordionSection id="network" label=\{t\("settings\.sections\.network"\)\}/g) || [])
-      .length,
-    2,
-  );
+  assert.match(appSource, /activeCategory === "network"[\s\S]*?appName="Loom"/);
+  assert.match(appSource, /activeCategory === "network"[\s\S]*?appName="Otter"/);
   assert.match(appSource, /function NetworkSettingsPanel\(/);
   assert.match(appSource, /appName="Loom"[\s\S]*?value=\{draft\.network\.loom\}/);
   assert.match(appSource, /appName="Otter"[\s\S]*?value=\{draft\.network\.hook\}/);
@@ -157,11 +157,8 @@ test("provides independent proxy settings for Loom and Otter", () => {
 });
 
 test("provides independent compact general settings for Loom and Otter", () => {
-  assert.equal(
-    (appSource.match(/<SettingsAccordionSection id="general" label=\{t\("settings\.sections\.general"\)\}/g) || [])
-      .length,
-    2,
-  );
+  assert.match(appSource, /id="general"[\s\S]*?appName="loom"/);
+  assert.match(appSource, /activeCategory === "general"[\s\S]*?appName="hook"/);
   assert.match(appSource, /function GeneralSettingsPanel\(/);
   assert.match(
     appSource,
@@ -173,14 +170,14 @@ test("provides independent compact general settings for Loom and Otter", () => {
   assert.match(appSource, /setLanguage\(nextLanguage\)/);
   assert.match(
     appSource,
-    /<OtterLanguageSettings[\s\S]*?appName="hook"[\s\S]*?theme: draft\.hook_general\.theme[\s\S]*?closeToTray: draft\.hook_general\.close_to_tray/,
+    /appName="hook"[\s\S]*?theme: draft\.hook_general\.theme[\s\S]*?closeToTray: draft\.hook_general\.close_to_tray[\s\S]*?<OtterLanguageSettings/,
   );
   assert.match(
     appSource,
     /<strong>\{t\("settings\.general\.languageTitle"\)\}<\/strong>[\s\S]*?<strong>\{t\("settings\.general\.themeTitle"\)\}<\/strong>[\s\S]*?<strong>\{t\("settings\.general\.closeToTrayTitle"\)\}<\/strong>/,
   );
   assert.match(appSource, /const updateOtterGeneralDraft[\s\S]*?hook_general:/);
-  assert.doesNotMatch(appSource, /SettingsAccordionSection id="window"/);
+  assert.doesNotMatch(appSource, /id="window"/);
   assert.match(
     styleSource,
     /\.settings-network-panel,[\s\S]*?\.settings-general-panel,[\s\S]*?\.settings-mcp-panel,[\s\S]*?\.settings-art-store-panel \{[\s\S]*?border: 0;[\s\S]*?background: transparent;/,
@@ -192,13 +189,13 @@ test("provides independent compact general settings for Loom and Otter", () => {
 });
 
 test("replaces System and Data with runtime-backed MCP and Art settings", () => {
-  assert.doesNotMatch(appSource, /SettingsAccordionSection id="system"|\u7cfb\u7edf\u4e0e\u6570\u636e/);
+  assert.doesNotMatch(appSource, /id="system"|\u7cfb\u7edf\u4e0e\u6570\u636e/);
   assert.doesNotMatch(appSource, /toggleAutostart|setArtLoomCompatAutostart/);
-  assert.match(appSource, /SettingsAccordionSection id="mcp" label=\{t\("settings\.sections\.mcp"\)\}/);
+  assert.match(appSource, /activeCategory === "mcp"[\s\S]*?<McpSettingsPanel/);
   assert.match(appSource, /function McpSettingsPanel\(/);
   assert.match(appSource, /settings\.mcp\.timeoutAria/);
   assert.match(appSource, /settings\.mcp\.memoryLimitAria/);
-  assert.match(appSource, /SettingsAccordionSection id="art-store" label=\{t\("settings\.sections\.artStore"\)\}/);
+  assert.match(appSource, /activeCategory === "art-store"[\s\S]*?<ArtStoreSettingsPanel/);
   assert.match(appSource, /function ArtStoreSettingsPanel\(/);
   assert.doesNotMatch(appSource, /\u5546\u5e97\u5730\u5740|settings-art-store-url|value\.base_url/);
   assert.match(appSource, /settings\.artStore\.autoUpdateAria/);
@@ -211,11 +208,8 @@ test("replaces System and Data with runtime-backed MCP and Art settings", () => 
 });
 
 test("manages only rebuildable Loom caches and removes the obsolete engine UI", () => {
-  assert.equal(
-    (appSource.match(/<SettingsAccordionSection id="cache" label=\{t\("settings\.sections\.cache"\)\}/g) || []).length,
-    2,
-  );
-  assert.doesNotMatch(appSource, /SettingsAccordionSection id="engine"|draft\.engine/);
+  assert.match(appSource, /activeCategory === "cache"[\s\S]*?<LoomCacheSettingsPanel/);
+  assert.doesNotMatch(appSource, /id="engine"|draft\.engine/);
   assert.match(appSource, /function LoomCacheSettingsPanel\(/);
   assert.match(appSource, /get_loom_cache_snapshot/);
   assert.match(appSource, /apply_loom_cache_settings/);
@@ -232,10 +226,7 @@ test("manages only rebuildable Loom caches and removes the obsolete engine UI", 
 });
 
 test("manages Otter recycle bin, temporary cache, and reference images from the Otter settings tab", () => {
-  assert.equal(
-    (appSource.match(/<SettingsAccordionSection id="cache" label=\{t\("settings\.sections\.cache"\)\}/g) || []).length,
-    2,
-  );
+  assert.match(appSource, /activeCategory === "cache"[\s\S]*?<OtterCacheSettingsPanel/);
   assert.match(appSource, /function OtterCacheSettingsPanel\(/);
   assert.match(appSource, /get_otter_cache_snapshot/);
   assert.match(appSource, /clear_otter_cache/);
@@ -261,7 +252,7 @@ test("manages Otter recycle bin, temporary cache, and reference images from the 
     appSource,
     /requestAppConfirmation\(\{[\s\S]*?title: uiFormat\("settings\.cache\.confirmClearTitle", \{ label: labels\[kind\] \}\)/,
   );
-  assert.match(styleSource, /\.otter-cache-settings \{[\s\S]*?gap: 12px;/);
+  assert.match(styleSource, /\.otter-cache-settings \{[\s\S]*?display: flex;/);
   assert.match(styleSource, /\.otter-cache-group \{[\s\S]*?border: 0;[\s\S]*?background: transparent;/);
   assert.match(styleSource, /\.otter-cache-row b \{[^}]*color: var\(--loom-theme-text\);/);
 });
@@ -290,7 +281,7 @@ test("groups, collapses, and edits Otter shortcuts without nested scrolling", ()
   assert.match(appSource, /<Dialog\s+title=\{t\("settings\.shortcuts\.editDialogTitle"\)\}/);
   assert.match(appSource, /type ShortcutSlot = 0 \| 1 \| 2/);
   assert.match(appSource, /keys: \[keys\[0\] \|\| "", keys\[1\] \|\| "", keys\[2\] \|\| ""\]/);
-  assert.match(appSource, /value\.slotCount < 3[\s\S]*?settings\.shortcuts\.addSecondary/);
+  assert.match(appSource, /value\.slotCount < (?:3|maxSlots)[\s\S]*?settings\.shortcuts\.addSecondary/);
   assert.match(appSource, /slotCount: \(value\.slotCount \+ 1\) as 2 \| 3/);
   assert.match(appSource, /removeShortcutSlot\(value\.keys, slot\)/);
   assert.match(appSource, /onCapture=\{handleShortcutCapture\}/);

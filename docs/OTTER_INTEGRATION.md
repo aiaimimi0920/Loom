@@ -33,10 +33,14 @@ When LAN discovery is enabled alongside an HTTPS LAN origin (see [LAN connection
 
 ## 2. Two-level Host Device -> App Sessions hierarchy
 
-To prevent flat device lists from mixing physical machines with multiple running companion apps, `GET /v1/devices/hierarchy` (`apps/daemon/src/runtime/device_hierarchy_routes.rs`) aggregates paired devices and live bridge/sync state into a two-level tree:
+`GET /v1/devices/hierarchy`（`apps/daemon/src/runtime/device_hierarchy_routes.rs`）当前返回 `schemaVersion: 3`，保留 `model: "host_to_apps"`：
 
-1. **Host Devices**: physical or virtual machines identified by their paired identity, online status, approval state, and LAN/local attributes.
-2. **App Sessions**: active application sessions (`otter`, bridge subscribers, live workflow sync reporters, and locale receivers) nested beneath their owning Host Device.
+- `hosts` 按现有设备登记 ID 独立列出，包括 Loom 自身；不再按名称、IP 或地址猜测合并。非本机记录的 `identityScope: "registry_record"` 不是物理主机身份证明。
+- 所有 Loom 下属受管设备统一通过常驻 **Otter** 接入，不提供无 Otter 的远程设备接入通道；远程 MCP 服务归属 Loom MCP Hub，不冒充受管设备。设备接入与截图/Live 媒体流解耦，后续推出 Linux 版 Otter 及去除截图功能的无头服务器版 Otter 时，均复用同一套设备连接与能力上报协议。
+- `apps` 为 Otter 接入记录显示 Otter 应用会话；`connected` 要求对应设备的当前连接 lease 与活动有效，不能用全局 socket 数代替。
+- `connections` 独立报告接入通道（本机 `local` 或受管设备 `device_session`）及其真实在线状态。
+- `terminalAgentSlotReady: null` 表示尚不能证明执行就绪。`terminalWorkerHeartbeatObserved` 仅表示该 Loom/设备 ID 在 60 秒内收到过 HTTP worker 心跳；它不证明当前授权代际、连接存活、能力许可或资源空闲，也不包含 WebSocket-only worker。
+- 桌面设备管理的修改、删除、批准按单个登记 ID 操作。旧投射选择器及语言设置的展示聚合仍保持原契约，本切片不声明其完成身份迁移，也不以这些展示分组授予云资源归属。
 
 ## 3. Direct projection and reserved Cloud Relay
 

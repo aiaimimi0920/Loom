@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Notice } from "@neuro/ui";
+import { Badge, Button, EmptyState, Notice } from "@neuro/ui";
 import { useUiText } from "../../i18n/index.ts";
 import {
   loadProjectionSettings,
@@ -117,44 +117,60 @@ export function ProjectionSettingsPanel({ baseUrl, online }: { baseUrl: string; 
       aria-label={t("devices.projectionSettings.ariaLabel")}
       aria-busy={busy || undefined}
     >
-      <header>
-        <h2>{t("devices.projectionSettings.heading")}</h2>
+      <header className="settings-group-band">
+        <span className="settings-group-band__title">
+          <h3>{t("devices.projectionRules.heading")}</h3>
+          {dirty ? <Badge tone="warning">{t("devices.common.unsaved")}</Badge> : null}
+        </span>
+        <div className="loom-device-settings__actions">
+          <Button
+            compact
+            variant="quiet"
+            loading={operation === "refresh"}
+            disabled={disabled}
+            onClick={() => void perform(false)}
+          >
+            {t("devices.projectionSettings.refreshAction")}
+          </Button>
+          <Button
+            compact
+            variant="primary"
+            loading={operation === "save"}
+            disabled={
+              disabled || !dirty || !view || view.settings.groups.some((group) => !!projectionGroupNameError(group.name))
+            }
+            onClick={() => void perform(true)}
+          >
+            {t("devices.projectionSettings.saveAction")}
+          </Button>
+        </div>
       </header>
-      {!online && <Notice tone="warning">{t("devices.projection.localOfflineNotice")}</Notice>}
-      {error && <Notice tone="danger">{error}</Notice>}
-      {notice && <Notice tone="success">{notice}</Notice>}
-      <div className="loom-device-settings__actions">
-        <Button
-          variant="quiet"
-          loading={operation === "refresh"}
-          disabled={disabled}
-          onClick={() => void perform(false)}
-        >
-          {t("devices.projectionSettings.refreshAction")}
-        </Button>
-        <Button
-          variant="primary"
-          loading={operation === "save"}
-          disabled={
-            disabled || !dirty || !view || view.settings.groups.some((group) => !!projectionGroupNameError(group.name))
-          }
-          onClick={() => void perform(true)}
-        >
-          {t("devices.projectionSettings.saveAction")}
-        </Button>
-        {view && (
-          <>
-            <code>{tf("devices.common.revisionBadge", { revision: view.settings.revision })}</code>
-            <Badge tone={dirty ? "warning" : "neutral"}>
-              {dirty ? t("devices.common.unsaved") : t("devices.common.saved")}
-            </Badge>
-          </>
-        )}
-      </div>
+      {error && (
+        <div className="loom-device-sheet__message">
+          <Notice tone="danger">{error}</Notice>
+        </div>
+      )}
+      {notice && (
+        <div className="loom-device-sheet__message">
+          <Notice tone="success">{notice}</Notice>
+        </div>
+      )}
+      {busy && !view ? (
+        <div className="loom-device-sheet__message">
+          <Notice role="status">{t("devices.managed.loading")}</Notice>
+        </div>
+      ) : null}
+      {!busy && !error && !view ? (
+        <div className="loom-device-sheet__empty">
+          <EmptyState title={t("devices.managed.empty")} compact />
+        </div>
+      ) : null}
       {view && (
         <>
           {view.directoryStatus !== "complete" && (
-            <Notice tone="warning">{t("devices.projectionSettings.partialDirectoryWarning")}</Notice>
+            <div className="loom-device-sheet__message">
+              <Notice tone="warning">{t("devices.projectionSettings.partialDirectoryWarning")}</Notice>
+            </div>
           )}
           <ProjectionRulesEditor
             devices={view.devices}

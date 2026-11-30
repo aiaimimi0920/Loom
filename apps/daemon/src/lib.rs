@@ -115,6 +115,7 @@ mod http_request;
 mod naccount;
 mod otter_canvas;
 mod otter_locale;
+mod otter_shortcuts;
 mod periodic_maintenance;
 mod projection_settings;
 mod request_executor;
@@ -287,7 +288,7 @@ include!("runtime/capability_command_dispatch.rs");
 include!("runtime/capability_invocation.rs");
 include!("runtime/run_http_responses.rs");
 
-#[cfg(test)]
+#[cfg(all(test, any(not(feature = "scoped-tests"), feature = "test-suite")))]
 mod tests {
     include!("tests/local_art_http.rs");
     include!("tests/local_bridge_security.rs");

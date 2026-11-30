@@ -1,6 +1,6 @@
 // Owns credential mutation inputs without exposing persisted secret values.
 
-import { Button, Checkbox, Dialog, EmptyState, Field, Input, Notice } from "@neuro/ui";
+import { Button, Checkbox, Dialog, EmptyState, Field, Input } from "@neuro/ui";
 import { useEffect, useRef, useState } from "react";
 
 import { useUiText } from "../../i18n/index.ts";
@@ -53,7 +53,7 @@ export function McpCredentialDialog({
         }}
       >
         <div className="mcp-server-dialog__scroll">
-          <Notice tone="info">{t("mcp.credentials.notice")}</Notice>
+          <p className="muted-line">{t("mcp.credentials.notice")}</p>
           {requirements.length ? (
             requirements.map((requirement, index) => (
               <div className="mcp-server-dialog__credential" key={requirement.id}>

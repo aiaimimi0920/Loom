@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Notice } from "@neuro/ui";
+import { Button, Notice } from "@neuro/ui";
 import { useUiText } from "../../i18n/index.ts";
 import { uploadWallImage, WALL_IMAGE_ACCEPT } from "../../services/loomApi/wallImages.ts";
 import type { WallSourceOption } from "../../services/loomApi/wallTypes.ts";
@@ -46,7 +46,6 @@ export function WallImageImport({
         <Button loading={busy} onClick={() => filePicker.current?.click()}>
           {t("devices.wall.image.importAction")}
         </Button>
-        <Badge>{t("devices.wall.image.maxSizeBadge")}</Badge>
         <input
           ref={filePicker}
           hidden
@@ -60,7 +59,6 @@ export function WallImageImport({
           }}
         />
       </div>
-      <Notice tone="info">{t("devices.wall.image.limitsNotice")}</Notice>
       {error && <Notice tone="danger">{error}</Notice>}
     </div>
   );

@@ -11,8 +11,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
 use tauri::{Manager, WindowEvent};
 
 mod account_login;
@@ -31,6 +29,7 @@ mod otter_bridge_subscription;
 mod otter_cache;
 mod package_bootstrap;
 mod transport;
+mod tray;
 mod types;
 
 pub use app::*;

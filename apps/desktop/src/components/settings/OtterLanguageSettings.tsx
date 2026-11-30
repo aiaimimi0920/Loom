@@ -13,22 +13,33 @@ export function OtterLanguageSettings({ baseUrl, online, active }: {
   const state = useOtterLanguageSettings(baseUrl, online, active);
   const locale = state.selected?.locale;
   const message = state.tracked ? localeRequestMessage(state.tracked) : state.unavailable;
+  const hasStatus = Boolean(
+    message ||
+      state.tracked?.status === "pending" ||
+      state.tracked?.code ||
+      state.loadError ||
+      state.submitError,
+  );
   return (
-    <section className="settings-general-panel" aria-label={t("settings.otterLanguage.title")} aria-busy={state.loading || state.pending}>
-      <header className="settings-general-panel__header">
-        <SettingsSectionIcon kind="general" />
-        <strong>{t("settings.otterLanguage.title")}</strong>
+    <section className="settings-general-panel" data-setting-id="otter-language" tabIndex={-1} aria-label={t("settings.otterLanguage.title")} aria-busy={state.loading || state.pending}>
+      <header className="settings-general-panel__header settings-group-band">
+        <span className="settings-group-band__title">
+          <SettingsSectionIcon kind="general" />
+          <strong>{t("settings.otterLanguage.title")}</strong>
+        </span>
+        <Button compact variant="quiet" className="settings-panel-header-action" loading={state.loading} disabled={!online || state.loading} onClick={() => void state.refresh()}>
+          {t("settings.otterLanguage.refreshStatus")}
+        </Button>
       </header>
       <div className="settings-network-row">
         <div className="settings-network-row__label">
           <strong>{t("settings.otterLanguage.targetDeviceTitle")}</strong>
-          <span>{t("settings.otterLanguage.targetDeviceDescription")}</span>
         </div>
         <Select className="settings-network-row__control" aria-label={t("settings.otterLanguage.targetDeviceAria")}
           value={state.selectedId} disabled={!online || state.loading || state.pending}
           onChange={event => state.chooseDevice(event.target.value)}>
           <option value="">{state.loading ? t("settings.otterLanguage.loadingDevices") : t("settings.otterLanguage.selectApprovedDevice")}</option>
-          {state.devices.filter(device => device.approval === "approved").map(device =>
+          {state.devices.map(device =>
             <option key={device.id} value={device.id}>
               {device.name}{device.locale?.active ? "" : t("settings.otterLanguage.receiverDisconnectedSuffix")}
             </option>)}
@@ -37,8 +48,7 @@ export function OtterLanguageSettings({ baseUrl, online, active }: {
       <div className="settings-network-row">
         <div className="settings-network-row__label">
           <strong>{t("settings.otterLanguage.languageTitle")}</strong>
-          <span>{locale ? tf("settings.otterLanguage.reportedLanguage", { language: localeDisplayName(locale.language) }) : t("settings.otterLanguage.readSupportedLanguages")}
-            {locale && !locale.active ? t("settings.otterLanguage.offlineSnapshotSuffix") : ""}</span>
+          {locale && !locale.active ? <span>{tf("settings.otterLanguage.reportedLanguage", { language: localeDisplayName(locale.language) })}{t("settings.otterLanguage.offlineSnapshotSuffix")}</span> : null}
         </div>
         <Select className="settings-network-row__control" aria-label={t("settings.otterLanguage.title")}
           aria-describedby="otter-language-status" value={locale?.language ?? ""}
@@ -49,14 +59,13 @@ export function OtterLanguageSettings({ baseUrl, online, active }: {
             <option key={language} value={language}>{localeDisplayName(language)}</option>)}
         </Select>
       </div>
-      <div className="settings-network-row">
+      <div className="settings-network-row" hidden={!hasStatus}>
         <div className="settings-network-row__label" id="otter-language-status" role="status" aria-live="polite">
-          <span>{message ?? t("settings.otterLanguage.defaultHint")}</span>
+          {message ? <span>{message}</span> : null}
           {state.tracked?.status === "pending" && <span>{tf("settings.otterLanguage.pendingTarget", { language: localeDisplayName(state.tracked.language) })}</span>}
           {state.tracked?.code && <span>{state.tracked.code}</span>}
           {(state.loadError || state.submitError) && <span role="alert">{state.loadError ?? state.submitError}</span>}
         </div>
-        <Button compact disabled={!online || state.loading} onClick={() => void state.refresh()}>{t("settings.otterLanguage.refreshStatus")}</Button>
       </div>
     </section>
   );

@@ -10,7 +10,7 @@ export const enArt = {
   "art.workspace.ariaLabel": "Art workspaces",
   "art.workspace.registry": "Registry",
   "art.workspace.store": "Store",
-  "art.workspace.security": "Keys & Security",
+  "art.workspace.security": "Security",
 
   "art.framework.official.cloudApi": "Cloud",
   "art.framework.official.mcp": "MCP",
@@ -26,8 +26,8 @@ export const enArt = {
     "Secret field { $field } cannot be used directly as Art execution configuration.",
 
   "art.action.createArt": "Create Art",
-  "art.action.manageFrameworks": "Manage Frameworks",
-  "art.action.publishArt": "Publish Art",
+  "art.action.manageFrameworks": "Frameworks",
+  "art.action.publishArt": "Publish",
   "art.action.publish": "Publish",
   "art.action.install": "Install",
   "art.action.uninstall": "Uninstall",
@@ -97,6 +97,7 @@ export const enArt = {
   "art.publish.publishedMessage": "Published { $name } · { $globalId }",
   "art.publish.failed": "Publish failed.",
   "art.publish.empty": "No locally created Art",
+  "art.registry.empty": "No Art installed",
 
   "art.registry.uninstallConfirm.title": "Uninstall Art",
   "art.registry.uninstallConfirm.withMcpMessage":

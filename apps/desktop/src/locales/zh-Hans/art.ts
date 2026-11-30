@@ -10,7 +10,7 @@ export const zhHansArt = {
   "art.workspace.ariaLabel": "Art 工作区",
   "art.workspace.registry": "注册表",
   "art.workspace.store": "商店",
-  "art.workspace.security": "密钥与安全",
+  "art.workspace.security": "安全",
 
   "art.framework.official.cloudApi": "云端",
   "art.framework.official.mcp": "MCP",
@@ -24,8 +24,8 @@ export const zhHansArt = {
   "art.authoring.error.secretExecutionField": "机密字段 { $field } 不能直接作为 Art 执行配置。",
 
   "art.action.createArt": "创建 Art",
-  "art.action.manageFrameworks": "管理框架",
-  "art.action.publishArt": "发布 Art",
+  "art.action.manageFrameworks": "框架",
+  "art.action.publishArt": "发布",
   "art.action.publish": "发布",
   "art.action.install": "安装",
   "art.action.uninstall": "卸载",
@@ -95,6 +95,7 @@ export const zhHansArt = {
   "art.publish.publishedMessage": "已发布 { $name } · { $globalId }",
   "art.publish.failed": "发布失败。",
   "art.publish.empty": "暂无本地创建的 Art",
+  "art.registry.empty": "暂无已安装 Art",
 
   "art.registry.uninstallConfirm.title": "卸载 Art",
   "art.registry.uninstallConfirm.withMcpMessage":

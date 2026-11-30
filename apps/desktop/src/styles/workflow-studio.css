@@ -2,8 +2,9 @@
 
 .mono-line {
   overflow-wrap: anywhere;
-  color: rgba(17, 22, 20, 0.68);
-  font-size: 0.86rem;
+  color: var(--loom-theme-muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .section-heading-row {

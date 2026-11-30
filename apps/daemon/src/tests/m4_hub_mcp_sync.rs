@@ -124,12 +124,13 @@ fn m4_outbound_mcp_scoped_tokens_cloud_relay_otter_sync_and_companion_settings()
     );
     assert_eq!(hier_status, 200);
     assert_eq!(hier_body["model"], "host_to_apps");
+    assert_eq!(hier_body["schemaVersion"], 3);
+    assert_eq!(hier_body["hosts"][0]["apps"], json!([]));
+    assert!(hier_body["hosts"][0]["terminalAgentSlotReady"].is_null());
     assert_eq!(
-        hier_body["hosts"][0]["apps"][0]["executionState"],
-        "offline"
+        hier_body["hosts"][0]["terminalWorkerHeartbeatObserved"],
+        false
     );
-    assert_eq!(hier_body["hosts"][0]["apps"][0]["connected"], false);
-    assert_eq!(hier_body["hosts"][0]["terminalAgentSlotReady"], true);
 
     // 3. Issue Scoped MCP Share Token (`arts:execute` + `devices:control`, NO `screen:read`).
     let (tok_status, tok_body) = http_json(
@@ -350,6 +351,168 @@ fn m4_outbound_mcp_scoped_tokens_cloud_relay_otter_sync_and_companion_settings()
         })),
     );
     assert_eq!(upd_conflict, 409);
+
+    server.stop();
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn device_hierarchy_preserves_identities_while_legacy_projection_groups_remain_compatible() {
+    let root = unique_temp_dir("m4-device-dedup");
+    let server = EditionTestDaemon::start(
+        DaemonConfig::localhost(0)
+            .with_control_plane_root(&root)
+            .with_bearer_token("m4-dedup-secret")
+            .with_bounded_request_executor(4, 16),
+    );
+    let port = server.port;
+    let localhost = format!("127.0.0.1:{port}");
+    let http_json = |method: &str, path: &str, body: Option<&Value>| -> (u16, Value) {
+        let payload = body
+            .map(|v| serde_json::to_string(v).unwrap())
+            .unwrap_or_default();
+        let headers = if body.is_some() {
+            format!(
+                "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                payload.len()
+            )
+        } else {
+            String::new()
+        };
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        let raw = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {localhost}\r\nAuthorization: Bearer m4-dedup-secret\r\n{headers}Connection: close\r\n\r\n{payload}"
+        );
+        stream.write_all(raw.as_bytes()).expect("write");
+        let mut out = String::new();
+        stream.read_to_string(&mut out).expect("read");
+        let (head, resp_body) = out.split_once("\r\n\r\n").expect("split http");
+        let status = head
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(0);
+        (
+            status,
+            serde_json::from_str(resp_body).unwrap_or(Value::Null),
+        )
+    };
+
+    let key_from_seed = |seed: u8| {
+        BASE64.encode(
+            ed25519_dalek::SigningKey::from_bytes(&[seed; 32])
+                .verifying_key()
+                .as_bytes(),
+        )
+    };
+
+    // Re-registering an inactive `otter://local` companion (including legacy `Otter Native`) rotates in place.
+    let (s1, r1) = http_json(
+        "POST",
+        "/v1/devices",
+        Some(&json!({
+            "name": "Otter Native",
+            "kind": "computer",
+            "address": "otter://local",
+            "publicKey": key_from_seed(11),
+        })),
+    );
+    assert_eq!(s1, 200);
+    let first_local_otter_id = r1["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["address"] == "otter://local")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let (s2, r2) = http_json(
+        "POST",
+        "/v1/devices",
+        Some(&json!({
+            "name": "LocalHostBox",
+            "kind": "computer",
+            "address": "otter://local",
+            "publicKey": key_from_seed(12),
+        })),
+    );
+    assert_eq!(s2, 200);
+    let local_otters: Vec<_> = r2["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["address"] == "otter://local")
+        .collect();
+    assert_eq!(local_otters.len(), 1);
+    assert_eq!(local_otters[0]["id"], first_local_otter_id);
+    assert_eq!(local_otters[0]["name"], "LocalHostBox");
+    assert_eq!(
+        http_json(
+            "POST",
+            "/v1/devices/requests",
+            Some(&json!({ "name": "Spoof", "kind": "computer", "address": "otter://local", "publicKey": key_from_seed(13) })),
+        )
+        .0,
+        400
+    );
+
+    // Similar labels do not prove that distinct keys represent the same host.
+    // The legacy projection picker is outside this resource-directory migration.
+    assert_eq!(
+        http_json(
+            "POST",
+            "/v1/devices",
+            Some(&json!({
+                "name": "Design-Laptop",
+                "kind": "computer",
+                "address": "hook://Design-Laptop",
+                "publicKey": key_from_seed(21),
+            })),
+        )
+        .0,
+        200
+    );
+    assert_eq!(
+        http_json(
+            "POST",
+            "/v1/devices",
+            Some(&json!({
+                "name": "design-laptop",
+                "kind": "computer",
+                "address": "otter://connection",
+                "publicKey": key_from_seed(22),
+            })),
+        )
+        .0,
+        200
+    );
+
+    let (hier_status, hier_body) = http_json("GET", "/v1/devices/hierarchy", None);
+    assert_eq!(hier_status, 200);
+    // Local Loom, local Otter and both remote registrations retain independent identities.
+    let hosts = hier_body["hosts"].as_array().unwrap();
+    assert_eq!(
+        hosts.len(),
+        4,
+        "expected four stable registry identities, got {hosts:?}"
+    );
+
+    let (proj_status, proj_body) = http_json("GET", "/v1/projection-settings", None);
+    assert_eq!(proj_status, 200);
+    let laptop_targets = proj_body["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| {
+            t["name"]
+                .as_str()
+                .unwrap()
+                .eq_ignore_ascii_case("design-laptop")
+        })
+        .count();
+    assert_eq!(laptop_targets, 1);
 
     server.stop();
     let _ = fs::remove_dir_all(root);

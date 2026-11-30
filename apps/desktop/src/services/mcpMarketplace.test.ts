@@ -380,7 +380,7 @@ test("presents MCP as service and store workspaces with real install actions", (
   assert.doesNotMatch(hubSource, /mcp-hub__load-more/);
   assert.doesNotMatch(hubSource, /mcp-hub__tab(?:s|--active)|role="tab"/);
   assert.doesNotMatch(hubSource, /mcp-hub__notice/);
-  assert.match(styleSource, /\.mcp-card-grid\s*\{[\s\S]*?repeat\(auto-fill, minmax\(min\(100%, 240px\), 1fr\)\)/);
+  assert.match(styleSource, /\.mcp-card-grid\s*\{[\s\S]*?repeat\(auto-fill, minmax\(min\(100%, 280px\), 1fr\)\)/);
   assert.match(hubSource, /<Panel[\s\S]*?className="mcp-card mcp-service-card"/);
   assert.match(hubSource, /data-state=\{enabled \? "enabled" : "disabled"\}/);
   assert.match(hubSource, /<Panel\s+className="mcp-card mcp-store-card"/);

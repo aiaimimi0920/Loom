@@ -6,6 +6,12 @@ on:
       - main
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_tests:
+        description: "Run the complete 100% workspace test inventory, doctests, and all clean-host lanes"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -15,8 +21,60 @@ permissions:
   contents: read
 
 jobs:
+  change-scope:
+    name: Classify diff and test tier
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tier: ${{ steps.tier.outputs.tier }}
+      reason: ${{ steps.tier.outputs.reason }}
+      nextest_filter: ${{ steps.tier.outputs.filter }}
+      run_rust_workspace: ${{ steps.tier.outputs.run_rust_workspace }}
+      run_desktop_ui: ${{ steps.tier.outputs.run_desktop_ui }}
+      run_tauri: ${{ steps.tier.outputs.run_tauri }}
+      run_runtime_host: ${{ steps.tier.outputs.run_runtime_host }}
+      run_plugin_security: ${{ steps.tier.outputs.run_plugin_security }}
+      run_plugin_sdk: ${{ steps.tier.outputs.run_plugin_sdk }}
+      run_linux: ${{ steps.tier.outputs.run_linux }}
+      prior_failures: ${{ steps.previous.outputs.filter }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test CI tiering and failure preflight scripts
+        run: python3 -m unittest discover -s scripts/tests -p 'test_ci_*.py' -v
+
+      - name: Select CI test tier
+        id: tier
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          FORCE_FULL: ${{ inputs.full_tests }}
+        run: python3 scripts/ci_test_tier.py --force-full "$FORCE_FULL"
+
+      - name: Require consistent tier outputs
+        env:
+          TIER: ${{ steps.tier.outputs.tier }}
+          RUST_WS: ${{ steps.tier.outputs.run_rust_workspace }}
+        run: |
+          case "$TIER:$RUST_WS" in
+            skip:false|slim:true|slim:false|full:true) ;;
+            *) echo "Inconsistent tier selection: $TIER:$RUST_WS" >&2; exit 1 ;;
+          esac
+
+      - name: Collect prior main-push test failures
+        id: previous
+        if: github.event_name == 'push' && github.repository == 'aiaimimi0920/Loom' && steps.tier.outputs.run_rust_workspace == 'true'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_previous_failures.py
+
   windows:
     name: Windows full validation
+    needs: change-scope
     runs-on: windows-latest
     defaults:
       run:
@@ -31,6 +89,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout Neuro UI source
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
         uses: actions/checkout@v5
         with:
           repository: aiaimimi0920/NeuroDesign
@@ -42,8 +101,11 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: Project/Loom/apps/desktop/package-lock.json
 
       - name: Setup npm
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
         run: npm install --global npm@11.21.1 --no-audit --no-fund
 
       - name: Test effective-code-line checker
@@ -70,11 +132,19 @@ jobs:
           if-no-files-found: error
 
       - name: Setup Rust
+        if: needs.change-scope.outputs.tier != 'skip'
         uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b # 1.95.0
         with:
           components: rustfmt
 
+      - name: Setup isolated native test runner
+        if: needs.change-scope.outputs.tier != 'skip'
+        uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2.84.0
+        with:
+          tool: cargo-nextest@0.9.140
+
       - name: Cache Rust build
+        if: needs.change-scope.outputs.tier != 'skip'
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           workspaces: |
@@ -110,68 +180,111 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install Neuro UI dependencies
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
         working-directory: nas_home/NeuroDesign
         run: npm ci --no-audit --no-fund
 
       - name: Build Neuro UI library
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
         working-directory: nas_home/NeuroDesign
         run: node scripts/build.mjs --library --theme neuro
 
       - name: Install desktop dependencies
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
         working-directory: Project/Loom/apps/desktop
         run: npm ci --no-audit --no-fund
 
       - name: Format Rust workspace
+        if: needs.change-scope.outputs.run_rust_workspace == 'true'
         run: python scripts/development_quality.py rustfmt --output artifacts/quality/format-1 -- cargo fmt --all -- --check
 
       - name: Check Rust workspace
+        if: needs.change-scope.outputs.run_rust_workspace == 'true'
         run: cargo check --locked --workspace --all-targets
 
-      - name: Test Rust workspace
+      - name: Retest prior main-push failures first
+        if: needs.change-scope.outputs.run_rust_workspace == 'true' && needs.change-scope.outputs.prior_failures != ''
+        shell: powershell
+        env:
+          PRIOR_FAILURES: ${{ needs.change-scope.outputs.prior_failures }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo nextest run --locked --workspace --config-file .config/nextest.toml --profile ci --no-tests=warn --no-fail-fast -E $env:PRIOR_FAILURES
+          if ($LASTEXITCODE -eq 94) {
+            Write-Warning "Prior failure filter no longer matches current test inventory; proceeding to normal gate."
+            exit 0
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run slim Rust workspace tests
+        if: needs.change-scope.outputs.run_rust_workspace == 'true' && needs.change-scope.outputs.tier == 'slim'
+        shell: powershell
+        env:
+          LOOM_NEXTEST_FILTER: ${{ needs.change-scope.outputs.nextest_filter }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:LOOM_NEXTEST_FILTER) { throw "Slim test tier requires a non-empty Nextest filter." }
+          & .\scripts\Invoke-CiCommand.ps1 `
+            -Title "Slim Rust workspace tests failed" `
+            -Executable "cargo" `
+            -CommandArguments @("nextest", "run", "--locked", "--workspace", "--config-file", ".config/nextest.toml", "--profile", "ci", "--no-tests=fail", "-E", $env:LOOM_NEXTEST_FILTER)
+
+      - name: Run full Rust workspace tests
+        if: needs.change-scope.outputs.run_rust_workspace == 'true' && needs.change-scope.outputs.tier == 'full'
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          # Windows hosted runners show large PowerShell/Defender variance when unit-test
-          # processes start concurrently; keep the product code parallel and serialize only CI tests.
           & .\scripts\Invoke-CiCommand.ps1 `
             -Title "Rust workspace tests failed" `
             -Executable "cargo" `
-            -CommandArguments @("test", "--locked", "--workspace", "--", "--test-threads=1")
+            -CommandArguments @("nextest", "run", "--locked", "--workspace", "--config-file", ".config/nextest.toml", "--profile", "ci", "--no-tests=fail")
+          cargo test --doc --locked --workspace -- --test-threads=1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Typecheck desktop frontend
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
         working-directory: Project/Loom/apps/desktop
         run: npm run typecheck
 
       - name: Test desktop frontend services
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
         working-directory: Project/Loom/apps/desktop
         run: npm test
 
       - name: Build desktop frontend
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
         working-directory: Project/Loom/apps/desktop
         run: npm run build
 
       - name: Check Tauri wrapper
+        if: needs.change-scope.outputs.run_tauri == 'true'
         run: cargo check --locked --all-targets --manifest-path .\apps\desktop\src-tauri\Cargo.toml
 
       - name: Format Tauri wrapper
+        if: needs.change-scope.outputs.run_tauri == 'true'
         run: python scripts/development_quality.py rustfmt --output artifacts/quality/format-2 -- cargo fmt --manifest-path .\apps\desktop\src-tauri\Cargo.toml -- --check
 
       - name: Test Tauri wrapper
-        run: cargo test --locked --manifest-path .\apps\desktop\src-tauri\Cargo.toml
+        if: needs.change-scope.outputs.run_tauri == 'true'
+        run: cargo nextest run --locked --manifest-path .\apps\desktop\src-tauri\Cargo.toml --config-file .config/nextest.toml --profile ci
 
       # The runtime host is a detached manifest, so every --workspace step above skips it. It holds
       # the MCP bridge, the Surface binding root check and the bounded-recursion guard, none of
       # which any other job compiles.
       - name: Format framework runtime host
+        if: needs.change-scope.outputs.run_runtime_host == 'true'
         run: python scripts/development_quality.py rustfmt --output artifacts/quality/format-3 -- cargo fmt --manifest-path .\framework-packages\runtime-host\Cargo.toml -- --check
 
       - name: Check framework runtime host
+        if: needs.change-scope.outputs.run_runtime_host == 'true'
         run: cargo check --locked --all-targets --manifest-path .\framework-packages\runtime-host\Cargo.toml
 
       - name: Test framework runtime host
-        run: cargo test --locked --manifest-path .\framework-packages\runtime-host\Cargo.toml
+        if: needs.change-scope.outputs.run_runtime_host == 'true'
+        run: cargo nextest run --locked --manifest-path .\framework-packages\runtime-host\Cargo.toml --config-file .config/nextest.toml --profile ci
 
       - name: Run focused PowerShell contracts
+        if: needs.change-scope.outputs.tier == 'full'
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
@@ -194,6 +307,8 @@ jobs:
 
   linux:
     name: Linux Rust validation
+    needs: change-scope
+    if: needs.change-scope.outputs.run_linux == 'true'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -203,6 +318,11 @@ jobs:
         uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b # 1.95.0
         with:
           components: rustfmt
+
+      - name: Setup isolated native test runner
+        uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2.84.0
+        with:
+          tool: cargo-nextest@0.9.140
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
@@ -233,8 +353,17 @@ jobs:
       - name: Check Rust workspace
         run: cargo check --locked --workspace --all-targets
 
-      - name: Test Rust workspace
-        run: cargo test --locked --workspace
+      - name: Run slim Linux Rust workspace tests
+        if: needs.change-scope.outputs.tier == 'slim'
+        env:
+          LOOM_NEXTEST_FILTER: ${{ needs.change-scope.outputs.nextest_filter }}
+        run: cargo nextest run --locked --workspace --config-file .config/nextest.toml --profile ci --no-tests=fail -E "$LOOM_NEXTEST_FILTER"
+
+      - name: Run full Linux Rust workspace tests
+        if: needs.change-scope.outputs.tier == 'full'
+        run: |
+          cargo nextest run --locked --workspace --config-file .config/nextest.toml --profile ci --no-tests=fail
+          cargo test --doc --locked --workspace -- --test-threads=1
 
       - name: Retain linux quality evidence
         if: ${{ !cancelled() }}
@@ -245,34 +374,36 @@ jobs:
           if-no-files-found: error
 
   plugin-security:
-    name: Clean-host plugin security (${{ matrix.case }})
+    name: Clean-host plugin security
+    needs: change-scope
+    if: needs.change-scope.outputs.run_plugin_security == 'true'
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        case:
-          - archive
-          - signature
-          - dependency
-          - network
-          - process
-          - lifecycle
     steps:
       - name: Checkout clean host
         uses: actions/checkout@v5
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b # 1.95.0
+
+      - name: Setup isolated native test runner
+        uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2.84.0
+        with:
+          tool: cargo-nextest@0.9.140
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
 
-      - name: Run malicious plugin package matrix
+      - name: Run malicious plugin package suite
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-MaliciousPluginPackages.ps1 -Case "${{ matrix.case }}"
+        run: |
+          $ErrorActionPreference = "Stop"
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-MaliciousPluginPackages.ps1 -Case all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   plugin-sdk-clean-host:
     name: Clean-host plugin SDK, schema, and capability validation
+    needs: change-scope
+    if: needs.change-scope.outputs.run_plugin_sdk == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout clean host
@@ -280,6 +411,11 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b # 1.95.0
+
+      - name: Setup isolated native test runner
+        uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2.84.0
+        with:
+          tool: cargo-nextest@0.9.140
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -295,7 +431,7 @@ jobs:
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
 
       - name: Test plugin CLI end to end
-        run: cargo test --locked -p loom-plugin-cli cli_sign_trust_pack_install_conformance_and_revoke_e2e
+        run: cargo nextest run --locked -p loom-plugin-cli --config-file .config/nextest.toml --profile ci --no-tests=fail -E 'test(/cli_sign_trust_pack_install_conformance_and_revoke_e2e/)'
 
       - name: Build capability conformance host
         run: cargo build --locked -p loom-daemon -p loom-plugin-cli
@@ -347,6 +483,40 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           foreach ($schema in @("framework-manifest", "execute-request", "execute-response", "authoring", "art-runtime")) {
-            cargo run --locked -p loom-plugin-cli --bin loom-plugin -- schema $schema | ConvertFrom-Json | Out-Null
+            .\target\debug\loom-plugin.exe schema $schema | ConvertFrom-Json | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Schema validation failed: $schema" }
           }
+
+  ci-gate:
+    name: CI gate summary
+    needs: [change-scope, windows, linux, plugin-security, plugin-sdk-clean-host]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify selected CI gates succeeded
+        env:
+          SCOPE: ${{ needs.change-scope.result }}
+          TIER: ${{ needs.change-scope.outputs.tier }}
+          WINDOWS: ${{ needs.windows.result }}
+          LINUX: ${{ needs.linux.result }}
+          RUN_LINUX: ${{ needs.change-scope.outputs.run_linux }}
+          PLUGIN_SEC: ${{ needs.plugin-security.result }}
+          RUN_PLUGIN_SEC: ${{ needs.change-scope.outputs.run_plugin_security }}
+          PLUGIN_SDK: ${{ needs.plugin-sdk-clean-host.result }}
+          RUN_PLUGIN_SDK: ${{ needs.change-scope.outputs.run_plugin_sdk }}
+        run: |
+          test "$SCOPE" = "success"
+          test "$WINDOWS" = "success"
+          check_lane() {
+            local enabled="$1" result="$2" label="$3"
+            if [ "$enabled" = "true" ]; then
+              [ "$result" = "success" ] || { echo "$label failed: $result" >&2; exit 1; }
+            else
+              [ "$result" = "skipped" ] || { echo "$label unexpectedly ran ($result)" >&2; exit 1; }
+            fi
+          }
+          check_lane "$RUN_LINUX" "$LINUX" "linux"
+          check_lane "$RUN_PLUGIN_SEC" "$PLUGIN_SEC" "plugin-security"
+          check_lane "$RUN_PLUGIN_SDK" "$PLUGIN_SDK" "plugin-sdk-clean-host"
+          echo "Loom CI gate passed (tier=$TIER)." >> "$GITHUB_STEP_SUMMARY"

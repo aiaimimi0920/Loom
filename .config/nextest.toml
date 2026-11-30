@@ -1,0 +1,36 @@
+# Process-per-test execution prevents cross-test environment variable and global lock poisoning.
+# Pure library, protocol, SQLite, and loopback HTTP tests run in parallel across cores while
+# heavy child-process / PowerShell / Python spawning suites share a bounded concurrency group.
+
+[profile.default]
+test-threads = 6
+fail-fast = false
+slow-timeout = { period = "30s", terminate-after = 3 }
+status-level = "fail"
+final-status-level = "flaky"
+
+[test-groups.heavy-process]
+max-threads = 2
+
+[[profile.default.overrides]]
+filter = 'test(request_concurrency_classification_is_conservative) | test(health_and_status_succeed_under_saturated_worker_queue)'
+priority = 100
+
+[[profile.default.overrides]]
+filter = 'test(/daemon_binary_|cli_sign_trust_pack_install_conformance|conformance_failure_does_not_echo|managed_process_tree|windows_spawn_tests::|supervised_process_|framework_process_stays_within|default_windows_job_allows|never_reads_large_stdin|cloud_art_execution|framework_process::tests::execution|mcp::tests::stdio|live_.*native_joint|tile_.*native_joint|python_art/)'
+test-group = 'heavy-process'
+
+[profile.ci]
+test-threads = 4
+fail-fast = false
+slow-timeout = { period = "45s", terminate-after = 3 }
+status-level = "fail"
+final-status-level = "flaky"
+
+[[profile.ci.overrides]]
+filter = 'test(request_concurrency_classification_is_conservative) | test(health_and_status_succeed_under_saturated_worker_queue)'
+priority = 100
+
+[[profile.ci.overrides]]
+filter = 'test(/daemon_binary_|cli_sign_trust_pack_install_conformance|conformance_failure_does_not_echo|managed_process_tree|windows_spawn_tests::|supervised_process_|framework_process_stays_within|default_windows_job_allows|never_reads_large_stdin|cloud_art_execution|framework_process::tests::execution|mcp::tests::stdio|live_.*native_joint|tile_.*native_joint|python_art/)'
+test-group = 'heavy-process'

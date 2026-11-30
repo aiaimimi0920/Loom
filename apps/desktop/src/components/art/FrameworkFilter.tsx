@@ -51,7 +51,6 @@ export function FrameworkFilter({
             />
           ))
         )}
-        {frameworks.length === 0 ? <span className="n-muted">{t("art.framework.empty")}</span> : null}
       </div>
       <div className="framework-filter__actions">{actions}</div>
     </Toolbar>

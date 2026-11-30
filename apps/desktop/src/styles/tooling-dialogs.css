@@ -5,5 +5,5 @@
 }
 
 .otter-canvas-surface {
-  border-color: color-mix(in srgb, var(--loom-theme-secondary-text) 20%, var(--loom-theme-line));
+  border-color: var(--loom-theme-line);
 }

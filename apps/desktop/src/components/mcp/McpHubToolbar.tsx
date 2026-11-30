@@ -71,7 +71,7 @@ export function McpHubToolbar({
   ];
 
   return (
-    <div className="art-hub__navigation">
+    <div className="art-hub__navigation mcp-hub__header">
       <TabList label={t("mcp.workspace.ariaLabel")}>
         {workspaceItems.map((item) => (
           <Tab key={item.id} value={item.id}>
@@ -81,49 +81,9 @@ export function McpHubToolbar({
       </TabList>
 
       <div className="framework-filter mcp-hub__toolbar">
-        <div className="mcp-hub__toolbar-primary">
-          {activeWorkspace === "services" ? (
-            <>
-              <input
-                ref={packageFileInputRef}
-                hidden
-                type="file"
-                accept=".zip,application/zip"
-                onChange={(event) => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  if (file) void onInstallPackageFile(file);
-                }}
-              />
-              <Button variant="primary" disabled={operationBusy} onClick={() => packageFileInputRef.current?.click()}>
-                {t("mcp.toolbar.installPackage")}
-              </Button>
-              <Button
-                variant="quiet"
-                disabled={operationBusy}
-                onClick={() =>
-                  onOpenEditor({
-                    mode: "create",
-                    server: createLocalMcpDraft(),
-                  })
-                }
-              >
-                {t("mcp.toolbar.addManual")}
-              </Button>
-            </>
-          ) : (
-            <Button
-              variant="quiet"
-              type="button"
-              disabled={operationBusy}
-              onClick={() => onOpenEditor({ mode: "link", server: createRemoteMcpDraft() })}
-            >
-              {t("mcp.toolbar.addByLink")}
-            </Button>
-          )}
-        </div>
         <div className="framework-filter__actions mcp-hub__toolbar-actions">
           <Input
+            compact
             className="mcp-hub__search"
             type="search"
             aria-label={
@@ -143,6 +103,7 @@ export function McpHubToolbar({
           />
           {activeWorkspace === "store" ? (
             <Select
+              compact
               className="mcp-hub__category"
               aria-label={t("mcp.toolbar.categoryAria")}
               value={marketCategory}
@@ -156,6 +117,47 @@ export function McpHubToolbar({
               ))}
             </Select>
           ) : null}
+        </div>
+        <div className="mcp-hub__toolbar-primary">
+          {activeWorkspace === "services" ? (
+            <>
+              <input
+                ref={packageFileInputRef}
+                hidden
+                type="file"
+                accept=".zip,application/zip"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void onInstallPackageFile(file);
+                }}
+              />
+              <Button compact variant="primary" disabled={operationBusy} onClick={() => packageFileInputRef.current?.click()}>
+                {t("mcp.toolbar.installPackage")}
+              </Button>
+              <Button
+                compact
+                disabled={operationBusy}
+                onClick={() =>
+                  onOpenEditor({
+                    mode: "create",
+                    server: createLocalMcpDraft(),
+                  })
+                }
+              >
+                {t("mcp.toolbar.addManual")}
+              </Button>
+            </>
+          ) : (
+            <Button
+              compact
+              type="button"
+              disabled={operationBusy}
+              onClick={() => onOpenEditor({ mode: "link", server: createRemoteMcpDraft() })}
+            >
+              {t("mcp.toolbar.addByLink")}
+            </Button>
+          )}
         </div>
       </div>
     </div>

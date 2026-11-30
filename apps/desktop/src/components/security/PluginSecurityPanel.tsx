@@ -29,12 +29,12 @@ import {
 } from "../feedback/AppFeedback";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-export function PluginSecurityPanel({ baseUrl }: { baseUrl: string }) {
-  return <PluginSecuritySession key={baseUrl} baseUrl={baseUrl} />;
+export function PluginSecurityPanel({ baseUrl, online = true }: { baseUrl: string; online?: boolean }) {
+  return <PluginSecuritySession key={baseUrl} baseUrl={baseUrl} online={online} />;
 }
 
 // Drafts, secrets and busy state belong to one daemon; changing it starts a fresh UI session.
-function PluginSecuritySession({ baseUrl }: { baseUrl: string }) {
+function PluginSecuritySession({ baseUrl, online }: { baseUrl: string; online: boolean }) {
   const { t, tf } = useUiText();
   const [trust, setTrust] = useState<LoomPluginTrustStore>(defaultPluginTrustStore);
   const [credentials, setCredentials] = useState<LoomCredentialSummary[]>([]);
@@ -88,12 +88,12 @@ function PluginSecuritySession({ baseUrl }: { baseUrl: string }) {
   }, [baseUrl]);
 
   useEffect(() => {
-    void load();
+    if (online) void load();
     return () => {
       loadVersion.current += 1;
       secretRevealVersion.current += 1;
     };
-  }, [load]);
+  }, [load, online]);
 
   const openNewCredential = () => {
     setCredentialDraft({
@@ -337,7 +337,7 @@ function PluginSecuritySession({ baseUrl }: { baseUrl: string }) {
                   </IconButton>
                 </Panel>
               ))}
-              {trust.trustedPublishers.length === 0 ? <EmptyState title={t("security.trustedUser.empty")} /> : null}
+              {trust.trustedPublishers.length === 0 ? <EmptyState title={t("security.trustedUser.empty")} compact /> : null}
             </div>
           </div>
         ) : null}

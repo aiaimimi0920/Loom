@@ -95,3 +95,57 @@ loom_process = { path = "crates/loom_process" }
 loom_security = { path = "crates/loom_security" }
 loom_perf = { path = "crates/loom_perf" }
 loom_capability_runtime = { path = "crates/loom_capability_runtime" }
+
+# Omit heavy DWARF/PDB symbol tables in dev/test builds while preserving #[track_caller] file/line locations.
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0
+
+# Optimize proc-macros and build scripts once so every incremental macro expansion and C build is fast.
+[profile.dev.build-override]
+opt-level = 3
+debug = 0
+
+[profile.test.build-override]
+opt-level = 3
+debug = 0
+
+# Optimize heavy, immutable CPU-bound leaf crates once in dev/test caches to speed up SQLite, crypto,
+# TLS, archive, image codec, JSON Schema, and barcode tests by 3x-10x without affecting incremental workspace code.
+[profile.dev.package]
+rusqlite = { opt-level = 2 }
+libsqlite3-sys = { opt-level = 2 }
+ring = { opt-level = 2 }
+ed25519-dalek = { opt-level = 2 }
+curve25519-dalek = { opt-level = 2 }
+rustls = { opt-level = 2 }
+sha2 = { opt-level = 2 }
+flate2 = { opt-level = 2 }
+miniz_oxide = { opt-level = 2 }
+crc32fast = { opt-level = 2 }
+fdeflate = { opt-level = 2 }
+png = { opt-level = 2 }
+image = { opt-level = 2 }
+zip = { opt-level = 2 }
+jsonschema = { opt-level = 2 }
+rxing = { opt-level = 2 }
+
+[profile.test.package]
+rusqlite = { opt-level = 2 }
+libsqlite3-sys = { opt-level = 2 }
+ring = { opt-level = 2 }
+ed25519-dalek = { opt-level = 2 }
+curve25519-dalek = { opt-level = 2 }
+rustls = { opt-level = 2 }
+sha2 = { opt-level = 2 }
+flate2 = { opt-level = 2 }
+miniz_oxide = { opt-level = 2 }
+crc32fast = { opt-level = 2 }
+fdeflate = { opt-level = 2 }
+png = { opt-level = 2 }
+image = { opt-level = 2 }
+zip = { opt-level = 2 }
+jsonschema = { opt-level = 2 }
+rxing = { opt-level = 2 }

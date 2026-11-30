@@ -13,36 +13,17 @@
   overflow: hidden;
 }
 
-.workspace-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  border-bottom: 1px solid var(--loom-theme-line);
-  min-height: 86px;
-  padding: 17px 28px 15px;
-}
-
-.workspace-header h1 {
-  margin: 0;
-  line-height: 1.02;
-  letter-spacing: -0.045em;
-}
-
-.workspace-header h1 {
-  font-size: clamp(1.75rem, 2.6vw, 2.35rem);
-}
-
 .workspace-scroll {
   min-height: 0;
   flex: 1;
   overflow: auto;
-  padding: 22px 26px 26px;
+  scrollbar-gutter: stable;
+  padding: 10px 16px 20px;
 }
 
 .content-grid {
   display: grid;
-  gap: 18px;
+  gap: 16px;
 }
 
 .card-grid {

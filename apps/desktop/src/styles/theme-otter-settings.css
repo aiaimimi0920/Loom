@@ -10,8 +10,8 @@
 }
 
 .otter-shortcut-row__keys kbd {
-  border-color: color-mix(in srgb, var(--loom-theme-secondary-text) 28%, var(--loom-theme-line));
-  border-bottom-color: color-mix(in srgb, var(--loom-theme-secondary-text) 48%, var(--loom-theme-line));
+  border-color: var(--loom-theme-line);
+  border-bottom-color: color-mix(in srgb, var(--loom-theme-text) 24%, var(--loom-theme-line));
   background: var(--loom-theme-control);
   color: var(--loom-theme-text);
 }

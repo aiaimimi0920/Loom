@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Disclosure, EmptyState, Field, Input, Notice, Panel, Switch } from "@neuro/ui";
+import { Badge, Button, CopyValue, Disclosure, EmptyState, Field, Input, Notice, Switch } from "@neuro/ui";
 import { useUiText } from "../../i18n/index.ts";
 import {
   listProjectionPeers,
@@ -121,80 +121,130 @@ export function ProjectionPeersPanel({ baseUrl, online }: { baseUrl: string; onl
       aria-label={t("devices.projectionPeers.ariaLabel")}
       aria-busy={busy || undefined}
     >
-      <header>
-        <h2>{t("devices.projectionPeers.heading")}</h2>
-        <Button variant="quiet" disabled={disabled} onClick={() => void run(refresh)}>
-          {t("devices.projectionPeers.refreshAction")}
-        </Button>
-      </header>
-      {!online && <Notice tone="warning">{t("devices.projection.localOfflineNotice")}</Notice>}
-      {error && <Notice tone="danger">{error}</Notice>}
-      {notice && <Notice tone="success">{notice}</Notice>}
+      {error && (
+        <div className="loom-device-sheet__message">
+          <Notice tone="danger">{error}</Notice>
+        </div>
+      )}
+      {notice && (
+        <div className="loom-device-sheet__message">
+          <Notice tone="success">{notice}</Notice>
+        </div>
+      )}
+      {busy && !state ? (
+        <div className="loom-device-sheet__message">
+          <Notice role="status">{t("devices.managed.loading")}</Notice>
+        </div>
+      ) : null}
+      {!busy && !error && !state ? (
+        <div className="loom-device-sheet__empty">
+          <EmptyState title={t("devices.projectionPeers.empty")} compact />
+        </div>
+      ) : null}
       {state && (
         <>
-          <Disclosure title={t("devices.projectionPeers.localIdentityTitle")}>
-            <div className="loom-device-settings__section">
+          <Disclosure className="device-disclosure" title={t("devices.projectionPeers.localIdentityTitle")}>
+            <div className="loom-device-settings__fields">
               <Field label={t("devices.projectionPeers.fingerprintLabel")}>
-                <Input readOnly value={state.identity.peerId} />
+                <CopyValue
+                  value={state.identity.peerId}
+                  label={tf("common.copyFieldAria", { label: t("devices.projectionPeers.fingerprintLabel") })}
+                  copiedLabel={t("common.copied")}
+                  errorLabel={t("common.copyFailed")}
+                />
               </Field>
               <Field label={t("devices.projectionPeers.publicKeyLabel")}>
-                <Input readOnly value={state.identity.publicKey} />
+                <CopyValue
+                  value={state.identity.publicKey}
+                  label={tf("common.copyFieldAria", { label: t("devices.projectionPeers.publicKeyLabel") })}
+                  copiedLabel={t("common.copied")}
+                  errorLabel={t("common.copyFailed")}
+                />
               </Field>
               {state.localConnection && <>
                 <Field label={t("devices.projectionPeers.localOriginLabel")}>
-                  <Input readOnly value={state.localConnection.origin} />
+                  <CopyValue
+                    value={state.localConnection.origin}
+                    label={tf("common.copyFieldAria", { label: t("devices.projectionPeers.localOriginLabel") })}
+                    copiedLabel={t("common.copied")}
+                    errorLabel={t("common.copyFailed")}
+                  />
                 </Field>
                 <Field label={t("devices.projectionPeers.localCertLabel")}>
-                  <Input readOnly value={state.localConnection.certificate} />
+                  <CopyValue
+                    value={state.localConnection.certificate}
+                    label={tf("common.copyFieldAria", { label: t("devices.projectionPeers.localCertLabel") })}
+                    copiedLabel={t("common.copied")}
+                    errorLabel={t("common.copyFailed")}
+                  />
                 </Field>
               </>}
-              <Notice tone="warning">{t("devices.projectionPeers.publicOnlyWarning")}</Notice>
             </div>
           </Disclosure>
-          <div className="loom-device-settings__metadata">
-            <Badge>{tf("devices.projectionPeers.countBadge", { count: state.peers.length, max: 16 })}</Badge>
-            <code>{tf("devices.common.revisionBadge", { revision: state.revision })}</code>
-          </div>
-          {state.peers.length === 0 && <EmptyState title={t("devices.projectionPeers.empty")} />}
-          {state.peers.map((peer) => (
-            <Panel className="projection-peer" key={peer.peerId}>
-              <div className="projection-peer__identity">
-                <strong>{peer.name}</strong>
-                <Badge tone={peer.enabled ? "success" : "neutral"}>
-                  {peer.enabled ? t("devices.status.enabled") : t("devices.status.deactivated")}
-                </Badge>
-                <code>{peer.origin}</code>
-              </div>
-              <div className="loom-device-settings__actions">
-                <Button
-                  variant="quiet"
-                  aria-label={tf("devices.projectionPeers.editPeerAriaLabel", { name: peer.name })}
-                  disabled={disabled}
-                  onClick={() => {
-                    setDraft({ ...peer });
-                    setEditing(true);
-                    setNotice("");
-                  }}
-                >
-                  {t("devices.common.edit")}
-                </Button>
-                <Button
-                  aria-label={tf("devices.projectionPeers.verifyPeerAriaLabel", { name: peer.name })}
-                  disabled={disabled || !peer.enabled}
-                  onClick={() => void run(() => probe(peer))}
-                >
-                  {t("devices.projectionPeers.verifyAction")}
-                </Button>
-              </div>
-            </Panel>
-          ))}
+          <header className="settings-group-band">
+            <span className="settings-group-band__title">
+              <h3>{t("devices.tabs.projection")}</h3>
+            </span>
+            <Button compact variant="quiet" type="button" disabled={disabled} onClick={() => void run(refresh)}>
+              {t("devices.projectionPeers.refreshAction")}
+            </Button>
+          </header>
+          {state.peers.length === 0 ? (
+            <div className="loom-device-sheet__empty">
+              <EmptyState title={t("devices.projectionPeers.empty")} compact />
+            </div>
+          ) : (
+            <div className="projection-peer-list">
+              {state.peers.map((peer) => (
+                <div className="device-setting-row projection-peer" key={peer.peerId}>
+                  <div className="projection-peer__identity">
+                    <span className="projection-peer__title">
+                      <strong>{peer.name}</strong>
+                      <Badge tone={peer.enabled ? "success" : "neutral"}>
+                        {peer.enabled ? t("devices.status.enabled") : t("devices.status.deactivated")}
+                      </Badge>
+                    </span>
+                    <code>{peer.origin}</code>
+                  </div>
+                  <div className="loom-device-settings__actions">
+                    <Button
+                      compact
+                      variant="quiet"
+                      aria-label={tf("devices.projectionPeers.editPeerAriaLabel", { name: peer.name })}
+                      disabled={disabled}
+                      onClick={() => {
+                        setDraft({ ...peer });
+                        setEditing(true);
+                        setNotice("");
+                      }}
+                    >
+                      {t("devices.common.edit")}
+                    </Button>
+                    <Button
+                      compact
+                      aria-label={tf("devices.projectionPeers.verifyPeerAriaLabel", { name: peer.name })}
+                      disabled={disabled || !peer.enabled}
+                      onClick={() => void run(() => probe(peer))}
+                    >
+                      {t("devices.projectionPeers.verifyAction")}
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           <form
+            className="projection-peers-form"
             onSubmit={(event) => {
               event.preventDefault();
               void run(() => mutate(false));
             }}
           >
-            <h3>{editing ? t("devices.projectionPeers.editHeading") : t("devices.projectionPeers.addHeading")}</h3>
+            <header className="settings-group-band">
+              <span className="settings-group-band__title">
+                <h3>{editing ? t("devices.projectionPeers.editHeading") : t("devices.projectionPeers.addHeading")}</h3>
+              </span>
+            </header>
             <fieldset className="loom-device-settings__fields" disabled={disabled}>
               <Field label={t("devices.common.name")}>
                 <Input
@@ -235,22 +285,18 @@ export function ProjectionPeersPanel({ baseUrl, online }: { baseUrl: string; onl
                 <Input maxLength={8192} value={draft.certificate ?? ""}
                   onChange={(event) => setDraft({ ...draft, certificate: event.target.value })} />
               </Field>
-              <Switch
-                className="loom-device-settings__wide"
-                label={t("devices.projectionPeers.enablePeerSwitch")}
-                checked={draft.enabled}
-                onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })}
-              />
+              <div className="device-setting-row">
+                <div className="device-setting-row__identity">
+                  <strong>{t("devices.projectionPeers.enablePeerSwitch")}</strong>
+                </div>
+                <Switch
+                  aria-label={t("devices.projectionPeers.enablePeerSwitch")}
+                  checked={draft.enabled}
+                  onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })}
+                />
+              </div>
             </fieldset>
-            <div className="loom-device-settings__actions">
-              <Button type="submit" variant="primary" disabled={disabled || (!editing && state.peers.length >= 16)}>
-                {t("devices.projectionPeers.saveAction")}
-              </Button>
-              {editing && (
-                <Button variant="danger" disabled={disabled} onClick={() => void run(() => mutate(true))}>
-                  {t("devices.projectionPeers.removeAction")}
-                </Button>
-              )}
+            <div className="device-sheet-footer">
               <Button
                 variant="quiet"
                 disabled={disabled}
@@ -260,6 +306,14 @@ export function ProjectionPeersPanel({ baseUrl, online }: { baseUrl: string; onl
                 }}
               >
                 {t("devices.projectionPeers.clearAction")}
+              </Button>
+              {editing && (
+                <Button variant="danger" disabled={disabled} onClick={() => void run(() => mutate(true))}>
+                  {t("devices.projectionPeers.removeAction")}
+                </Button>
+              )}
+              <Button type="submit" variant="primary" disabled={disabled || (!editing && state.peers.length >= 16)}>
+                {t("devices.projectionPeers.saveAction")}
               </Button>
             </div>
           </form>

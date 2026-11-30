@@ -1,7 +1,33 @@
 /* Owns MCP layout; standard panels, badges, and controls own their skin. */
-.mcp-hub__toolbar {
-  flex-wrap: wrap;
+.mcp-hub__header {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+.neuro-root .mcp-hub > .mcp-hub__header > .n-tab-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 104px));
+  justify-content: start;
+  gap: 4px;
+  border-bottom: 0;
+}
+.mcp-hub > .mcp-hub__header > .n-tab-list > .n-tab {
+  width: 100%;
+  min-width: 0;
+  justify-content: center;
+  text-align: center;
+}
+.mcp-hub__header .mcp-hub__toolbar {
+  flex: 1 1 380px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 0;
   overflow-x: clip;
   overflow-y: visible;
 }
@@ -15,7 +41,7 @@
   flex: 0 0 auto;
 }
 .mcp-hub__toolbar-actions {
-  flex: 1 1 360px;
+  flex: 0 1 360px;
   min-width: 0;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -23,13 +49,12 @@
 .mcp-hub__toolbar-actions .mcp-hub__search {
   width: auto;
   min-width: 0;
-  flex: 1 1 150px;
+  max-width: 260px;
+  flex: 1 1 170px;
 }
 .mcp-hub__category {
-  width: 132px;
-  min-width: 132px;
-  height: 38px;
-  padding-block: 0;
+  width: 124px;
+  min-width: 124px;
 }
 .mcp-hub__surface {
   display: grid;
@@ -41,22 +66,28 @@
 .mcp-card-grid {
   display: grid;
   min-width: 0;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
 }
 .mcp-card {
   display: grid;
   min-height: 210px;
+  padding: 14px 16px;
   grid-template-rows: auto 1fr auto;
   align-content: start;
-  gap: 12px;
+  gap: 10px;
+  box-shadow: none;
+  transition: border-color 140ms ease;
+}
+.mcp-card:hover {
+  border-color: color-mix(in srgb, var(--loom-theme-text) 22%, var(--loom-theme-line));
 }
 .mcp-card__head {
   display: flex;
   min-width: 0;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 .mcp-card__head h3 {
   display: -webkit-box;
@@ -66,8 +97,9 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
-  font-size: 1.08rem;
-  line-height: 1.25;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.35;
 }
 .mcp-card__badges {
   display: flex;
@@ -78,10 +110,11 @@
 .mcp-card__icon {
   display: inline-flex;
   flex: 0 0 auto;
+  color: var(--loom-theme-muted);
 }
 .mcp-icon {
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
 }
 .mcp-card__description {
   display: -webkit-box;
@@ -93,27 +126,28 @@
   -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
   color: var(--loom-theme-muted);
+  font-size: 0.78125rem;
   line-height: 1.5;
 }
 .mcp-card__body {
   display: grid;
   min-width: 0;
   align-content: start;
-  gap: 7px;
+  gap: 6px;
 }
 .mcp-card__identity {
   margin: 0;
   overflow: hidden;
   color: var(--loom-theme-muted);
   font-family: var(--n-mono);
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .mcp-card__status {
   display: flex;
   min-width: 0;
-  min-height: 28px;
+  min-height: 24px;
   align-items: center;
   gap: 6px;
 }
@@ -131,9 +165,12 @@
 }
 .mcp-card__usage {
   margin: 0;
-  color: var(--loom-theme-secondary-text);
+  color: var(--loom-theme-muted);
   font-size: 0.72rem;
-  font-weight: 750;
+  font-weight: 500;
+}
+.mcp-service-card[data-state="disabled"] .mcp-card__head h3 {
+  color: var(--loom-theme-muted);
 }
 .mcp-card__actions,
 .mcp-card__action-buttons {
@@ -142,5 +179,21 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 7px;
+  gap: 4px;
+}
+.mcp-card__actions {
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--loom-theme-line) 65%, transparent);
+}
+.mcp-card__action-buttons .n-icon-button,
+.mcp-store-card__source-action {
+  color: var(--loom-theme-muted);
+}
+.mcp-card__action-buttons .n-icon-button:hover:not(:disabled),
+.mcp-store-card__source-action:hover:not(:disabled) {
+  color: var(--loom-theme-text);
+}
+.mcp-card__action-buttons .n-icon-button.mcp-card__delete-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--loom-theme-danger) 12%, transparent);
+  color: var(--loom-theme-danger);
 }

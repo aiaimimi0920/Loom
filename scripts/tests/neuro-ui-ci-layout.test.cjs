@@ -86,7 +86,7 @@ function validateLayout(source, jobName, manifest, lock) {
   assert.deepEqual(blockList(step('Cache Rust build'), 'workspaces'), [
     `${loom} -> target`,
     `${loom}/apps/desktop/src-tauri -> target`,
-    ...(jobName === 'windows' ? [`${loom}/framework-packages/runtime-host -> target`] : []),
+    ...(['windows', 'build', 'release'].includes(jobName) ? [`${loom}/framework-packages/runtime-host -> target`] : []),
   ]);
   if (jobName === 'windows') {
     for (const name of ['Install desktop dependencies', 'Typecheck desktop frontend', 'Test desktop frontend services', 'Build desktop frontend']) {

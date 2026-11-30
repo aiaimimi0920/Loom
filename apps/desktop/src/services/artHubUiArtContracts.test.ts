@@ -53,10 +53,14 @@ test("renders compact Art cards with framework icons and icon-only actions", () 
   assert.match(cardSource[0], /<ArtIcon kind="power"/);
   assert.match(cardSource[0], /<ArtIcon kind="trash"/);
   assert.doesNotMatch(cardSource[0], /<EnabledChip|className="card-kicker"|className="port-summary"/);
-  assert.match(styleSource, /\.art-registry-entry\[data-enabled="true"\] \{\s*border-color: var\(--n-success\)/);
+  assert.doesNotMatch(styleSource, /\.art-registry-entry\[data-enabled="true"\] \{\s*border-color: var\(--n-success\)/);
   assert.match(
     styleSource,
-    /\.art-registry-entry,\s*\.art-market-entry \{[\s\S]*?min-height: 210px;[\s\S]*?grid-template-rows: auto minmax\(0, 1fr\) auto;/,
+    /\.art-registry-entry\[data-enabled="false"\] \.art-registry-card__head h3 \{\s*color: var\(--loom-theme-muted\)/,
+  );
+  assert.match(
+    styleSource,
+    /\.art-registry-entry,\s*\.art-market-entry \{[\s\S]*?min-height: 168px;[\s\S]*?grid-template-rows: auto minmax\(0, 1fr\) auto;/,
   );
   assert.match(
     styleSource,
@@ -241,7 +245,7 @@ test("keeps concise localized labels and visibly separated tabs in the Art works
   setLanguage("en");
   assert.deepEqual(
     artWorkspaceItems.map((item) => item.label),
-    ["Registry", "Store", "Keys & Security"],
+    ["Registry", "Store", "Security"],
   );
   setLanguage("zh-Hans");
   assert.deepEqual(

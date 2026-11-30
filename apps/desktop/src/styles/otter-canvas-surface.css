@@ -13,10 +13,9 @@
 
 .otter-canvas-grid {
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.075) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.075) 1px, transparent 1px);
+    linear-gradient(rgba(247, 248, 239, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(247, 248, 239, 0.05) 1px, transparent 1px);
   background-size: 32px 32px;
-  opacity: 0.5;
 }
 
 .otter-canvas-edges {
@@ -63,18 +62,17 @@
   min-width: 24px;
   min-height: 24px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.34);
-  border-radius: 10px;
+  border: 1px solid rgba(247, 248, 239, 0.22);
+  border-radius: 8px;
   padding: 0;
-  background: #1b252d;
+  background: #0e1218;
   color: #f7f8ef;
   text-align: left;
   cursor: pointer;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
   transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease,
-    transform 160ms ease;
+    border-color 150ms ease,
+    box-shadow 150ms ease;
 }
 
 .otter-canvas-node:disabled {
@@ -83,11 +81,10 @@
 
 .otter-canvas-node:not(:disabled):hover {
   border-color: var(--loom-theme-accent);
-  transform: translateY(-1px);
 }
 
 .otter-canvas-node:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--loom-theme-secondary) 90%, transparent);
+  outline: 2px solid var(--loom-theme-accent);
   outline-offset: 2px;
 }
 

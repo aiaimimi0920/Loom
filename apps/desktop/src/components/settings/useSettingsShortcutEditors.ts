@@ -34,7 +34,7 @@ export function useSettingsShortcutEditors({
   setDraft,
 }: SettingsShortcutEditorOptions) {
   const { language, t, tf } = useUiText();
-  const [openShortcutGroups, setOpenShortcutGroups] = useState<Set<string>>(() => new Set());
+  const [openShortcutGroups, setOpenShortcutGroups] = useState<Set<string>>(() => new Set(["capture-file"]));
 
   const [shortcutEditor, setShortcutEditor] = useState<ShortcutEditorState | null>(null);
 

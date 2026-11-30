@@ -3,16 +3,20 @@
 .projection-device-checklist {
   min-width: 0;
 }
-.projection-group-create {
+
+.projection-group-create__controls {
   display: flex;
   min-width: 0;
+  align-items: center;
   flex-wrap: wrap;
-  align-items: end;
-  gap: 10px;
+  justify-content: flex-end;
+  gap: 8px;
 }
-.projection-group-create > .n-field {
-  flex: 1 1 200px;
+
+.neuro-root .loom-device-sheet .projection-group-create__controls > input.n-input {
+  width: 200px;
 }
+
 .projection-group__name {
   min-width: 0;
   flex: 1 1 auto;
@@ -20,15 +24,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .projection-group__count {
   min-width: 6em;
   justify-content: center;
   font-variant-numeric: tabular-nums;
 }
+
 .projection-device-checklist .n-check {
   min-width: 0;
   align-items: flex-start;
 }
+
 .projection-device-checklist .n-check > span {
   min-width: 0;
   overflow-wrap: anywhere;

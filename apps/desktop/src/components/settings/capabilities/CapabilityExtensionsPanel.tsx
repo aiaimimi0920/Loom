@@ -86,10 +86,10 @@ function InstalledCapabilityCard({
         {plugin.status === "active" ? (
           <Button compact disabled={busy} onClick={onDisable}>{t("settings.capabilities.disableAction")}</Button>
         ) : (
-          <Button compact variant="primary" disabled={busy || !shownVersion} onClick={onEnable}>{t("settings.capabilities.reviewAndEnableAction")}</Button>
+          <Button compact disabled={busy || !shownVersion} onClick={onEnable}>{t("settings.capabilities.reviewAndEnableAction")}</Button>
         )}
         <Button compact disabled={busy || !plugin.previousDigest} onClick={onRollback}>{t("settings.capabilities.rollbackAction")}</Button>
-        <Button compact variant="danger" disabled={busy} onClick={onUninstall}>{t("settings.capabilities.uninstallAction")}</Button>
+        <Button compact variant="quiet" className="capability-card__uninstall" disabled={busy} onClick={onUninstall}>{t("settings.capabilities.uninstallAction")}</Button>
       </footer>
     </Panel>
   );
@@ -151,7 +151,7 @@ function CatalogCapabilityCard({
       </div>
       {!item.compatible ? <Notice tone="warning">{item.compatibilityDetail}</Notice> : null}
       <footer className="capability-card__actions">
-        <Button compact variant="primary"
+        <Button compact
           disabled={busy || !item.compatible || installedSameVersion}
           onClick={onInstall}
         >
@@ -162,9 +162,9 @@ function CatalogCapabilityCard({
   );
 }
 
-export function CapabilityExtensionsPanel({ baseUrl }: { baseUrl: string }) {
+export function CapabilityExtensionsPanel({ baseUrl, online = true }: { baseUrl: string; online?: boolean }) {
   const { t } = useUiText();
-  const controller = useCapabilityExtensionsController(baseUrl);
+  const controller = useCapabilityExtensionsController(baseUrl, online);
   const [tab, setTab] = useState<CapabilityTab>("installed");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const installedById = useMemo(
@@ -181,11 +181,29 @@ export function CapabilityExtensionsPanel({ baseUrl }: { baseUrl: string }) {
 
   return (
     <TabsRoot asChild value={tab} onValueChange={value => setTab(value as CapabilityTab)}>
-    <div className="capability-settings">
-      <header className="capability-settings__header">
-        <div>
-          <h2>{t("settings.capabilities.title")}</h2>
-        </div>
+    <section className="capability-settings" aria-label={t("settings.capabilities.title")}>
+      {!installedById.has(OFFICIAL_OCR_QUALIFIED_ID) ? (
+        <OfficialOcrCapabilityCard
+          installed={installedById.get(OFFICIAL_OCR_QUALIFIED_ID)}
+          catalogItem={officialOcr}
+          catalogConfigured={controller.catalog.configured}
+          catalogDiagnostic={controller.catalog.diagnostic}
+          loading={controller.loading}
+          busy={Boolean(controller.busyPluginId)}
+          onInstall={(item) => void controller.installFromCatalog(item)}
+          onManage={() => setTab("installed")}
+        />
+      ) : null}
+
+      <div className="capability-settings__toolbar">
+        <TabList label={t("settings.capabilities.sourceTabsAria")}>
+          <Tab value="installed">
+            {t("settings.capabilities.tabInstalled")} <span>{controller.snapshot.plugins.length}</span>
+          </Tab>
+          <Tab value="catalog">
+            {t("settings.capabilities.tabCatalog")} <span>{controller.catalog.packages.length}</span>
+          </Tab>
+        </TabList>
         <div className="capability-settings__header-actions">
           <input
             ref={fileInputRef}
@@ -203,27 +221,7 @@ export function CapabilityExtensionsPanel({ baseUrl }: { baseUrl: string }) {
           </Button>
           <Button compact loading={controller.loading} onClick={() => void controller.refresh()}>{t("settings.capabilities.refresh")}</Button>
         </div>
-      </header>
-
-      <OfficialOcrCapabilityCard
-        installed={installedById.get(OFFICIAL_OCR_QUALIFIED_ID)}
-        catalogItem={officialOcr}
-        catalogConfigured={controller.catalog.configured}
-        catalogDiagnostic={controller.catalog.diagnostic}
-        loading={controller.loading}
-        busy={Boolean(controller.busyPluginId)}
-        onInstall={(item) => void controller.installFromCatalog(item)}
-        onManage={() => setTab("installed")}
-      />
-
-      <TabList label={t("settings.capabilities.sourceTabsAria")}>
-        <Tab value="installed">
-          {t("settings.capabilities.tabInstalled")} <span>{controller.snapshot.plugins.length}</span>
-        </Tab>
-        <Tab value="catalog">
-          {t("settings.capabilities.tabCatalog")} <span>{controller.catalog.packages.length}</span>
-        </Tab>
-      </TabList>
+      </div>
 
       {controller.loadError ? (
         <Notice tone="danger">
@@ -250,7 +248,7 @@ export function CapabilityExtensionsPanel({ baseUrl }: { baseUrl: string }) {
             />;
           })}
         </div> : <EmptyState title={t("settings.capabilities.emptyInstalled")}>
-          <Button compact variant="primary" onClick={() => setTab("catalog")}>{t("settings.capabilities.openOfficialCatalog")}</Button>
+          <Button compact onClick={() => setTab("catalog")}>{t("settings.capabilities.openOfficialCatalog")}</Button>
         </EmptyState>}
         </TabPanel>
         <TabPanel value="catalog">
@@ -273,7 +271,7 @@ export function CapabilityExtensionsPanel({ baseUrl }: { baseUrl: string }) {
         onCancel={() => controller.setPermissionReview(null)}
         onConfirm={() => void controller.confirmPermissionReview()}
       />
-    </div>
+    </section>
     </TabsRoot>
   );
 }

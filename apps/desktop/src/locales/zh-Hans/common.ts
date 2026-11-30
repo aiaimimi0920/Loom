@@ -16,6 +16,8 @@ export const zhHansCommon = {
   "common.loading": "加载中...",
   "common.copy": "复制",
   "common.copied": "已复制",
+  "common.copyFailed": "复制失败",
+  "common.copyFieldAria": "复制{ $label }",
   "common.install": "安装",
   "common.uninstall": "卸载",
   "common.add": "添加",

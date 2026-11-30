@@ -55,6 +55,10 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: |
+            nas_home/NeuroDesign/package-lock.json
+            Project/Loom/apps/desktop/package-lock.json
 
       - name: Setup npm
         run: npm install --global npm@11.21.1 --no-audit --no-fund
@@ -65,9 +69,11 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
+          key: candidate-thin-cgu16-v1
           workspaces: |
             Project/Loom -> target
             Project/Loom/apps/desktop/src-tauri -> target
+            Project/Loom/framework-packages/runtime-host -> target
 
       - name: Resolve CI version
         shell: powershell
@@ -94,6 +100,10 @@ jobs:
 
       - name: Build standalone Loom release
         shell: powershell
+        env:
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_RELEASE_LTO: thin
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: |
           $ErrorActionPreference = "Stop"
           & .\scripts\Invoke-CiCommand.ps1 `

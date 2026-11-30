@@ -43,53 +43,59 @@ export function WallLayoutEditor({
   const source = sources.find((entry) => `${entry.source.kind}:${entry.source.id}` === sourceKey);
   return (
     <div className="wall-editor">
-      <Field label={t("devices.wall.editor.wallIdLabel")}>
-        <Input
-          value={layout.wallId}
-          disabled={persisted}
-          maxLength={160}
-          onChange={(event) => onChange({ ...layout, wallId: event.target.value })}
+      <div className="loom-device-settings__fields">
+        <Field label={t("devices.wall.editor.wallIdLabel")}>
+          <Input
+            value={layout.wallId}
+            disabled={persisted}
+            maxLength={160}
+            onChange={(event) => onChange({ ...layout, wallId: event.target.value })}
+          />
+        </Field>
+      </div>
+      <div className="wall-editor__block">
+        <WallGeometryFields
+          label={t("devices.wall.editor.boundsLabel")}
+          rect={layout.bounds}
+          onChange={(bounds) => onChange({ ...layout, bounds })}
         />
-      </Field>
-      <WallGeometryFields
-        label={t("devices.wall.editor.boundsLabel")}
-        rect={layout.bounds}
-        onChange={(bounds) => onChange({ ...layout, bounds })}
-      />
-      <WallLayoutPreview layout={layout} />
+        <WallLayoutPreview layout={layout} />
+      </div>
       <section aria-label={t("devices.wall.editor.arrangeTilesAriaLabel")}>
-        <div className="wall-toolbar">
-          <div className="wall-section-heading">
+        <header className="settings-group-band">
+          <span className="settings-group-band__title">
             <h3>{t("devices.wall.editor.tilesHeading")}</h3>
-            <Badge>{layout.tiles.length} / 64</Badge>
-          </div>
+          </span>
           <Button
+            compact
             variant="quiet"
             disabled={!layout.tiles.length}
             onClick={() => onChange({ ...layout, bounds: boundingWall(layout.tiles.map((t) => t.rect)) })}
           >
             {t("devices.wall.editor.fitWallToTiles")}
           </Button>
-        </div>
-        <Field label={t("devices.wall.editor.addOutputLabel")}>
-          <Select
-            value=""
-            disabled={layout.tiles.length >= 64}
-            onChange={(event) => {
-              const selected = available.find((e) => e.endpoint.endpointId === event.target.value);
-              if (selected) onChange(addWallTile(layout, selected.endpoint));
-            }}
-          >
-            <option value="">
-              {available.length ? t("devices.wall.editor.selectOutputPlaceholder") : t("devices.wall.editor.noUnassignedOutputs")}
-            </option>
-            {available.map(({ endpoint, online }) => (
-              <option key={endpoint.endpointId} value={endpoint.endpointId}>
-                {endpoint.deviceId} / {endpoint.outputId} · {online ? t("devices.status.online") : t("devices.status.offline")}
+        </header>
+        <div className="loom-device-settings__fields">
+          <Field label={t("devices.wall.editor.addOutputLabel")}>
+            <Select
+              value=""
+              disabled={layout.tiles.length >= 64}
+              onChange={(event) => {
+                const selected = available.find((e) => e.endpoint.endpointId === event.target.value);
+                if (selected) onChange(addWallTile(layout, selected.endpoint));
+              }}
+            >
+              <option value="">
+                {available.length ? t("devices.wall.editor.selectOutputPlaceholder") : t("devices.wall.editor.noUnassignedOutputs")}
               </option>
-            ))}
-          </Select>
-        </Field>
+              {available.map(({ endpoint, online }) => (
+                <option key={endpoint.endpointId} value={endpoint.endpointId}>
+                  {endpoint.deviceId} / {endpoint.outputId} · {online ? t("devices.status.online") : t("devices.status.offline")}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
         {layout.tiles.map((tile, index) => (
           <Disclosure
             className="wall-row"
@@ -101,14 +107,16 @@ export function WallLayoutEditor({
               </span>
             }
           >
-            <WallGeometryFields
-              label={t("devices.wall.editor.tileFootprintLabel")}
-              rect={tile.rect}
-              onChange={(rect) =>
-                onChange({ ...layout, tiles: layout.tiles.map((t) => (t.tileId === tile.tileId ? { ...t, rect } : t)) })
-              }
-            />
-            <div className="wall-toolbar">
+            <div className="wall-editor__block">
+              <WallGeometryFields
+                label={t("devices.wall.editor.tileFootprintLabel")}
+                rect={tile.rect}
+                onChange={(rect) =>
+                  onChange({ ...layout, tiles: layout.tiles.map((t) => (t.tileId === tile.tileId ? { ...t, rect } : t)) })
+                }
+              />
+            </div>
+            <div className="loom-device-settings__fields">
               <Field label={t("devices.wall.editor.clockwiseRotationLabel")}>
                 <Select
                   value={tile.rotation}
@@ -128,6 +136,8 @@ export function WallLayoutEditor({
                   ))}
                 </Select>
               </Field>
+            </div>
+            <div className="device-sheet-footer">
               <Button
                 variant="quiet"
                 aria-label={tf("devices.wall.editor.removeTileAriaLabel", { id: tile.tileId })}
@@ -140,20 +150,21 @@ export function WallLayoutEditor({
         ))}
       </section>
       <section aria-label={t("devices.wall.editor.placeContentAriaLabel")}>
-        <div className="wall-section-heading">
-          <h3>{t("devices.wall.editor.contentHeading")}</h3>
-          <Badge>{layout.placements.length} / 256</Badge>
-        </div>
-        <WallImageImport
-          baseUrl={baseUrl}
-          onImported={(entry) => {
-            setImported((current) =>
-              [...current.filter((item) => item.source.id !== entry.source.id), entry].slice(-64),
-            );
-            setSourceKey(`image:${entry.source.id}`);
-          }}
-        />
-        <div className="wall-toolbar">
+        <header className="settings-group-band">
+          <span className="settings-group-band__title">
+            <h3>{t("devices.wall.editor.contentHeading")}</h3>
+          </span>
+          <WallImageImport
+            baseUrl={baseUrl}
+            onImported={(entry) => {
+              setImported((current) =>
+                [...current.filter((item) => item.source.id !== entry.source.id), entry].slice(-64),
+              );
+              setSourceKey(`image:${entry.source.id}`);
+            }}
+          />
+        </header>
+        <div className="device-setting-row projection-rule-picker">
           <Field label={t("devices.wall.editor.availableContentLabel")}>
             <Select value={sourceKey} onChange={(event) => setSourceKey(event.target.value)}>
               <option value="">{t("devices.wall.editor.selectSourcePlaceholder")}</option>
@@ -196,47 +207,55 @@ export function WallLayoutEditor({
                 </span>
               }
             >
-              {!listed && <Notice tone="warning">{t("devices.wall.editor.missingSourceNotice")}</Notice>}
+              {!listed && (
+                <div className="loom-device-sheet__message">
+                  <Notice tone="warning">{t("devices.wall.editor.missingSourceNotice")}</Notice>
+                </div>
+              )}
               {listed && p.source.kind === "live" && (
-                <div role="status">
+                <div className="loom-device-sheet__message" role="status">
                   <Badge tone="info">{listed.status}</Badge>
                 </div>
               )}
-              <WallGeometryFields
-                label={t("devices.wall.editor.placementRectLabel")}
-                rect={p.rect}
-                onChange={(rect) => update({ rect })}
-              />
-              <WallGeometryFields
-                label={t("devices.wall.editor.sourceCropLabel")}
-                rect={p.sourceCrop}
-                onChange={(sourceCrop) => update({ sourceCrop })}
-              />
-              <div className="wall-toolbar">
+              <div className="wall-editor__block">
+                <WallGeometryFields
+                  label={t("devices.wall.editor.placementRectLabel")}
+                  rect={p.rect}
+                  onChange={(rect) => update({ rect })}
+                />
+                <WallGeometryFields
+                  label={t("devices.wall.editor.sourceCropLabel")}
+                  rect={p.sourceCrop}
+                  onChange={(sourceCrop) => update({ sourceCrop })}
+                />
+              </div>
+              <div className="device-setting-row">
                 <WallNumber
                   label={t("devices.wall.editor.zIndexLabel")}
                   value={p.zIndex}
                   integer
                   onChange={(zIndex) => update({ zIndex })}
                 />
-                <Checkbox
-                  label={t("devices.wall.editor.interactiveLabel")}
-                  disabled={p.source.kind === "image"}
-                  checked={p.interactive}
-                  onChange={(event) => update({ interactive: event.target.checked })}
-                />
-                <Button
-                  variant="quiet"
-                  aria-label={tf("devices.wall.editor.removePlacementAriaLabel", { id: p.placementId })}
-                  onClick={() =>
-                    onChange({
-                      ...layout,
-                      placements: layout.placements.filter((entry) => entry.placementId !== p.placementId),
-                    })
-                  }
-                >
-                  {t("devices.wall.editor.removeFromDraft")}
-                </Button>
+                <div className="wall-toolbar">
+                  <Checkbox
+                    label={t("devices.wall.editor.interactiveLabel")}
+                    disabled={p.source.kind === "image"}
+                    checked={p.interactive}
+                    onChange={(event) => update({ interactive: event.target.checked })}
+                  />
+                  <Button
+                    variant="quiet"
+                    aria-label={tf("devices.wall.editor.removePlacementAriaLabel", { id: p.placementId })}
+                    onClick={() =>
+                      onChange({
+                        ...layout,
+                        placements: layout.placements.filter((entry) => entry.placementId !== p.placementId),
+                      })
+                    }
+                  >
+                    {t("devices.wall.editor.removeFromDraft")}
+                  </Button>
+                </div>
               </div>
             </Disclosure>
           );

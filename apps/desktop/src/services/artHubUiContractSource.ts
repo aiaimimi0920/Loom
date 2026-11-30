@@ -36,6 +36,8 @@ export const appSource = [
   "../components/security/PluginSecurityPanel.tsx",
   "../components/security/CredentialFieldList.tsx",
   "../components/settings/settingsModel.tsx",
+  "../components/settings/settingsCatalog.ts",
+  "../components/settings/SettingsNavigation.tsx",
   "../components/settings/SettingsPanels.tsx",
   "../components/settings/LoomSettingsSections.tsx",
   "../components/settings/SettingsPanel.tsx",

@@ -4,6 +4,7 @@ import test from "node:test";
 
 const source = (file: string) => readFileSync(new URL(`../components/${file}`, import.meta.url), "utf8");
 const workspace = source("devices/DeviceManagementPanel.tsx");
+const nav = source("devices/DevicesNavigation.tsx");
 const panel = source("devices/ManagedDevicesPanel.tsx");
 const dialogs = source("devices/ManagedDeviceDialogs.tsx");
 const controller = source("devices/useManagedDevicesController.ts");
@@ -11,11 +12,18 @@ const credentials = source("security/CredentialFieldDialog.tsx");
 const security = source("security/PluginSecurityPanel.tsx");
 
 test("device workspaces use standard tabs while retaining per-page mount and key boundaries", () => {
+  assert.match(nav, /function DevicesNavigationProvider\(/);
+  assert.match(nav, /function DevicesCategoryTabs\(/);
+  assert.match(nav, /<TabList className="loom-devices-tabs" label=\{t\("devices\.tabs\.ariaLabel"\)\}/);
   assert.match(workspace, /<TabsRoot asChild value=\{page\}/);
   assert.match(workspace, /<TabList label=\{t\("devices\.tabs\.ariaLabel"\)\}/);
   assert.match(workspace, /<Tab key=\{item\.value\} value=\{item\.value\}/);
+  assert.match(workspace, /className="loom-device-workspaces settings-workspace"/);
   for (const page of ["devices", "walls"]) {
-    assert.match(workspace, new RegExp(`<TabPanel value="${page}" forceMount hidden=\\{page !== "${page}"\\}`));
+    assert.match(
+      workspace,
+      new RegExp(`<TabPanel value="${page}" forceMount hidden=\\{page !== "${page}"\\} className="loom-device-sheet">`),
+    );
   }
   for (const page of ["projection", "projection-settings"]) {
     assert.match(workspace, new RegExp(`page === "${page}" &&`));

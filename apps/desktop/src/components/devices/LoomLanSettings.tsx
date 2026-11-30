@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Field, Input, Notice, Switch } from "@neuro/ui";
+import { Badge, Button, Input, Notice, Switch } from "@neuro/ui";
 import { useUiText } from "../../i18n/index.ts";
 import { getJson, putJson } from "../../services/loomApi/transport.ts";
 import { errorMessage } from "../../services/loomApi/transport.ts";
@@ -70,48 +70,76 @@ export function LoomLanSettings({ baseUrl, online }: { baseUrl: string; online: 
       if (current === epoch.current) setBusy(false);
     }
   }
+  const lanDirty =
+    view !== null &&
+    (enabled !== view.enabled ||
+      host.trim() !== (view.host === "127.0.0.1" ? "" : view.host) ||
+      port !== String(view.port));
   return (
     <form
-      className="loom-device-settings__section"
+      className="loom-lan-form"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
       aria-label={t("devices.lan.ariaLabel")}
     >
-      <fieldset className="loom-device-settings__fields" disabled={!online || busy || !view}>
-        <Switch
-          className="loom-device-settings__wide"
-          label={t("devices.lan.allowSwitch")}
-          checked={enabled}
-          onChange={(event) => setEnabled(event.target.checked)}
-        />
-        <Field label={t("devices.lan.hostLabel")}>
-          <Input value={host} maxLength={15} onChange={(event) => setHost(event.target.value)} required />
-        </Field>
-        <Field label={t("devices.lan.portLabel")}>
-          <Input
-            value={port}
-            inputMode="numeric"
-            maxLength={5}
-            onChange={(event) => setPort(event.target.value)}
-            required
-          />
-        </Field>
-        <div className="loom-device-settings__actions loom-device-settings__wide">
-          <Button type="submit" variant="primary" loading={busy}>
-            {t("devices.common.apply")}
-          </Button>
+      <fieldset className="loom-lan-fieldset" disabled={!online || busy || !view}>
+        <div className="device-setting-row">
+          <div className="device-setting-row__identity">
+            <strong>{t("devices.lan.allowSwitch")}</strong>
+          </div>
+          <div className="device-setting-row__controls">
+            <div role="status">
+              <Badge tone={view?.listening ? "success" : "neutral"}>
+                {view?.listening
+                  ? tf("devices.lan.statusListening", { endpoint: view.endpoint ?? "" })
+                  : t("devices.lan.statusDisabled")}
+              </Badge>
+            </div>
+            <Switch
+              aria-label={t("devices.lan.allowSwitch")}
+              checked={enabled}
+              onChange={(event) => setEnabled(event.target.checked)}
+            />
+          </div>
+        </div>
+        <div className="device-setting-row">
+          <div className="device-setting-row__identity">
+            <strong>
+              {t("devices.lan.hostLabel")} / {t("devices.lan.portLabel")}
+            </strong>
+          </div>
+          <div className="loom-lan-controls">
+            <Input
+              aria-label={t("devices.lan.hostLabel")}
+              className="loom-lan-controls__host"
+              placeholder="192.168.1.10"
+              value={host}
+              maxLength={15}
+              onChange={(event) => setHost(event.target.value)}
+              required
+            />
+            <Input
+              aria-label={t("devices.lan.portLabel")}
+              className="loom-lan-controls__port"
+              value={port}
+              inputMode="numeric"
+              maxLength={5}
+              onChange={(event) => setPort(event.target.value)}
+              required
+            />
+            <Button type="submit" variant={lanDirty ? "primary" : "secondary"} loading={busy}>
+              {t("devices.common.apply")}
+            </Button>
+          </div>
         </div>
       </fieldset>
-      <div role="status">
-        <Badge tone={view?.listening ? "success" : "neutral"}>
-          {view?.listening
-            ? tf("devices.lan.statusListening", { endpoint: view.endpoint ?? "" })
-            : t("devices.lan.statusDisabled")}
-        </Badge>
-      </div>
-      {(error || view?.error) && <Notice tone="danger">{error || view?.error}</Notice>}
+      {(error || view?.error) && (
+        <div className="loom-device-sheet__message">
+          <Notice tone="danger">{error || view?.error}</Notice>
+        </div>
+      )}
     </form>
   );
 }

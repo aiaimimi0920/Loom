@@ -1,18 +1,31 @@
-.projection-peers form,
-.projection-peer,
+.projection-peer-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .projection-peer__identity {
   display: grid;
   min-width: 0;
-  gap: 12px;
+  gap: 3px;
 }
-.projection-peer__identity {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
-.projection-peer__identity > strong {
+
+.projection-peer__title {
+  display: inline-flex;
   min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.projection-peer__title > strong {
+  min-width: 0;
+  font-size: 0.8125rem;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
+
 .projection-peer__identity > code {
-  grid-column: 1 / -1;
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
 }

@@ -84,9 +84,16 @@ approver, review date, and protecting tests. An agent must not invent approval.
   module boundaries upfront, and write all coordinated files of a slice before
   invoking heavy Rust builds so you do not pay a second split-and-relink cycle.
 - Use `cargo check`, `tsc --noEmit`, and the effective-line checker during
-  iterative coding; link and run targeted `cargo test` once after the slice
-  compiles cleanly, and reuse the built test binary in `target/debug/deps/` when
-  running additional filters on unchanged Rust source.
+  iterative coding; link and run targeted `cargo nextest` / `cargo test` once
+  after the slice compiles cleanly, and reuse the built test binary in
+  `target/debug/deps/` when running additional filters on unchanged Rust source.
+  For `loom-daemon` submodule iteration, pass
+  `--no-default-features --features runtime-defaults,scoped-tests` to skip
+  linking the embedded Web bundle and the 65-file crate-level HTTP suite while
+  keeping default unflagged `cargo nextest` / CI runs covering 100% of tests.
+  Use `.config/nextest.toml` (`cargo nextest run --locked --workspace --config-file .config/nextest.toml`)
+  for process-isolated parallel test execution and `python scripts/ci_test_tier.py --local-diff`
+  to inspect the diff-scoped `slim` / `full` CI tier.
 - Keep one Cargo writer per checkout and reuse `target/` incremental caches; never
   create disposable cold `CARGO_TARGET_DIR` directories in `linshi/` or poll
   terminals in tight `sleep` / `write_stdin` loops.

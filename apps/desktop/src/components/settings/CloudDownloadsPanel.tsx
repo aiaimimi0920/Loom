@@ -56,8 +56,10 @@ export function CloudDownloadsPanel({ baseUrl }: { baseUrl: string }) {
     finally { if (token === generation.current) { setBusy(false); setTaskId(null); } }
   }
   return <div className="settings-cloud-panel" aria-label={t("settings.cloud.downloads.panelAria")}>
-    <h4>{t("settings.cloud.downloads.header")}</h4>
-    <Stack horizontal><Button compact disabled={busy} onClick={() => void read()}>{t("settings.cloud.downloads.load")}</Button></Stack>
+    <div className="settings-cloud-panel__header">
+      <h4>{t("settings.cloud.downloads.header")}</h4>
+      <Button compact disabled={busy} onClick={() => void read()}>{t("settings.cloud.downloads.load")}</Button>
+    </div>
     {page?.items.map((item) => <div className="settings-cloud-item" key={item.id}>
       <p>{tf("settings.cloud.downloads.itemSummary", { title: item.title, label: item.label, kind: item.kind, size: item.size })}</p>
       <Stack horizontal>
@@ -66,7 +68,7 @@ export function CloudDownloadsPanel({ baseUrl }: { baseUrl: string }) {
           onClick={() => void download(item, true)}>{t("settings.cloud.downloads.downloadAndInstall")}</Button>}
       </Stack>
     </div>)}
-    {page?.items.length === 0 && <EmptyState title={t("settings.cloud.downloads.empty")} />}
+    {page?.items.length === 0 && <EmptyState title={t("settings.cloud.downloads.empty")} compact />}
     {page?.nextAfter && <Stack horizontal><Button compact disabled={busy} onClick={() => void read(page.nextAfter!)}>{t("settings.cloud.downloads.nextPage")}</Button></Stack>}
     {busy && <Notice>{t("settings.cloud.downloads.processing")}</Notice>}
     {taskId && <CloudTransferControls key={taskId} baseUrl={baseUrl} taskId={taskId} />}

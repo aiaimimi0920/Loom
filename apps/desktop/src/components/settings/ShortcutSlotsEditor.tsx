@@ -8,7 +8,8 @@ import {
 } from "./settingsModel";
 
 interface SlotsValue { keys: ShortcutSlots; activeSlot: ShortcutSlot; slotCount: 1 | 2 | 3 }
-export function ShortcutSlotsEditor({ value, label, gestureAction, onChange, onCapture, captureRef, gestureRef }: {
+export function ShortcutSlotsEditor({ value, label, gestureAction, onChange, onCapture, captureRef, gestureRef, maxSlots = 3 }: {
+  maxSlots?: 1 | 2 | 3;
   value: SlotsValue;
   label: string;
   gestureAction?: OtterShortcutGestureAction;
@@ -55,7 +56,7 @@ export function ShortcutSlotsEditor({ value, label, gestureAction, onChange, onC
         </div>
       </div>;
     })}
-    {value.slotCount < 3 ? <Button compact className="shortcut-add-secondary" onClick={() => onChange({
+    {value.slotCount < maxSlots ? <Button compact className="shortcut-add-secondary" onClick={() => onChange({
       activeSlot: value.slotCount as ShortcutSlot, slotCount: (value.slotCount + 1) as 2 | 3,
     })}>{t("settings.shortcuts.addSecondary")}</Button> : null}
   </>;

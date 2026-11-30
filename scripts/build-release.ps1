@@ -129,6 +129,10 @@ if ($null -ne $preparedPayload) {
 if ($RequireCleanSource -and $sourceGitDirty -ne $false) {
     throw "Formal Loom release requires a clean, readable Git worktree. gitDirty=$sourceGitDirty"
 }
+if ($RequireCleanSource -and $resolvedVersionId -match '^V\d+\.\d+\.\d+$' -and
+    @(Get-ChildItem Env:CARGO_PROFILE_* -ErrorAction SilentlyContinue).Count -gt 0) {
+    throw 'Formal tagged Loom release forbids CARGO_PROFILE_* environment overrides.'
+}
 
 if ($DryRun) {
     $plan = New-Plan -Catalog $catalog -ResolvedVersionId $resolvedVersionId -ResolvedOutputRoot $resolvedOutputRoot -Destination $destination

@@ -117,6 +117,15 @@ fn authority(
     Ok((device.session_epoch, session.expires_at_ms))
 }
 
+pub(crate) fn report_authority(
+    registry: &crate::DeviceRegistryStore,
+    request: &ParsedHttpRequest,
+    actor: &str,
+    now: u64,
+) -> Option<(u64, u64)> {
+    authority(registry, request, actor, now).ok()
+}
+
 pub(crate) fn request_for(
     registry: &crate::DeviceRegistryStore,
     request: &ParsedHttpRequest,

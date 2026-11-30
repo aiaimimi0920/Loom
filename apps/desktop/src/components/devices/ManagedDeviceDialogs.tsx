@@ -1,6 +1,5 @@
 // Standard modal composition; the controller retains device enrollment and mutation ownership.
 import {
-  Badge,
   Button,
   Checkbox,
   Dialog,
@@ -24,7 +23,7 @@ export function ManagedDeviceDialogs({
   controller: ReturnType<typeof useManagedDevicesController>;
   resolveReturnFocus: (target: HTMLElement | null) => HTMLElement | null;
 }) {
-  const { t, tf } = useUiText();
+  const { t } = useUiText();
   const {
     busyId,
     approvalDialogOpen,
@@ -54,9 +53,8 @@ export function ManagedDeviceDialogs({
           }}
         >
           <div className="loom-device-dialog__pending">
-            <Badge>{tf("devices.managed.dialog.pendingBadge", { count: pending.length })}</Badge>
             {pending.length === 0 ? (
-              <EmptyState title={t("devices.managed.dialog.noPending")} />
+              <EmptyState title={t("devices.managed.dialog.noPending")} compact />
             ) : pending.length > 6 ? (
               <MultiSelect
                 label={t("devices.managed.dialog.pendingLabel")}
@@ -135,14 +133,14 @@ export function ManagedDeviceDialogs({
             <Field label={t("devices.managed.editDialog.nameLabel")}>
               <Input
                 ref={editName}
-                disabled={editingDevice.isLocal}
+                disabled={busy || editingDevice.isLocal}
                 value={editingDevice.name}
                 onChange={(event) => setEditingDevice({ ...editingDevice, name: event.target.value })}
               />
             </Field>
             <Field label={t("devices.managed.editDialog.kindLabel")}>
               <Select
-                disabled={editingDevice.isLocal}
+                disabled={busy || editingDevice.isLocal}
                 value={editingDevice.kind}
                 onChange={(event) => setEditingDevice({ ...editingDevice, kind: event.target.value as LoomDeviceKind })}
               >
@@ -156,7 +154,7 @@ export function ManagedDeviceDialogs({
             <div className="loom-device-dialog__wide">
               <Field label={t("devices.managed.editDialog.addressLabel")}>
                 <Input
-                  disabled={editingDevice.isLocal}
+                  disabled={busy || editingDevice.isLocal}
                   value={editingDevice.address}
                   onChange={(event) => setEditingDevice({ ...editingDevice, address: event.target.value })}
                 />
@@ -169,6 +167,7 @@ export function ManagedDeviceDialogs({
             ) : (
               <Switch
                 className="loom-device-dialog__wide"
+                disabled={busy}
                 label={t("devices.managed.editDialog.enableSwitch")}
                 checked={editingDevice.enabled ?? true}
                 onChange={(event) => setEditingDevice({ ...editingDevice, enabled: event.target.checked })}

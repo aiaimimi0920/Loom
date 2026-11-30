@@ -1,8 +1,8 @@
 /* Owns shortcut capture layout and the settings information rows; standard controls own their skins. */
 
 .otter-shortcut-add-art {
-  justify-self: stretch;
-  margin: 10px 0;
+  justify-self: start;
+  margin: 0;
 }
 
 .n-dialog.shortcut-edit-dialog {
@@ -30,7 +30,7 @@
 .shortcut-capture-slot > span {
   color: var(--loom-theme-muted);
   font-size: 0.74rem;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .shortcut-capture-slot__controls {
@@ -46,23 +46,23 @@
   min-height: 82px;
   place-items: center;
   align-content: center;
-  gap: 14px;
-  border: 1px solid color-mix(in srgb, var(--loom-theme-secondary) 26%, transparent);
+  gap: 12px;
+  border: 1px solid var(--loom-theme-line);
   border-radius: 8px;
-  padding: 18px;
-  background: color-mix(in srgb, var(--loom-theme-secondary) 4.5%, transparent);
+  padding: 16px;
+  background: var(--loom-theme-control);
   color: var(--loom-theme-text);
   cursor: text;
 }
 
 .shortcut-capture-field--active {
-  border-color: color-mix(in srgb, var(--loom-theme-accent) 56%, transparent);
-  background: color-mix(in srgb, var(--loom-theme-accent) 4.5%, transparent);
+  border-color: color-mix(in srgb, var(--loom-theme-accent) 42%, var(--loom-theme-line));
+  background: color-mix(in srgb, var(--loom-theme-accent) 10%, var(--loom-theme-panel));
 }
 
 .shortcut-capture-field:focus-visible {
-  border-color: color-mix(in srgb, var(--loom-theme-accent) 68%, transparent);
-  outline: 2px solid color-mix(in srgb, var(--loom-theme-accent-text) 28%, transparent);
+  border-color: color-mix(in srgb, var(--loom-theme-accent) 56%, var(--loom-theme-line));
+  outline: 2px solid var(--loom-theme-accent-text);
   outline-offset: 2px;
 }
 
@@ -82,24 +82,24 @@
   grid-template-columns: minmax(84px, auto) minmax(0, 1fr);
   align-items: center;
   gap: 14px;
-  border: 1px solid color-mix(in srgb, var(--loom-theme-secondary) 26%, transparent);
+  border: 1px solid var(--loom-theme-line);
   border-radius: 8px;
   padding: 14px;
-  background: color-mix(in srgb, var(--loom-theme-secondary) 4.5%, transparent);
+  background: var(--loom-theme-control);
 }
 
 .shortcut-gesture-picker__action {
   display: inline-flex;
-  min-height: 38px;
+  min-height: 32px;
   align-items: center;
   justify-content: center;
-  border: 1px solid color-mix(in srgb, var(--loom-theme-secondary) 28%, transparent);
-  border-radius: 6px;
-  padding: 7px 11px;
-  background: var(--loom-theme-control);
+  border: 1px solid var(--loom-theme-line);
+  border-radius: 4px;
+  padding: 5px 10px;
+  background: var(--loom-theme-panel);
   color: var(--loom-theme-text);
   font-size: 0.78rem;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .shortcut-gesture-picker__modifiers {
@@ -114,18 +114,19 @@
 
 .shortcut-capture-field kbd {
   display: inline-flex;
-  min-width: 42px;
-  min-height: 38px;
+  min-width: 38px;
+  min-height: 32px;
   align-items: center;
   justify-content: center;
-  border: 1px solid color-mix(in srgb, var(--loom-theme-accent) 32%, transparent);
-  border-radius: 6px;
-  padding: 7px 11px;
-  background: var(--loom-theme-control);
+  border: 1px solid color-mix(in srgb, var(--loom-theme-accent) 36%, var(--loom-theme-line));
+  border-radius: 4px;
+  padding: 5px 10px;
+  background: var(--loom-theme-panel);
   color: var(--loom-theme-text);
   font-family: var(--n-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 0.78rem;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .shortcut-capture-field .otter-shortcut-key-sequences {
@@ -160,37 +161,102 @@
   background: transparent;
 }
 
-.settings-network-panel__header,
-.settings-general-panel__header,
-.settings-mcp-panel__header,
-.settings-art-store-panel__header {
-  display: flex;
-  min-height: 58px;
-  align-items: center;
-  gap: 10px;
-  border-bottom: 1px solid var(--loom-theme-line);
-}
-
-.settings-network-panel__header .settings-section__icon,
-.settings-general-panel__header .settings-section__icon,
-.settings-mcp-panel__header .settings-section__icon,
-.settings-art-store-panel__header .settings-section__icon {
-  color: var(--loom-theme-secondary-text);
-}
-
-.settings-network-panel__header strong,
-.settings-general-panel__header strong,
-.settings-mcp-panel__header strong,
-.settings-art-store-panel__header strong {
-  color: var(--loom-theme-text);
-  font-size: 0.98rem;
-}
-
 .settings-network-row {
   display: grid;
-  min-height: 70px;
-  grid-template-columns: minmax(180px, 1fr) minmax(220px, 0.48fr);
+  min-height: 51px;
+  grid-template-columns: minmax(140px, 1fr) minmax(0, auto);
   align-items: center;
-  gap: 20px;
+  gap: 16px;
+  padding: 11px 16px;
   border-bottom: 1px solid var(--loom-theme-line);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.settings-network-row--stacked {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px 16px;
+}
+
+.settings-connection-mode-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  justify-self: end;
+  gap: 8px;
+}
+
+.settings-connection-mode-control > .n-select {
+  width: auto;
+  min-width: 152px;
+}
+
+.settings-connection-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
+.settings-connection-token-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+@container settings (max-width: 560px) {
+  .settings-network-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .settings-connection-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.settings-workspace__content:not(.settings-workspace__content--flat) .n-notice {
+  margin: 10px 16px;
+}
+
+.settings-mcp-share__endpoints {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 10px;
+}
+
+.settings-mcp-share__endpoint {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.settings-mcp-share__endpoint > span {
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+}
+
+.settings-mcp-share__scopes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.settings-mcp-share__issue {
+  display: grid;
+  max-width: 460px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.settings-mcp-share__issued > div {
+  display: grid;
+  gap: 6px;
 }

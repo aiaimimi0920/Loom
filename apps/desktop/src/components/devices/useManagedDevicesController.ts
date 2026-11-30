@@ -1,5 +1,5 @@
 // Owns device polling, drafts, and daemon mutations; presentation stays in the panels.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { uiFormat, uiText } from "../../i18n/index.ts";
 import {
   approveManagedDevice,
@@ -9,6 +9,7 @@ import {
   type LoomDeviceKind,
   type LoomManagedDevice,
 } from "../../services/loomApi";
+import { registeredDeviceGroups, registeredPendingDevices } from "../../services/registeredDevices.ts";
 import { pushAppToast, requestAppConfirmation } from "../feedback/AppFeedback";
 export const deviceKindLabels: Record<LoomDeviceKind, string> = {
   get computer() {
@@ -44,8 +45,10 @@ export function useManagedDevicesController({ baseUrl, online }: { baseUrl: stri
 
   const applyResponse = useCallback((response: Awaited<ReturnType<typeof listManagedDevices>>) => {
     setDevices([...(response.devices ?? [])].sort((left, right) => Number(right.isLocal) - Number(left.isLocal)));
-    setPending(response.pending ?? []);
+    setPending(registeredPendingDevices(response.pending ?? []));
   }, []);
+
+  const deviceGroups = useMemo(() => registeredDeviceGroups(devices), [devices]);
 
   const refreshDevices = useCallback(
     async (quiet = false) => {
@@ -182,7 +185,11 @@ export function useManagedDevicesController({ baseUrl, online }: { baseUrl: stri
     }
   };
   return {
+    baseUrl,
+    refreshDevices,
+    setBusyId,
     devices,
+    deviceGroups,
     pending,
     loading,
     busyId,

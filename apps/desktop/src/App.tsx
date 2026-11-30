@@ -14,10 +14,18 @@ import {
 import { ArtPanel } from "./components/art/ArtPanel";
 import { ArtCreationRequest } from "./components/art/artWizardModel";
 import { DeviceManagementPanel } from "./components/devices/DeviceManagementPanel";
+import { DevicesCategoryTabs, DevicesNavigationProvider } from "./components/devices/DevicesNavigation";
 import { AppConfirmViewport, AppToastViewport, pushAppToast } from "./components/feedback/AppFeedback";
 import { OtterBridgePanel } from "./components/otter/OtterBridgePanel";
 import { type WorkflowArtCreationRequest } from "./components/otter/OtterCanvasThumbnail";
 import { McpPanel } from "./components/mcp/McpPanel";
+import {
+  SettingsAppSwitcher,
+  SettingsCategoryTabs,
+  SettingsNavigationProvider,
+  SettingsSearch,
+  ShellPageTitle,
+} from "./components/settings/SettingsNavigation";
 import { SettingsPanel } from "./components/settings/SettingsPanel";
 import { maintainOtterBridgeAvailability } from "./services/otterBridgeAvailability";
 import { startOtterBridgeWorkflowSync } from "./services/otterBridgeWorkflowSync";
@@ -41,6 +49,7 @@ import {
 } from "./services/loomApi";
 import { applyLoomGeneralSettings } from "./services/loomGeneralSettings";
 import { isDesktopTauriShell, resolveBrowserDaemonBaseUrl } from "./services/loomRuntimeTarget";
+import { useDesktopTrayEvents } from "./hooks/useDesktopTrayEvents";
 import { uiText, useUiText } from "./i18n/index.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -57,6 +66,7 @@ export default function App() {
   const packagedArtsBootstrapBaseUrl = useRef<string | null>(null);
   const appMountedRef = useRef(true);
   const [activeSection, setActiveSection] = useState<SectionId>("mcp");
+  useDesktopTrayEvents(setActiveSection);
   const [railCollapsed, setRailCollapsed] = useState(() => window.matchMedia("(max-width: 820px)").matches);
   const [snapshot, setSnapshot] = useState<LoomSnapshot>(fallbackSnapshot);
   const [loading, setLoading] = useState(false);
@@ -113,9 +123,7 @@ export default function App() {
     return result.next;
   }, []);
 
-  const refresh = useCallback(async (): Promise<void> => {
-    await refreshSnapshot();
-  }, [refreshSnapshot]);
+  const refresh = useCallback(async (): Promise<void> => { await refreshSnapshot(); }, [refreshSnapshot]);
 
   const refreshOtterCanvas = useCallback(async (baseUrl: string) => {
     if (otterCanvasFlightBaseUrl.current !== baseUrl) {
@@ -352,161 +360,165 @@ export default function App() {
     </NeuroNavigationItem>
   );
 
+  const isSettings = activeSection === "settings";
+  const isDevices = activeSection === "devices";
   const isTooling = activeSection === "registry" || activeSection === "otter-bridge";
-  const panelClass =
-    activeSection === "settings"
-      ? "workspace-panel workspace-panel--settings"
-      : isTooling
-        ? "workspace-panel workspace-panel--tooling"
-        : "workspace-panel";
-  const scrollClass =
-    activeSection === "devices"
-      ? "workspace-scroll workspace-scroll--devices"
-      : activeSection === "settings"
-        ? "workspace-scroll workspace-scroll--settings"
-        : isTooling
-          ? "workspace-scroll workspace-scroll--tooling"
-          : "workspace-scroll";
+  const shellClassName = `desktop-shell${railCollapsed ? " desktop-shell--rail-collapsed" : ""}${isSettings ? " desktop-shell--settings" : ""}${isDevices ? " desktop-shell--devices" : ""}`;
+  const panelClass = isSettings || isDevices ? "workspace-panel workspace-panel--settings" : isTooling ? "workspace-panel workspace-panel--tooling" : "workspace-panel";
+  const scrollClass = isDevices ? "workspace-scroll workspace-scroll--devices" : isSettings ? "workspace-scroll workspace-scroll--settings" : isTooling ? "workspace-scroll workspace-scroll--tooling" : "workspace-scroll";
 
   return (
-    <main className={railCollapsed ? "desktop-shell desktop-shell--rail-collapsed" : "desktop-shell"}>
-      <AppToastViewport />
-      <AppConfirmViewport />
-      <header className="app-titlebar">
-        <div
-          className="app-titlebar__drag-region"
-          data-tauri-drag-region={isDesktopTauriShell() || undefined}
-          onDoubleClick={isDesktopTauriShell() ? () => void runWindowCommand("toggle-maximize") : undefined}
-        >
-          {activeSection === "settings" ? (
+    <SettingsNavigationProvider>
+      <DevicesNavigationProvider>
+      <main className={shellClassName}>
+        <AppToastViewport />
+        <AppConfirmViewport />
+        <header className="app-titlebar">
+          <div
+            className="app-titlebar__drag-region"
+            data-tauri-drag-region={isDesktopTauriShell() || undefined}
+            onDoubleClick={isDesktopTauriShell() ? () => void runWindowCommand("toggle-maximize") : undefined}
+          >
+            {isSettings ? (
+              <IconButton
+                className="app-titlebar__back"
+                variant="quiet"
+                label={t("shell.titlebar.backToMcp")}
+                title={t("shell.titlebar.backToMcp")}
+                onDoubleClick={(event) => event.stopPropagation()}
+                onClick={() => setActiveSection("mcp")}
+              >
+                <ShellIcon kind="back" />
+              </IconButton>
+            ) : null}
+            <ShellPageTitle title={t(activeNavigation.labelKey)} settings={isSettings} />
+          </div>
+          <div className="app-titlebar__controls">
+            {isSettings ? (
+              <div className="app-titlebar__settings-tools">
+                {railCollapsed ? <SettingsCategoryTabs /> : null}
+                <SettingsAppSwitcher />
+                <SettingsSearch />
+              </div>
+            ) : isDevices && railCollapsed ? (
+              <div className="app-titlebar__settings-tools">
+                <DevicesCategoryTabs />
+              </div>
+            ) : null}
             <IconButton
-              className="app-titlebar__back"
+              className="loom-window-control loom-window-control--refresh"
               variant="quiet"
-              label={t("shell.titlebar.backToMcp")}
-              title={t("shell.titlebar.backToMcp")}
-              onDoubleClick={(event) => event.stopPropagation()}
-              onClick={() => setActiveSection("mcp")}
+              label={t("common.refresh")}
+              title={t("common.refresh")}
+              loading={loading}
+              onClick={() => void refresh()}
             >
-              <ShellIcon kind="back" />
+              <ShellIcon kind="refresh" />
             </IconButton>
-          ) : null}
-        </div>
-        <div className="app-titlebar__controls">
-          <IconButton
-            className="loom-window-control loom-window-control--refresh"
-            variant="quiet"
-            label={t("common.refresh")}
-            title={t("common.refresh")}
-            loading={loading}
-            onClick={() => void refresh()}
-          >
-            <ShellIcon kind="refresh" />
-          </IconButton>
-          {isDesktopTauriShell() ? <><IconButton
-            className="loom-window-control"
-            variant="quiet"
-            label={t("shell.window.minimize")}
-            title={t("shell.window.minimize")}
-            onClick={() => void runWindowCommand("minimize")}
-          >
-            <ShellIcon kind="minimize" />
-          </IconButton>
-          <IconButton
-            className="loom-window-control"
-            variant="quiet"
-            label={t("shell.window.toggleMaximize")}
-            title={t("shell.window.toggleMaximize")}
-            onClick={() => void runWindowCommand("toggle-maximize")}
-          >
-            <ShellIcon kind="maximize" />
-          </IconButton>
-          <IconButton
-            className="loom-window-control"
-            variant="danger"
-            label={t("common.close")}
-            title={t("common.close")}
-            onClick={() => void runWindowCommand("close")}
-          >
-            <ShellIcon kind="close" />
-          </IconButton></> : null}
-        </div>
-      </header>
+            {isDesktopTauriShell() ? <><IconButton
+              className="loom-window-control"
+              variant="quiet"
+              label={t("shell.window.minimize")}
+              title={t("shell.window.minimize")}
+              onClick={() => void runWindowCommand("minimize")}
+            >
+              <ShellIcon kind="minimize" />
+            </IconButton>
+            <IconButton
+              className="loom-window-control"
+              variant="quiet"
+              label={t("shell.window.toggleMaximize")}
+              title={t("shell.window.toggleMaximize")}
+              onClick={() => void runWindowCommand("toggle-maximize")}
+            >
+              <ShellIcon kind="maximize" />
+            </IconButton>
+            <IconButton
+              className="loom-window-control loom-window-control--close"
+              variant="quiet"
+              label={t("common.close")}
+              title={t("common.close")}
+              onClick={() => void runWindowCommand("close")}
+            >
+              <ShellIcon kind="close" />
+            </IconButton></> : null}
+          </div>
+        </header>
 
-      <aside className="left-rail">
-        <div className="app-titlebar__brand">
-          <IconButton
-            className="shell-rail-toggle"
-            variant="quiet"
-            label={railCollapsed ? t("shell.rail.expand") : t("shell.rail.collapse")}
-            title={railCollapsed ? t("shell.rail.expand") : t("shell.rail.collapse")}
-            aria-expanded={!railCollapsed}
-            onClick={() => setRailCollapsed((collapsed) => !collapsed)}
-          >
-            <span className="shell-rail-toggle__icon"><ShellIcon kind="sidebar" /></span>
-            <span className="shell-rail-toggle__mark"><LoomMark /></span>
-          </IconButton>
-          <span className="app-titlebar__product-mark"><LoomMark /></span>
-          <strong className="app-titlebar__product-name">Loom</strong>
-        </div>
+        <aside className="left-rail">
+          <div className="app-titlebar__brand" data-tauri-drag-region={isDesktopTauriShell() || undefined}>
+            <IconButton
+              className="shell-rail-toggle"
+              variant="quiet"
+              label={railCollapsed ? t("shell.rail.expand") : t("shell.rail.collapse")}
+              title={railCollapsed ? t("shell.rail.expand") : t("shell.rail.collapse")}
+              aria-expanded={!railCollapsed}
+              onClick={() => setRailCollapsed((collapsed) => !collapsed)}
+            >
+              <span className="shell-rail-toggle__icon"><ShellIcon kind="sidebar" /></span>
+              <span className="shell-rail-toggle__mark"><LoomMark /></span>
+            </IconButton>
+            <span className="app-titlebar__product-mark"><LoomMark /></span>
+            <strong className="app-titlebar__product-name">Loom</strong>
+          </div>
 
-        <nav className="rail-nav" aria-label={t("shell.rail.sectionsAria")}>
-          {primaryNavigationItems.map(renderNavigationItem)}
-        </nav>
-
-        <div className="rail-footer">
-          <NeuroNavigationItem
-            className="rail-item rail-device-button"
-            active={activeSection === "devices"}
-            title={t("shell.nav.devices")}
-            aria-label={t("shell.nav.devices")}
-            onClick={() => setActiveSection("devices")}
-          >
-            <span className="rail-item__icon"><ShellIcon kind="device" /></span>
-            <span className="rail-item__label">{t("shell.nav.devices")}</span>
-          </NeuroNavigationItem>
-          <nav className="rail-utility-nav" aria-label={t("shell.rail.utilitiesAria")}>
-            {utilityNavigationItems.map(renderNavigationItem)}
+          <nav className="rail-nav" aria-label={t("shell.rail.sectionsAria")}>
+            {primaryNavigationItems.map(renderNavigationItem)}
           </nav>
-        </div>
-      </aside>
 
-      <section className={panelClass}>
-        {activeSection !== "devices" && activeSection !== "settings" ? (
-          <header className={isTooling ? "workspace-header workspace-header--tooling" : "workspace-header"}>
-            <div><h1>{t(activeNavigation.labelKey)}</h1></div>
-          </header>
-        ) : null}
+          <div className="rail-footer">
+            <NeuroNavigationItem
+              className="rail-item rail-device-button"
+              active={activeSection === "devices"}
+              title={t("shell.nav.devices")}
+              aria-label={t("shell.nav.devices")}
+              onClick={() => setActiveSection("devices")}
+            >
+              <span className="rail-item__icon"><ShellIcon kind="device" /></span>
+              <span className="rail-item__label">{t("shell.nav.devices")}</span>
+            </NeuroNavigationItem>
+            {isDevices && !railCollapsed ? <DevicesCategoryTabs /> : null}
+            <nav className="rail-utility-nav" aria-label={t("shell.rail.utilitiesAria")}>
+              {utilityNavigationItems.map(renderNavigationItem)}
+            </nav>
+            {isSettings && !railCollapsed ? <SettingsCategoryTabs /> : null}
+          </div>
+        </aside>
 
-        <div className={scrollClass}>
-          {activeSection === "mcp" && (
-            <McpPanel servers={snapshot.mcpServers} baseUrl={snapshot.baseUrl} refresh={refresh} />
-          )}
-          {activeSection === "registry" && (
-            <ArtPanel
-              tools={snapshot.tools}
-              mcpServers={snapshot.mcpServers}
-              workflows={snapshot.workflows}
-              baseUrl={snapshot.baseUrl}
-              refresh={refresh}
-              pendingCreationRequest={pendingArtCreationRequest}
-              onCreationRequestHandled={handleArtCreationRequestHandled}
-            />
-          )}
-          {activeSection === "otter-bridge" && (
-            <OtterBridgePanel
-              baseUrl={snapshot.baseUrl}
-              otterCanvas={otterCanvas}
-              otterCanvasError={otterCanvasError}
-              tools={snapshot.tools}
-              onCreateWorkflowArt={openWorkflowArtCreator}
-            />
-          )}
-          {activeSection === "devices" && (
-            <DeviceManagementPanel baseUrl={snapshot.baseUrl} online={snapshot.connectionState === "online"} />
-          )}
-          {activeSection === "settings" && <SettingsPanel snapshot={snapshot} />}
-        </div>
-      </section>
-    </main>
+        <section className={panelClass}>
+          <div className={scrollClass}>
+            {activeSection === "mcp" && (
+              <McpPanel servers={snapshot.mcpServers} baseUrl={snapshot.baseUrl} refresh={refresh} />
+            )}
+            {activeSection === "registry" && (
+              <ArtPanel
+                tools={snapshot.tools}
+                mcpServers={snapshot.mcpServers}
+                workflows={snapshot.workflows}
+                baseUrl={snapshot.baseUrl}
+                online={snapshot.connectionState === "online"}
+                refresh={refresh}
+                pendingCreationRequest={pendingArtCreationRequest}
+                onCreationRequestHandled={handleArtCreationRequestHandled}
+              />
+            )}
+            {activeSection === "otter-bridge" && (
+              <OtterBridgePanel
+                baseUrl={snapshot.baseUrl}
+                otterCanvas={otterCanvas}
+                otterCanvasError={otterCanvasError}
+                tools={snapshot.tools}
+                onCreateWorkflowArt={openWorkflowArtCreator}
+              />
+            )}
+            {activeSection === "devices" && (
+              <DeviceManagementPanel baseUrl={snapshot.baseUrl} online={snapshot.connectionState === "online"} />
+            )}
+            {isSettings && <SettingsPanel snapshot={snapshot} />}
+          </div>
+        </section>
+      </main>
+      </DevicesNavigationProvider>
+    </SettingsNavigationProvider>
   );
 }

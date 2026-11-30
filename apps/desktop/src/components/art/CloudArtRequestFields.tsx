@@ -33,49 +33,53 @@ export function CloudArtRequestFields({ controller }: { controller: ReturnType<t
           />
         </Field>
       </div>
-      <Field label={t("art.wizard.cloud.method")}>
-        <Select value={method} onChange={(event) => setMethod(event.target.value)}>
-          <option value="POST">POST</option>
-          <option value="PUT">PUT</option>
-          <option value="PATCH">PATCH</option>
-          <option value="GET">GET</option>
-          <option value="DELETE">DELETE</option>
-        </Select>
-      </Field>
-      <Field label={t("art.wizard.cloud.contentType")}>
-        <Input value={contentType} onChange={(event) => setContentType(event.target.value)} />
-      </Field>
-      <Field label={t("art.wizard.cloud.headers")}>
-        <Textarea
-          compact
-          value={headersText}
-          onChange={(event) => setHeadersText(event.target.value)}
-          spellCheck={false}
-        />
-      </Field>
-      <Field label={t("art.wizard.cloud.body")}>
-        <Textarea compact value={bodyText} onChange={(event) => setBodyText(event.target.value)} spellCheck={false} />
-      </Field>
-      <Field label={t("art.wizard.cloud.curl")}>
-        <Textarea
-          compact
-          value={cloudCurlText}
-          onChange={(event) => setCloudCurlText(event.target.value)}
-          spellCheck={false}
-        />
-      </Field>
-      <Field label={t("art.wizard.cloud.responseSample")}>
-        <Textarea
-          compact
-          value={cloudResponseText}
-          onChange={(event) => setCloudResponseText(event.target.value)}
-          spellCheck={false}
-        />
-      </Field>
-      <div className="art-creator-inline-action">
+      <div className="art-creator-cloud-bar">
+        <Field label={t("art.wizard.cloud.method")}>
+          <Select value={method} onChange={(event) => setMethod(event.target.value)}>
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="PATCH">PATCH</option>
+            <option value="GET">GET</option>
+            <option value="DELETE">DELETE</option>
+          </Select>
+        </Field>
+        <Field label={t("art.wizard.cloud.contentType")}>
+          <Input value={contentType} onChange={(event) => setContentType(event.target.value)} />
+        </Field>
         <Button variant="secondary" type="button" onClick={importCloudSmartTemplate}>
           {t("art.wizard.cloud.importCurl")}
         </Button>
+      </div>
+      <div className="art-creator-cloud-pair">
+        <Field label={t("art.wizard.cloud.headers")}>
+          <Textarea
+            compact
+            value={headersText}
+            onChange={(event) => setHeadersText(event.target.value)}
+            spellCheck={false}
+          />
+        </Field>
+        <Field label={t("art.wizard.cloud.body")}>
+          <Textarea compact value={bodyText} onChange={(event) => setBodyText(event.target.value)} spellCheck={false} />
+        </Field>
+      </div>
+      <div className="art-creator-cloud-pair">
+        <Field label={t("art.wizard.cloud.curl")}>
+          <Textarea
+            compact
+            value={cloudCurlText}
+            onChange={(event) => setCloudCurlText(event.target.value)}
+            spellCheck={false}
+          />
+        </Field>
+        <Field label={t("art.wizard.cloud.responseSample")}>
+          <Textarea
+            compact
+            value={cloudResponseText}
+            onChange={(event) => setCloudResponseText(event.target.value)}
+            spellCheck={false}
+          />
+        </Field>
       </div>
     </div>
   );

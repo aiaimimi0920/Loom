@@ -1,51 +1,22 @@
-/* Owns About identity, Art workspace domain layout, publishing composition, and legacy framework/credential shells. */
-
-.about-panel {
-  display: grid;
-  width: 100%;
-  gap: 12px;
-  align-content: start;
-}
-
-.about-panel__identity {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.about-panel__mark {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
-  place-items: center;
-  background: transparent;
-}
-
-.about-panel__mark .loom-mark {
-  width: 36px;
-  height: 36px;
-}
-
-.about-panel h2,
-.about-panel h3,
-.about-panel dl,
-.about-panel dd {
-  margin: 0;
-}
-
-.about-panel h2 {
-  font-size: 1.05rem;
-  line-height: 1;
-}
+/* Owns Art workspace domain layout, publishing composition, and framework/credential shells. */
 
 .art-hub {
   display: grid;
   min-width: 0;
-  gap: 14px;
+  gap: 12px;
 }
 
-.art-hub__navigation,
+.art-hub__navigation {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 6px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
 .art-hub__surface {
   min-width: 0;
 }
@@ -57,10 +28,23 @@
 .loom-art-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 324px;
+  max-width: 100%;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.neuro-root .n-tab-list.loom-art-tabs {
+  border-bottom: 0;
 }
 
 .loom-art-tabs .n-tab {
+  width: 100%;
   min-width: 0;
+  justify-content: center;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .framework-filter,
@@ -70,12 +54,36 @@
   align-items: center;
   flex-wrap: wrap;
   min-width: 0;
-  gap: 12px;
+  gap: 10px;
 }
 
 .framework-filter {
-  padding: 8px 0;
+  padding: 4px 0;
   border-bottom: 1px solid var(--n-line);
+}
+
+.art-hub__navigation > .framework-filter {
+  flex: 1 1 360px;
+  justify-content: flex-end;
+  border-bottom: 0;
+}
+
+.framework-filter__options:empty {
+  display: none;
+}
+
+.neuro-root .framework-filter .n-button {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 0.75rem;
+}
+
+.neuro-root .framework-filter input.n-input {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 9px;
+  font-size: 0.75rem;
 }
 
 .framework-filter__options {
@@ -104,29 +112,44 @@
 
 .loom-art-official {
   flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .loom-art-workspace-message > div,
 .art-store__message > div {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
   min-width: 0;
-  gap: 8px;
+  gap: 8px 12px;
   overflow-wrap: anywhere;
+}
+
+.art-hub__surface {
+  border: 0;
+  background: transparent;
 }
 
 .art-registry-entry,
 .art-market-entry {
   display: grid;
-  min-height: 210px;
+  min-height: 168px;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 12px;
-  padding: 12px;
+  gap: 10px;
+  padding: 14px 16px;
+  box-shadow: none;
+  transition: border-color 140ms ease;
 }
 
-.art-registry-entry[data-enabled="true"] {
-  border-color: var(--n-success);
+.art-registry-entry:hover,
+.art-market-entry:hover {
+  border-color: color-mix(in srgb, var(--loom-theme-text) 22%, var(--loom-theme-line));
+}
+
+.art-registry-entry[data-enabled="false"] .art-registry-card__head h3 {
+  color: var(--loom-theme-muted);
 }
 
 .art-registry-entry__state {

@@ -38,6 +38,8 @@ import {
 } from "./SettingsPanels";
 import { useSettingsCacheControls } from "./useSettingsCacheControls";
 import { useSettingsShortcutEditors } from "./useSettingsShortcutEditors";
+import { useSettingsNavigation } from "./SettingsNavigation";
+import { settingsSectionsForApp } from "./settingsCatalog";
 import { hydrateSettings } from "./settingsHydration";
 import { isDesktopTauriShell } from "../../services/loomRuntimeTarget";
 import { invoke } from "@tauri-apps/api/core";
@@ -66,10 +68,13 @@ export function useSettingsPanelController({ snapshot }: { snapshot: LoomSnapsho
     clearLoomCache,
     clearOtterCache,
   } = useSettingsCacheControls(settingsMountedRef);
+  const navigation = useSettingsNavigation();
   const [artStoreTrustPolicy, setArtStoreTrustPolicy] = useState<LoomPluginTrustPolicy>("allow_unsigned");
   const [artStoreTrustPolicyBusy, setArtStoreTrustPolicyBusy] = useState(false);
-  const [activeSettingsApp, setActiveSettingsApp] = useState<SettingsAppId>("loom");
-  const [openSettingsSection, setOpenSettingsSection] = useState<SettingsSectionId | null>(null);
+  const [localSettingsApp, setLocalSettingsApp] = useState<SettingsAppId>("loom");
+  const [localSettingsSection, setLocalSettingsSection] = useState<SettingsSectionId>("general");
+  const activeSettingsApp = navigation?.activeSettingsApp ?? localSettingsApp;
+  const openSettingsSection = navigation?.activeCategory ?? localSettingsSection;
   const settingsHydratedRef = useRef(false);
   const settingsSaveTimerRef = useRef<number | null>(null);
   const settingsSavePromiseRef = useRef<Promise<void> | null>(null);
@@ -83,6 +88,11 @@ export function useSettingsPanelController({ snapshot }: { snapshot: LoomSnapsho
     const next = typeof update === "function" ? update(draftRef.current) : update;
     if (JSON.stringify(next.general) !== JSON.stringify(draftRef.current.general)) {
       setGeneralSettingsReady(true);
+    }
+    if (snapshot.connectionState !== "online") {
+      draftRef.current = next;
+      setDraftState(next);
+      return;
     }
     draftRef.current = next;
     pendingSettingsRef.current = next;
@@ -197,6 +207,17 @@ export function useSettingsPanelController({ snapshot }: { snapshot: LoomSnapsho
       window.clearTimeout(settingsSaveTimerRef.current);
       settingsSaveTimerRef.current = null;
     }
+    if (snapshot.connectionState !== "online") {
+      const fallbackShortcuts = Object.values(DEFAULT_LOOM_SETTINGS.shortcuts);
+      lastSavedSettingsRef.current = DEFAULT_LOOM_SETTINGS;
+      shortcutsRef.current = fallbackShortcuts;
+      draftRef.current = DEFAULT_LOOM_SETTINGS;
+      setDraftState(DEFAULT_LOOM_SETTINGS);
+      setShortcuts(fallbackShortcuts);
+      settingsHydratedRef.current = true;
+      setSettingsLoading(false);
+      return () => { cancelled = true; };
+    }
     const loadSettings = async () => {
       try {
         const [loadedSettings, loadedShortcuts, loadedPaths] = await Promise.all([
@@ -237,10 +258,8 @@ export function useSettingsPanelController({ snapshot }: { snapshot: LoomSnapsho
       }
     };
     void loadSettings();
-    return () => {
-      cancelled = true;
-    };
-  }, [snapshot.baseUrl]);
+    return () => { cancelled = true; };
+  }, [snapshot.baseUrl, snapshot.connectionState]);
 
   const prepareConnectionSwitch = async () => {
     connectionSwitchingRef.current = true;
@@ -289,24 +308,15 @@ export function useSettingsPanelController({ snapshot }: { snapshot: LoomSnapsho
   }, [activeSettingsApp, openSettingsSection, refreshOtterCache, refreshLoomCache]);
 
   useEffect(() => {
-    if (activeSettingsApp !== "loom" || openSettingsSection !== "art-store") return;
+    if (snapshot.connectionState !== "online" || activeSettingsApp !== "loom" || openSettingsSection !== "art-store") return;
     let cancelled = false;
     void listPluginTrust(snapshot.baseUrl)
-      .then((trustStore) => {
-        if (!cancelled) setArtStoreTrustPolicy(trustStore.policy);
-      })
+      .then((trustStore) => { if (!cancelled) setArtStoreTrustPolicy(trustStore.policy); })
       .catch((error) => {
-        if (!cancelled) {
-          pushAppToast({
-            level: "error",
-            text: error instanceof Error ? error.message : String(error),
-          });
-        }
+        if (!cancelled) pushAppToast({ level: "error", text: error instanceof Error ? error.message : String(error) });
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeSettingsApp, openSettingsSection, snapshot.baseUrl]);
+    return () => { cancelled = true; };
+  }, [activeSettingsApp, openSettingsSection, snapshot.baseUrl, snapshot.connectionState]);
 
   useEffect(() => {
     settingsMountedRef.current = true;
@@ -431,13 +441,21 @@ export function useSettingsPanelController({ snapshot }: { snapshot: LoomSnapsho
   };
 
   const toggleSettingsSection = (section: SettingsSectionId) => {
-    setOpenSettingsSection((current) => (current === section ? null : section));
+    if (navigation) {
+      navigation.selectCategory(section);
+      return;
+    }
+    setLocalSettingsSection(section);
   };
 
   const selectSettingsApp = (app: SettingsAppId) => {
     if (connectionSwitchingRef.current) return;
-    setActiveSettingsApp(app);
-    setOpenSettingsSection(null);
+    if (navigation) {
+      navigation.selectSettingsApp(app);
+      return;
+    }
+    setLocalSettingsApp(app);
+    setLocalSettingsSection((current) => (settingsSectionsForApp(app).includes(current) ? current : "general"));
   };
 
   return {

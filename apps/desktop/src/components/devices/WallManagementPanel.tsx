@@ -91,14 +91,17 @@ export function WallManagementPanel({ baseUrl, online }: { baseUrl: string; onli
   }
   return (
     <section
-      className="wall-management"
+      className="wall-management loom-device-settings"
       aria-label={t("devices.wall.managementAriaLabel")}
       aria-busy={busy || loading || undefined}
     >
-      <header className="wall-toolbar">
-        <h2>{t("devices.wall.heading")}</h2>
+      <header className="settings-group-band">
+        <span className="settings-group-band__title">
+          <h3>{tf("devices.wall.endpoints.heading", { count: state?.endpoints.length ?? 0 })}</h3>
+        </span>
         <div className="wall-toolbar">
           <Button
+            compact
             variant="quiet"
             loading={catalog.sourcesLoading}
             disabled={!online || catalog.sourcesLoading}
@@ -106,11 +109,12 @@ export function WallManagementPanel({ baseUrl, online }: { baseUrl: string; onli
           >
             {t("devices.wall.refreshSourcesAction")}
           </Button>
-          <Button variant="quiet" disabled={!online || busy} onClick={() => void abandon(catalog.refresh)}>
+          <Button compact variant="quiet" disabled={!online || busy} onClick={() => void abandon(catalog.refresh)}>
             {t("devices.wall.reloadCatalogAction")}
           </Button>
           <Button
             ref={createButton}
+            compact
             variant={draft ? "quiet" : "primary"}
             disabled={!state || busy || !online || state.layouts.length >= 64}
             onClick={() => void abandon(() => catalog.select())}
@@ -119,24 +123,31 @@ export function WallManagementPanel({ baseUrl, online }: { baseUrl: string; onli
           </Button>
         </div>
       </header>
-      {!online && <Notice tone="warning">{t("devices.wall.offlineNotice")}</Notice>}
-      {loading && (
-        <div role="status">
-          <EmptyState title={t("devices.wall.loading")} />
-        </div>
-      )}
+      {loading && <Notice role="status">{t("devices.wall.loading")}</Notice>}
       {error && <Notice tone="danger">{error}</Notice>}
+      {!loading && !error && !state ? (
+        <div className="loom-device-sheet__empty">
+          <EmptyState title={t("devices.wall.endpoints.empty")} compact />
+        </div>
+      ) : null}
       {inventory.errors.map((message) => (
-        <Notice tone="warning" key={message}>
-          {message}
-        </Notice>
+        <div className="loom-device-sheet__message" key={message}>
+          <Notice tone="warning">{message}</Notice>
+        </div>
       ))}
       {state && (
         <>
           <WallEndpointList state={state} disabled={busy || !online} identify={catalog.identify} />
+          <header className="settings-group-band">
+            <span className="settings-group-band__title">
+              <h3>{t("devices.tabs.walls")}</h3>
+            </span>
+          </header>
           <nav className="wall-list" aria-label={t("devices.wall.selectWallNavAriaLabel")}>
             {!state.layouts.length ? (
-              <EmptyState title={t("devices.wall.empty")} />
+              <div className="loom-device-sheet__empty">
+                <EmptyState title={t("devices.wall.empty")} compact />
+              </div>
             ) : state.layouts.length > 6 ? (
               <Field label={t("devices.wall.wallSelectLabel")}>
                 <Select
@@ -159,38 +170,43 @@ export function WallManagementPanel({ baseUrl, online }: { baseUrl: string; onli
                 </Select>
               </Field>
             ) : (
-              state.layouts.map((layout) => (
-                <Button
-                  className="wall-list-choice"
-                  key={layout.wallId}
-                  aria-label={tf("devices.wall.editWallAriaLabel", { id: layout.wallId })}
-                  aria-pressed={draft?.layout.wallId === layout.wallId}
-                  disabled={busy}
-                  onClick={() => void abandon(() => catalog.select(layout))}
-                >
-                  <span className="wall-list-id" title={layout.wallId}>
-                    {layout.wallId}
-                  </span>
-                  <Badge>{tf("devices.wall.tileCountBadge", { count: layout.tiles.length })}</Badge>
-                </Button>
-              ))
+              <div className="wall-list__choices">
+                {state.layouts.map((layout) => (
+                  <Button
+                    className="wall-list-choice"
+                    key={layout.wallId}
+                    aria-label={tf("devices.wall.editWallAriaLabel", { id: layout.wallId })}
+                    aria-pressed={draft?.layout.wallId === layout.wallId}
+                    disabled={busy}
+                    onClick={() => void abandon(() => catalog.select(layout))}
+                  >
+                    <span className="wall-list-id" title={layout.wallId}>
+                      {layout.wallId}
+                    </span>
+                    <Badge>{tf("devices.wall.tileCountBadge", { count: layout.tiles.length })}</Badge>
+                  </Button>
+                ))}
+              </div>
             )}
           </nav>
           {draft && (
             <section className="wall-draft" aria-label={t("devices.wall.draftSectionAriaLabel")}>
-              <div className="wall-toolbar">
-                <h3>{draft.persisted ? t("devices.wall.editWallHeading") : t("devices.wall.newWallHeading")}</h3>
-                <div className="wall-draft-status">
-                  <code>
-                    {tf("devices.wall.revisionComparison", { draft: draft.baseRevision, catalog: state.revision })}
-                  </code>
-                  <Badge tone={draft.dirty ? "warning" : "neutral"}>
-                    {draft.dirty ? t("devices.common.unsaved") : t("devices.common.saved")}
-                  </Badge>
+              <header className="settings-group-band">
+                <span className="settings-group-band__title">
+                  <h3>{draft.persisted ? t("devices.wall.editWallHeading") : t("devices.wall.newWallHeading")}</h3>
+                  {draft.dirty ? <Badge tone="warning">{t("devices.common.unsaved")}</Badge> : null}
+                </span>
+              </header>
+              {conflict && (
+                <div className="loom-device-sheet__message">
+                  <Notice tone="warning">{t("devices.wall.conflictWarning")}</Notice>
                 </div>
-              </div>
-              {conflict && <Notice tone="warning">{t("devices.wall.conflictWarning")}</Notice>}
-              {invalid && <Notice tone="danger">{invalid}</Notice>}
+              )}
+              {invalid && (
+                <div className="loom-device-sheet__message">
+                  <Notice tone="danger">{invalid}</Notice>
+                </div>
+              )}
               {draft.persisted && (
                 <WallPresentationControls
                   state={state}
@@ -210,25 +226,29 @@ export function WallManagementPanel({ baseUrl, online }: { baseUrl: string; onli
                   onChange={catalog.edit}
                 />
               </fieldset>
-              <Field label={t("devices.wall.activationDelayLabel")}>
-                <Select
-                  value={activationDelayMs}
-                  disabled={busy || !online}
-                  onChange={(event) => setActivationDelayMs(Number(event.target.value))}
-                >
-                  <option value={0}>{t("devices.wall.activationDelay.immediate")}</option>
-                  <option value={5000} disabled={!schedulable}>
-                    {t("devices.wall.activationDelay.fiveSeconds")}
-                  </option>
-                  <option value={10000} disabled={!schedulable}>
-                    {t("devices.wall.activationDelay.tenSeconds")}
-                  </option>
-                </Select>
-              </Field>
+              <div className="loom-device-settings__fields">
+                <Field label={t("devices.wall.activationDelayLabel")}>
+                  <Select
+                    value={activationDelayMs}
+                    disabled={busy || !online}
+                    onChange={(event) => setActivationDelayMs(Number(event.target.value))}
+                  >
+                    <option value={0}>{t("devices.wall.activationDelay.immediate")}</option>
+                    <option value={5000} disabled={!schedulable}>
+                      {t("devices.wall.activationDelay.fiveSeconds")}
+                    </option>
+                    <option value={10000} disabled={!schedulable}>
+                      {t("devices.wall.activationDelay.tenSeconds")}
+                    </option>
+                  </Select>
+                </Field>
+              </div>
               {activationDelayMs > 0 && !schedulable && (
-                <Notice tone="warning">{t("devices.wall.unschedulableWarning")}</Notice>
+                <div className="loom-device-sheet__message">
+                  <Notice tone="warning">{t("devices.wall.unschedulableWarning")}</Notice>
+                </div>
               )}
-              <footer className="wall-toolbar">
+              <footer className="device-sheet-footer device-sheet-footer--split">
                 {draft.persisted ? (
                   <Button variant="danger" disabled={busy || conflict || !online} onClick={() => void removeWall()}>
                     {t("devices.wall.confirmDelete.confirm")}

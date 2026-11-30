@@ -21,13 +21,13 @@ export const enMcp = {
   "mcp.draft.remoteName": "Remote MCP",
   "mcp.draft.localName": "Local MCP Service",
 
-  "mcp.toolbar.installPackage": "Install MCP Package",
-  "mcp.toolbar.addManual": "Add Manual Config",
+  "mcp.toolbar.installPackage": "Install ZIP",
+  "mcp.toolbar.addManual": "Add Manual",
   "mcp.toolbar.addByLink": "Add by Link",
   "mcp.toolbar.searchServicesAria": "Search MCP services",
   "mcp.toolbar.searchStoreAria": "Search MCP store",
-  "mcp.toolbar.searchServicesPlaceholder": "Search services",
-  "mcp.toolbar.searchStorePlaceholder": "Search store",
+  "mcp.toolbar.searchServicesPlaceholder": "Search",
+  "mcp.toolbar.searchStorePlaceholder": "Search",
   "mcp.toolbar.categoryAria": "MCP store category",
 
   "mcp.category.all": "All",

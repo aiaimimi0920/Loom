@@ -235,7 +235,8 @@ The Loom full source gate is:
 ```powershell
 cargo fmt --all -- --check
 cargo check --locked --workspace --all-targets
-cargo test --workspace --locked
+cargo nextest run --locked --workspace --config-file .config/nextest.toml
+cargo test --doc --locked --workspace -- --test-threads=1
 
 Push-Location .\apps\desktop
 npm test
@@ -244,6 +245,14 @@ npm run build
 cargo check --locked --manifest-path .\src-tauri\Cargo.toml
 Pop-Location
 ```
+
+For fast local `loom-daemon` submodule iteration, pass
+`--no-default-features --features runtime-defaults,scoped-tests` so Cargo skips
+embedding Web UI assets and compiling the 65-file crate-level HTTP integration
+suite; default unflagged runs and CI continue to compile and execute 100% of
+tests. Daily CI uses `scripts/ci_test_tier.py` (`skip` / `slim` / `full`),
+prior-failure preflight (`scripts/ci_previous_failures.py`), and `.config/nextest.toml`
+process isolation (`profile = ci`).
 
 Run the relevant repository-owned PowerShell contracts and semantic smoke tests
 for the changed subsystem. Process exit zero alone is insufficient when the

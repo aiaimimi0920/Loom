@@ -131,7 +131,7 @@ export function CapabilitySettingsEditor({
       {open ? <div className="capability-plugin-settings__body">
         {loading ? <Notice>{t("settings.capabilities.pluginSettings.loading")}</Notice> : null}
         {error ? <Notice tone="danger">{error}</Notice> : null}
-        {!loading && snapshot && editableFields.length === 0 ? <EmptyState title={t("settings.capabilities.pluginSettings.empty")} /> : null}
+        {!loading && snapshot && editableFields.length === 0 ? <EmptyState title={t("settings.capabilities.pluginSettings.empty")} compact /> : null}
         {editableFields.map((field) => <CapabilitySettingControl
           key={field.id}
           field={field}

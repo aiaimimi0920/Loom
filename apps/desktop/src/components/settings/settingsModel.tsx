@@ -1,12 +1,11 @@
 // Defines settings navigation, shortcut metadata, and shared controls.
 import desktopPackage from "../../../package.json";
 import { type ReactNode } from "react";
-import { Disclosure } from "@neuro/ui";
 import { uiText, useUiText } from "../../i18n/index.ts";
 
 export type SettingsAppId = "loom" | "hook";
 export type SettingsSectionId = "general" | "shortcuts" | "mcp" | "art-store" | "capabilities" | "network" | "cache" | "about";
-export type SettingsSectionIconKind = SettingsSectionId | "system";
+export type SettingsSectionIconKind = SettingsSectionId | "system" | "connection" | "cloud" | "account";
 
 export interface ApplicationDiagnosticsInfo {
   app: SettingsAppId;
@@ -373,6 +372,14 @@ export function SettingsSectionIcon({ kind }: { kind: SettingsSectionIconKind })
       return <svg {...iconProps}><rect x="3" y="5" width="7" height="5" rx="1" /><rect x="14" y="14" width="7" height="5" rx="1" /><path d="M10 7.5h4a3 3 0 0 1 3 3V14M14 16.5h-4a3 3 0 0 1-3-3V10" /></svg>;
     case "art-store":
       return <svg {...iconProps}><path d="M4 9h16l-1-4H5L4 9Z" /><path d="M5 9v10h14V9M9 19v-6h6v6" /><path d="M4 9c0 2 3 2 4 0 1 2 3 2 4 0 1 2 3 2 4 0 1 2 4 2 4 0" /></svg>;
+    case "capabilities":
+      return <svg {...iconProps}><path d="M10 4.5a2 2 0 1 1 4 0V6h4a1 1 0 0 1 1 1v4h-1.5a2 2 0 1 0 0 4H19v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-4h1.5a2 2 0 1 0 0-4H5V7a1 1 0 0 1 1-1h4V4.5Z" /></svg>;
+    case "connection":
+      return <svg {...iconProps}><rect x="3" y="4" width="18" height="6" rx="1.5" /><rect x="3" y="14" width="18" height="6" rx="1.5" /><path d="M7 7h.01M7 17h.01M12 10v4" /></svg>;
+    case "cloud":
+      return <svg {...iconProps}><path d="M6.5 18a4.5 4.5 0 0 1-.4-8.98A6 6 0 0 1 17.7 10.5 3.75 3.75 0 0 1 17 18H6.5Z" /></svg>;
+    case "account":
+      return <svg {...iconProps}><circle cx="12" cy="8.5" r="3.5" /><path d="M5 19.5a7 7 0 0 1 14 0" /></svg>;
     case "system":
       return <svg {...iconProps}><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" /><circle cx="12" cy="12" r="3" /></svg>;
     case "network":
@@ -386,24 +393,22 @@ export function SettingsSectionIcon({ kind }: { kind: SettingsSectionIconKind })
   }
 }
 
-export function SettingsAccordionSection({
-  id,
-  label,
-  open,
-  onToggle,
-  children,
+export function SettingsGroupBand({
+  icon,
+  title,
+  action,
 }: {
-  id: SettingsSectionId;
-  label: string;
-  open: boolean;
-  onToggle: () => void;
-  children: ReactNode;
+  icon?: SettingsSectionIconKind;
+  title: ReactNode;
+  action?: ReactNode;
 }) {
-  const contentId = `settings-section-${id}`;
   return (
-    <Disclosure className="settings-section" open={open} onOpenChange={onToggle}
-      title={<h2 className="settings-section__heading"><SettingsSectionIcon kind={id} /><span>{label}</span></h2>}>
-      {open ? <div className="settings-section__body" id={contentId}>{children}</div> : null}
-    </Disclosure>
+    <header className="settings-group-band">
+      <span className="settings-group-band__title">
+        {icon ? <SettingsSectionIcon kind={icon} /> : null}
+        <strong>{title}</strong>
+      </span>
+      {action}
+    </header>
   );
 }

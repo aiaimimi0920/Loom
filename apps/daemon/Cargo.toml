@@ -15,6 +15,11 @@ path = "src/main.rs"
 default = ["runtime-defaults", "management-ui"]
 runtime-defaults = []
 management-ui = ["dep:loom_embedded_ui"]
+# Keep scoped-tests disabled by default so unflagged cargo test / nextest runs 100% of unit tests.
+# Enable `--no-default-features --features runtime-defaults,scoped-tests` during inner-loop submodule work
+# to skip linking the embedded Web bundle and the 65-file crate-level HTTP integration suite.
+scoped-tests = []
+test-suite = ["scoped-tests"]
 
 [dependencies]
 anyhow.workspace = true

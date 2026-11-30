@@ -195,7 +195,7 @@ export function ArtEditDialog(props: ArtEditDialogProps) {
           ) : null}
         </div>
         <div className="art-edit-dialog__actions">
-          <Button variant="secondary" type="button" onClick={onClose} disabled={busy}>
+          <Button variant="quiet" type="button" onClick={onClose} disabled={busy}>
             {t("art.action.cancel")}
           </Button>
           <Button
