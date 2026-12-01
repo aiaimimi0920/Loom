@@ -16,6 +16,7 @@ export interface ArtSecretDraft {
 }
 
 export interface ArtEditDialogProps {
+  baseUrl?: string;
   tool: LoomToolDefinition | null;
   management: LoomArtManagement | null;
   loading: boolean;

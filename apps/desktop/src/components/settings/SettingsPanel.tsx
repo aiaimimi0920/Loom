@@ -1,18 +1,19 @@
-// Coordinates Gateway-style single-panel settings workspace; persistence and shortcut semantics remain in the controller.
+// Coordinates single-panel Settings workspace across Loom and Otter without nested accordions.
 import { useEffect } from "react";
-import { TabPanel, TabsRoot } from "@neuro/ui";
+import { TabPanel } from "@neuro/ui";
 import { LOOM_TRAY_LANGUAGE_DOM_EVENT } from "../../hooks/useDesktopTrayEvents";
 import { parsePersistedDisplayLanguage, useUiText } from "../../i18n/index.ts";
 import { LoomSnapshot } from "../../services/loomApi";
 import { AboutPanel } from "./AboutPanel";
-import { GeneralSettingsPanel, NetworkSettingsPanel, OtterCacheSettingsPanel } from "./SettingsPanels";
 import { LoomSettingsSections } from "./LoomSettingsSections";
-import { OtterLanguageSettings } from "./OtterLanguageSettings";
+import { OtterGeneralSettingsPanel } from "./OtterGeneralSettingsPanel";
 import { OtterShortcutSettings } from "./OtterShortcutSettings";
-import { OtterBuiltinShortcutSettings } from "./OtterBuiltinShortcutSettings";
-import { SettingsCategoryTabs, SettingsAppSwitcher, useSettingsNavigation } from "./SettingsNavigation";
+import { OTTER_UNIFIED_SHORTCUTS, parseChordFromKeyString } from "./otterShortcutCatalog";
+import { NetworkSettingsPanel, OtterCacheSettingsPanel } from "./SettingsPanels";
+import { SettingsAppSwitcher, SettingsSubheaderBar, useSettingsNavigation } from "./SettingsNavigation";
 import { QuickBindingDialog, ShortcutEditDialog } from "./SettingsShortcutDialogs";
 import type { SettingsSectionId } from "./settingsModel";
+import { useOtterTargetSettings } from "./useOtterTargetSettings";
 import { useSettingsPanelController } from "./useSettingsPanelController";
 
 export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
@@ -34,11 +35,36 @@ export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
     otterCacheSnapshot,
     settingsLoading,
     setDraft,
-    toggleSettingsSection,
     updateNetworkDraft,
     updateOtterCacheDraft,
     updateOtterGeneralDraft,
   } = controller;
+
+  const online = snapshot.connectionState === "online";
+  const otterTargetState = useOtterTargetSettings({
+    baseUrl: snapshot.baseUrl,
+    online,
+    active: activeSettingsApp === "hook",
+    fallbackLanguage: draft.general.language,
+    hookTheme: draft.hook_general.theme,
+    hookCloseToTray: draft.hook_general.close_to_tray,
+    onUpdateGlobalGeneral: updateOtterGeneralDraft,
+  });
+
+  // Sync any edited shortcutPolicy-backed action to the targeted Otter device(s) as well.
+  const prevShortcutsRef = draft.shortcuts;
+  useEffect(() => {
+    if (!online || activeSettingsApp !== "hook") return;
+    for (const item of OTTER_UNIFIED_SHORTCUTS) {
+      if (!item.sourceId || !item.policyAction) continue;
+      const entry = prevShortcutsRef[item.sourceId];
+      if (!entry) continue;
+      const defaultJoined = item.keys.join(" / ");
+      if (entry.keys.trim() !== defaultJoined) {
+        void otterTargetState.syncPolicyActionChord(item.policyAction, parseChordFromKeyString(entry.keys));
+      }
+    }
+  }, [activeSettingsApp, online, otterTargetState.syncPolicyActionChord, prevShortcutsRef]);
 
   const locked = connectionSwitching || settingsLoading;
   const setNavigationLocked = navigation?.setLocked;
@@ -70,97 +96,69 @@ export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
   }, [navigation?.target]);
 
   const activeCategory: SettingsSectionId = openSettingsSection ?? "general";
-  const isFlatStage = activeSettingsApp === "loom" && activeCategory === "capabilities";
-  const workspaceClassName = isFlatStage
-    ? "settings-page settings-workspace settings-workspace--wide"
-    : "settings-page settings-workspace";
-  const contentClassName = isFlatStage
+  const isStackedMcpCards = activeSettingsApp === "loom" && activeCategory === "mcp";
+  const contentClassName = isStackedMcpCards
     ? "settings-workspace__content settings-workspace__content--flat"
     : "settings-workspace__content";
 
-  const workspaceBody = (
-    <section className={workspaceClassName} aria-label={t("settings.page.title")}>
-      {!navigation ? (
-        <header className="settings-workspace__standalone-bar">
-          <SettingsAppSwitcher />
-          <SettingsCategoryTabs />
-        </header>
-      ) : null}
-      <TabPanel value={activeCategory} className={contentClassName}>
-        <fieldset
-          className="settings-category-fieldset"
-          disabled={locked}
-          style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
-        >
-          {activeSettingsApp === "loom" ? (
-            <LoomSettingsSections
-              baseUrl={snapshot.baseUrl}
-              online={snapshot.connectionState === "online"}
-              controller={controller}
-            />
-          ) : activeCategory === "general" ? (
-            <>
-              <GeneralSettingsPanel
-                appName="hook"
-                value={{ theme: draft.hook_general.theme, closeToTray: draft.hook_general.close_to_tray }}
-                onChange={updateOtterGeneralDraft}
+  return (
+    <>
+      <section className="settings-page settings-workspace" aria-label={t("settings.page.title")}>
+        {!navigation ? (
+          <header className="settings-workspace__standalone-bar">
+            <SettingsAppSwitcher />
+            <SettingsSubheaderBar />
+          </header>
+        ) : null}
+        <TabPanel value={activeCategory} className={contentClassName}>
+          <fieldset
+            className="settings-category-fieldset"
+            disabled={locked}
+            style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+          >
+            {activeSettingsApp === "loom" ? (
+              <LoomSettingsSections
+                baseUrl={snapshot.baseUrl}
+                online={online}
+                controller={controller}
               />
-              <OtterLanguageSettings baseUrl={snapshot.baseUrl} online={snapshot.connectionState === "online"}
-                active={activeSettingsApp === "hook" && activeCategory === "general"} />
-            </>
-          ) : activeCategory === "shortcuts" ? (
-            <>
-              <OtterBuiltinShortcutSettings key={snapshot.baseUrl} baseUrl={snapshot.baseUrl} online={snapshot.connectionState === "online"} />
-              <OtterShortcutSettings controller={controller} />
-            </>
-          ) : activeCategory === "cache" ? (
-            <OtterCacheSettingsPanel
-              settings={draft.hook_cache}
-              snapshot={otterCacheSnapshot}
-              loading={otterCacheLoading}
-              busyKind={otterCacheBusyKind}
-              onSettingsChange={updateOtterCacheDraft}
-              onClear={(kind) => void clearOtterCache(kind)}
-            />
-          ) : activeCategory === "network" ? (
-            <NetworkSettingsPanel
-              appName="Otter"
-              value={draft.network.hook}
-              onChange={(patch) => updateNetworkDraft("hook", patch)}
-            />
-          ) : activeCategory === "about" ? (
-            <AboutPanel
-              app="hook"
-              diagnostics={appDiagnostics.hook}
-              logLevel={draft.system.hook_log_level}
-              onLogLevelChange={(logLevel) =>
-                setDraft((current) => ({ ...current, system: { ...current.system, hook_log_level: logLevel } }))
-              }
-              onCheckUpdate={() => checkApplicationUpdate("hook")}
-              onOpenLog={(target) => void openApplicationLog("hook", target)}
-              onOpenRepository={(url) => void openRepository(url)}
-            />
-          ) : null}
-        </fieldset>
-      </TabPanel>
+            ) : activeCategory === "general" ? (
+              <OtterGeneralSettingsPanel targetState={otterTargetState} />
+            ) : activeCategory === "shortcuts" ? (
+              <OtterShortcutSettings controller={controller} targetState={otterTargetState} />
+            ) : activeCategory === "cache" ? (
+              <OtterCacheSettingsPanel
+                settings={draft.hook_cache}
+                snapshot={otterCacheSnapshot}
+                loading={otterCacheLoading}
+                busyKind={otterCacheBusyKind}
+                onSettingsChange={updateOtterCacheDraft}
+                onClear={(kind) => void clearOtterCache(kind)}
+              />
+            ) : activeCategory === "network" ? (
+              <NetworkSettingsPanel
+                appName="Otter"
+                value={draft.network.hook}
+                onChange={(patch) => updateNetworkDraft("hook", patch)}
+              />
+            ) : activeCategory === "about" ? (
+              <AboutPanel
+                app="hook"
+                diagnostics={appDiagnostics.hook}
+                logLevel={draft.system.hook_log_level}
+                onLogLevelChange={(logLevel) =>
+                  setDraft((current) => ({ ...current, system: { ...current.system, hook_log_level: logLevel } }))
+                }
+                onCheckUpdate={() => checkApplicationUpdate("hook")}
+                onOpenLog={(target) => void openApplicationLog("hook", target)}
+                onOpenRepository={(url) => void openRepository(url)}
+              />
+            ) : null}
+          </fieldset>
+        </TabPanel>
+      </section>
       <ShortcutEditDialog controller={controller} />
       <QuickBindingDialog controller={controller} />
-    </section>
-  );
-
-  if (navigation) {
-    return workspaceBody;
-  }
-
-  return (
-    <TabsRoot
-      className="loom-settings-navigation-root"
-      value={activeCategory}
-      onValueChange={(next) => {
-        if (!locked) toggleSettingsSection(next as SettingsSectionId);
-      }}
-    >
-      {workspaceBody}
-    </TabsRoot>
+    </>
   );
 }

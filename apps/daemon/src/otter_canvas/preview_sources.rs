@@ -151,15 +151,14 @@ fn canonical_preview_roots(session_dir: &Path) -> Vec<PathBuf> {
         }
     };
     push(session_dir.join("images"));
+    push(session_dir.join("clipboard_cache"));
     for root in otter_clipboard_cache_roots() {
         push(root);
     }
     roots
 }
 
-// Candidate `clipboard_cache` locations. Otter writes live capture images to
-// `%LOCALAPPDATA%\Hook\clipboard_cache` (stable disk identity); an explicit override supports isolated
-// smokes and non-default installs.
+// Candidate `clipboard_cache` and image locations across OtterNative and legacy Hook installs.
 fn otter_clipboard_cache_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(dir) = loom_local_channel::brand_env::var_os("LOOM_HOOK_IMAGE_ROOT") {
@@ -168,8 +167,19 @@ fn otter_clipboard_cache_roots() -> Vec<PathBuf> {
             roots.push(dir);
         }
     }
+    if let Some(profile) = std::env::var_os("OTTER_NATIVE_PROFILE_DIR") {
+        let profile = PathBuf::from(profile);
+        if !profile.as_os_str().is_empty() {
+            roots.push(profile.join("images"));
+            roots.push(profile.join("clipboard_cache"));
+        }
+    }
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        roots.push(PathBuf::from(local).join("Hook").join("clipboard_cache"));
+        let local = PathBuf::from(local);
+        roots.push(local.join("OtterNative").join("images"));
+        roots.push(local.join("OtterNative").join("clipboard_cache"));
+        roots.push(local.join("Otter").join("clipboard_cache"));
+        roots.push(local.join("Hook").join("clipboard_cache"));
     }
     roots
 }

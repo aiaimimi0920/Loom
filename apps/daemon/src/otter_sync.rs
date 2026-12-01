@@ -23,6 +23,8 @@ const HISTORY_FILE_REL: &str = "otter-sync/workflow-history.json";
 const MAX_HISTORY_ENTRIES: usize = 200;
 const MAX_WORKFLOW_DATA_BYTES: usize = 512 * 1024;
 const MAX_TRACKED_DEVICES: usize = 128;
+const MAX_CANVAS_DEVICES: usize = 32;
+const MAX_DEVICE_CANVAS_BYTES: usize = 6 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,10 +95,23 @@ struct ArchiveWorkflowRequest {
 }
 
 type LiveSyncMap = BTreeMap<(PathBuf, String), OtterDeviceSyncState>;
+type LiveCanvasMap = BTreeMap<(PathBuf, String), (Vec<u8>, Value, u64)>;
 
 fn live_sync_map() -> &'static Mutex<LiveSyncMap> {
     static MAP: OnceLock<Mutex<LiveSyncMap>> = OnceLock::new();
     MAP.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn live_canvas_map() -> &'static Mutex<LiveCanvasMap> {
+    static MAP: OnceLock<Mutex<LiveCanvasMap>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+pub fn device_canvas_snapshot(root: &Path, device_id: &str) -> Option<(Vec<u8>, Value, u64)> {
+    live_canvas_map()
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&(root.to_owned(), device_id.to_owned())).cloned())
 }
 
 fn history_lock() -> &'static Mutex<()> {
@@ -285,6 +300,55 @@ pub fn route(
                 serde_json::to_string(&json!({ "state": state }))
                     .map(|s| (200, s))
                     .map_err(Into::into),
+            )
+        }
+        ("POST", path)
+            if path_id_with_suffix(path, "/v1/otter-sync/devices/", "/canvas").is_some() =>
+        {
+            let device_id =
+                path_id_with_suffix(path, "/v1/otter-sync/devices/", "/canvas").expect("checked");
+            if let Some(actor) = authenticated_device_id {
+                if !admin_authenticated && actor != device_id {
+                    return Some(structured_error(
+                        403,
+                        json!({ "code": "otter_sync_device_mismatch" }),
+                    ));
+                }
+            }
+            if request.body.len() > MAX_DEVICE_CANVAS_BYTES {
+                return Some(structured_error(
+                    413,
+                    json!({ "code": "otter_canvas_too_large" }),
+                ));
+            }
+            let root = match serde_json::from_str::<Value>(&request.body) {
+                Ok(value) if value.is_object() => value,
+                _ => return Some(invalid_request("canvas payload must be a JSON object")),
+            };
+            if !loom_security::json::value_is_within_depth(&root, 32) {
+                return Some(invalid_request("canvas JSON exceeds nesting limit"));
+            }
+            let updated_at_ms = unix_time_millis();
+            let bytes = request.body.as_bytes().to_vec();
+            if let Ok(mut map) = live_canvas_map().lock() {
+                let key = (control_plane_root.to_owned(), device_id.to_owned());
+                if map.len() >= MAX_CANVAS_DEVICES && !map.contains_key(&key) {
+                    if let Some(oldest) = map
+                        .iter()
+                        .min_by_key(|(_, (_, _, ts))| *ts)
+                        .map(|(k, _)| k.clone())
+                    {
+                        map.remove(&oldest);
+                    }
+                }
+                map.insert(key, (bytes, root, updated_at_ms));
+            }
+            Some(
+                serde_json::to_string(
+                    &json!({ "deviceId": device_id, "updatedAtMs": updated_at_ms }),
+                )
+                .map(|s| (200, s))
+                .map_err(Into::into),
             )
         }
         ("GET", "/v1/otter-sync/history") => {

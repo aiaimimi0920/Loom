@@ -35,12 +35,12 @@ When LAN discovery is enabled alongside an HTTPS LAN origin (see [LAN connection
 
 `GET /v1/devices/hierarchy`（`apps/daemon/src/runtime/device_hierarchy_routes.rs`）当前返回 `schemaVersion: 3`，保留 `model: "host_to_apps"`：
 
-- `hosts` 按现有设备登记 ID 独立列出，包括 Loom 自身；不再按名称、IP 或地址猜测合并。非本机记录的 `identityScope: "registry_record"` 不是物理主机身份证明。
+- `hosts` 列出 Loom 自身与经去重整理的已批准 Otter 受管设备；启动加载与新设备批准时自动清理同一逻辑设备的离线未引用历史重复记录（含将旧默认名 `Otter Native` 归一到本机主机名），而不同具体网络地址的同名设备保持独立。
 - 所有 Loom 下属受管设备统一通过常驻 **Otter** 接入，不提供无 Otter 的远程设备接入通道；远程 MCP 服务归属 Loom MCP Hub，不冒充受管设备。设备接入与截图/Live 媒体流解耦，后续推出 Linux 版 Otter 及去除截图功能的无头服务器版 Otter 时，均复用同一套设备连接与能力上报协议。
 - `apps` 为 Otter 接入记录显示 Otter 应用会话；`connected` 要求对应设备的当前连接 lease 与活动有效，不能用全局 socket 数代替。
 - `connections` 独立报告接入通道（本机 `local` 或受管设备 `device_session`）及其真实在线状态。
 - `terminalAgentSlotReady: null` 表示尚不能证明执行就绪。`terminalWorkerHeartbeatObserved` 仅表示该 Loom/设备 ID 在 60 秒内收到过 HTTP worker 心跳；它不证明当前授权代际、连接存活、能力许可或资源空闲，也不包含 WebSocket-only worker。
-- 桌面设备管理的修改、删除、批准按单个登记 ID 操作。旧投射选择器及语言设置的展示聚合仍保持原契约，本切片不声明其完成身份迁移，也不以这些展示分组授予云资源归属。
+- 桌面设备面板以多列紧凑小卡片展示去重后的逻辑设备，删除或停用操作同步清理同组历史重复记录。
 
 ## 3. Direct projection and reserved Cloud Relay
 
@@ -51,11 +51,12 @@ Implemented image and object projections use direct Loom-mediated routing (`Otte
 
 ## 4. Otter Canvas projection and preview security
 
-The **Otter Sync** workbench renders live Otter node positions, links, and image previews from `GET /v1/hook-bridge/canvas` (`apps/daemon/src/otter_canvas/`) without creating a competing session authority:
+The **Canvas** (`画布`) workbench renders live Otter node positions, links, and image previews from `GET /v1/hook-bridge/canvas` and `GET /v1/hook-bridge/canvas/sources` (`apps/daemon/src/otter_canvas/`) without creating a competing session authority:
 
-- **Canonical producers**: persisted Otter sessions (`stickers`/`links`, node types `sticker`|`art`) and live `loom.hook.workflow.sync` snapshots (`nodes`/`edges`, node types `sticker`|`artNode`, stored as `hook-live` -> `latest.yaml`). Packaged Art IDs are publisher-qualified (`publisher/id`), distinct from built-in `core.image.*` operators.
+- **Canonical producers**: persisted `OtterNative` workspaces (`%LOCALAPPDATA%\OtterNative\workspace.json`, falling back to legacy `%APPDATA%\com.yamiyu.hook\session.json`, with `stickers`/`links`/`groups`), live local `Otter.Native.Workspace` / `Otter.Native.Live` / `Otter.Native.Tile` desktop window reconciliation on Windows (honoring DWM virtual-desktop cloaking and `GetWindowDisplayAffinity` capture-protection flags so closed stickers disappear immediately and newly pinned or moved windows appear before disk checkpointing), device-synced canvas payloads (`POST /v1/otter-sync/devices/{deviceId}/canvas`), active device projections, and live `loom.hook.workflow.sync` snapshots (`nodes`/`edges`, stored as `hook-live` -> `latest.yaml` when at or ahead of the on-disk `documentRevision`). Packaged Art IDs are publisher-qualified (`publisher/id`), distinct from built-in `core.image.*` operators.
+- **Live desktop target scoping**: under `Live desktop` (`实时桌面`), callers select a target device (`device:<deviceId>`) or virtual desktop (`wall:<wallId>`, `display:<outputId>`, or `group:<groupId>`) passed via `?target=...` on `GET /v1/hook-bridge/canvas` and `GET /v1/hook-bridge/canvas/nodes/{nodeId}/preview`.
 - **Viewport & workflow actions**: supports pan, zoom (`5%..=600%`), Home-to-fit, minimap recentering, connected-component selection, saving to Loom workflows (`/v1/hook-bridge/canvas/workflows/*`), desktop instantiation (`reference` mode), and export to the Art creation wizard.
-- **Preview security boundary**: `GET /v1/hook-bridge/canvas/nodes/{nodeId}/preview` resolves node IDs against the daemon's active canvas document rather than accepting caller-supplied file paths. Local file previews are canonicalized and confined to the session's `images/` or Otter clipboard-cache roots, capped at 20 MiB (128-byte data-URL header cap, traversal depth 64), and never fetch arbitrary remote HTTP(S) URLs.
+- **Preview security boundary**: `GET /v1/hook-bridge/canvas/nodes/{nodeId}/preview` resolves node IDs against the daemon's active or target-scoped canvas document rather than accepting caller-supplied file paths. Local file previews are canonicalized and confined to the session's `images/`/`clipboard_cache/` or Otter clipboard-cache roots, capped at 20 MiB (128-byte data-URL header cap, traversal depth 64), and never fetch arbitrary remote HTTP(S) URLs.
 
 ## 5. Multi-device Otter Sync and workflow history archive
 

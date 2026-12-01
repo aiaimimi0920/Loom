@@ -1,42 +1,126 @@
-.projection-settings > section,
-.projection-group,
-.projection-device-checklist {
+/* Compact single-dropdown + MultiSelect layout for Sticker Receive Policy modal. */
+.projection-settings,
+.projection-rules-editor,
+.projection-device-checklist,
+.projection-group-select {
   min-width: 0;
 }
 
-.projection-group-create__controls {
+.n-dialog.loom-device-dialog.loom-projection-dialog:has(.projection-settings) {
+  width: min(400px, calc(100vw - 32px));
+}
+
+.n-dialog.loom-device-dialog.loom-projection-dialog:has(.projection-settings) .n-dialog-title {
+  padding-right: 64px;
+}
+
+.n-icon-button.projection-settings__refresh-icon {
+  position: absolute;
+  top: 12px;
+  right: 42px;
+  color: var(--loom-theme-muted);
+}
+
+.n-icon-button.projection-settings__refresh-icon:hover:not(:disabled) {
+  color: var(--loom-theme-text);
+}
+
+.projection-settings {
   display: flex;
-  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.projection-rules-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.neuro-root .projection-settings select.n-input.projection-receiver-select {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.projection-rule-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--loom-theme-line);
+  border-radius: 6px;
+  background: var(--loom-theme-surface);
+}
+
+.projection-rule-policy-row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
   align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
+  gap: 10px;
 }
 
-.neuro-root .loom-device-sheet .projection-group-create__controls > input.n-input {
-  width: 200px;
+.projection-rule-row-label,
+.projection-rule-card .n-field.n-multi-select > .n-field-label {
+  color: var(--loom-theme-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.35;
 }
 
-.projection-group__name {
-  min-width: 0;
-  flex: 1 1 auto;
+.projection-rule-policy-row .n-choice-group > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  clip-path: inset(50%);
   white-space: nowrap;
+  border: 0;
 }
 
-.projection-group__count {
-  min-width: 6em;
-  justify-content: center;
-  font-variant-numeric: tabular-nums;
+.projection-rule-policy-row .n-segmented {
+  width: 100%;
 }
 
-.projection-device-checklist .n-check {
-  min-width: 0;
-  align-items: flex-start;
+.projection-rule-policy-row .n-segment span {
+  min-height: 24px;
+  padding: 2px 6px;
+  font-size: 0.75rem;
 }
 
-.projection-device-checklist .n-check > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.projection-rule-select-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--loom-theme-line);
+}
+
+.projection-rule-card .n-field.n-multi-select {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.neuro-root .projection-rule-card .n-select-trigger.n-compact {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 9px;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.projection-rule-card [data-empty] .n-select-trigger .n-button-label > span {
+  color: var(--loom-theme-muted);
+  font-weight: 450;
+}
+
+.projection-settings__footer {
+  margin-top: 4px;
 }

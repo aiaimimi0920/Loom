@@ -14,6 +14,7 @@ pub(crate) fn cancel_account_downloads(root: &Path) {
 pub(crate) mod application;
 mod aria2_relay;
 mod install;
+pub(crate) mod publish;
 use crate::naccount::{access_token, error, Result};
 #[cfg(test)]
 pub(crate) use install::prepare_trial_install;
@@ -23,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{io::Read, path::Path, time::Duration};
 
-const ORIGIN: &str = "https://assetlibrary.aiaimimi.com";
+pub(crate) const ORIGIN: &str = "https://assetlibrary.aiaimimi.com";
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Input {
@@ -33,6 +34,14 @@ struct Input {
     after: String,
     #[serde(default)]
     kind: String,
+    #[serde(default)]
+    section: String,
+    #[serde(default)]
+    space: String,
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    latest: bool,
     #[serde(default)]
     title: String,
     #[serde(default)]
@@ -88,6 +97,42 @@ fn route(
                 return Err(error(400, "asset_library_cursor_invalid"));
             }
             url.query_pairs_mut().append_pair("after", &input.after);
+        }
+        if matches!(action, "catalog" | "library") {
+            if !input.kind.is_empty() {
+                if !matches!(
+                    input.kind.as_str(),
+                    "art" | "capability" | "application" | "mcp"
+                ) {
+                    return Err(error(400, "asset_library_request_invalid"));
+                }
+                url.query_pairs_mut().append_pair("kind", &input.kind);
+            }
+            if !input.section.is_empty() {
+                if !matches!(input.section.as_str(), "applications" | "loom" | "assets") {
+                    return Err(error(400, "asset_library_request_invalid"));
+                }
+                url.query_pairs_mut().append_pair("section", &input.section);
+            }
+            if !input.space.is_empty() {
+                if !matches!(
+                    input.space.as_str(),
+                    "general" | "loom" | "otter" | "framelab"
+                ) {
+                    return Err(error(400, "asset_library_request_invalid"));
+                }
+                url.query_pairs_mut().append_pair("space", &input.space);
+            }
+            let trimmed_q = input.q.trim();
+            if !trimmed_q.is_empty() {
+                if trimmed_q.chars().count() > 100 || trimmed_q.chars().any(char::is_control) {
+                    return Err(error(400, "asset_library_request_invalid"));
+                }
+                url.query_pairs_mut().append_pair("q", trimmed_q);
+            }
+            if input.latest {
+                url.query_pairs_mut().append_pair("latest", "1");
+            }
         }
     }
     Ok((method, url, body, private))
@@ -205,5 +250,36 @@ mod tests {
         assert!(route("resources", &input).is_err());
         input.resource_id = "not-an-id".into();
         assert!(route("library", &input).is_err());
+    }
+    #[test]
+    fn asset_library_catalog_forwards_loom_store_filters_and_latest_dedup() {
+        let (_, url, _, private) = route(
+            "catalog",
+            &Input {
+                section: "loom".into(),
+                kind: "art".into(),
+                q: "color".into(),
+                latest: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!private);
+        let pairs: Vec<(String, String)> = url
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        assert!(pairs.contains(&("section".into(), "loom".into())));
+        assert!(pairs.contains(&("kind".into(), "art".into())));
+        assert!(pairs.contains(&("q".into(), "color".into())));
+        assert!(pairs.contains(&("latest".into(), "1".into())));
+        assert!(route(
+            "catalog",
+            &Input {
+                section: "invalid".into(),
+                ..Default::default()
+            }
+        )
+        .is_err());
     }
 }

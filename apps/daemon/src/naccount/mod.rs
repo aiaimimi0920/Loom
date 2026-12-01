@@ -13,6 +13,7 @@ use std::{
 use store::{Account, Store};
 
 pub(crate) const ISSUER: &str = "https://naccount-auth.aiaimimi.com";
+pub(crate) const ACCOUNT_CENTER_URL: &str = "https://naccount-auth.aiaimimi.com/account";
 pub(crate) fn user_summary(root: &Path) -> Result<Option<crate::connected_users::User>> {
     let _lock = LOCK.lock().map_err(|_| error(503, "naccount_busy"))?;
     Ok(Store::new(root)
@@ -81,15 +82,52 @@ fn authorization(account: &Account) -> String {
     ]);
     url.into()
 }
+fn sanitize_avatar_url(raw: Option<&str>) -> String {
+    let Some(value) = raw.map(str::trim).filter(|v| !v.is_empty()) else {
+        return String::new();
+    };
+    if value.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return String::new();
+    }
+    if value.len() <= 65_536
+        && (value.starts_with("data:image/png;base64,")
+            || value.starts_with("data:image/jpeg;base64,")
+            || value.starts_with("data:image/webp;base64,"))
+    {
+        return value.to_owned();
+    }
+    if value.len() <= 512 && value.starts_with("https://") {
+        if let Ok(parsed) = reqwest::Url::parse(value) {
+            if parsed.scheme() == "https"
+                && parsed.username().is_empty()
+                && parsed.password().is_none()
+                && parsed.fragment().is_none()
+            {
+                return parsed.into();
+            }
+        }
+    }
+    String::new()
+}
+
 fn view(account: Option<&Account>) -> Value {
     match account {
-        Some(a) if !a.access_token.is_empty() => {
-            json!({"status":"signed_in", "principal":a.principal, "name":a.name})
-        }
+        Some(a) if !a.access_token.is_empty() => json!({
+            "status": "signed_in",
+            "principal": a.principal,
+            "name": a.name,
+            "email": a.email,
+            "avatarUrl": a.avatar_url,
+            "accountCenterUrl": ACCOUNT_CENTER_URL,
+        }),
         Some(a) => {
             json!({"status":"pending", "requestId":a.state, "authorizationUrl":authorization(a)})
         }
-        None => json!({"status":"signed_out", "configured":client_id().is_ok()}),
+        None => json!({
+            "status": "signed_out",
+            "configured": client_id().is_ok(),
+            "accountCenterUrl": ACCOUNT_CENTER_URL,
+        }),
     }
 }
 fn accept(account: &mut Account, token: Value) -> Result<()> {
@@ -100,18 +138,38 @@ fn accept(account: &mut Account, token: Value) -> Result<()> {
     let user = transport::profile(access)?;
     let principal = user["authId"]
         .as_str()
+        .or_else(|| user["sub"].as_str())
         .filter(|s| !s.is_empty() && s.len() <= 200)
         .ok_or(error(502, "naccount_response_invalid"))?;
     if !account.principal.is_empty() && account.principal != principal {
         return Err(error(401, "naccount_identity_changed"));
     }
     account.principal = principal.into();
-    account.name = user["email"]
+    let nickname: String = user["nickname"]
         .as_str()
-        .unwrap_or(principal)
+        .or_else(|| user["preferred_username"].as_str())
+        .map(str::trim)
+        .unwrap_or_default()
+        .chars()
+        .take(80)
+        .collect();
+    let email: String = user["email"]
+        .as_str()
+        .map(str::trim)
+        .unwrap_or_default()
         .chars()
         .take(200)
         .collect();
+    account.name = if !nickname.is_empty() {
+        nickname
+    } else if !email.is_empty() {
+        email.clone()
+    } else {
+        principal.chars().take(200).collect()
+    };
+    account.email = email;
+    account.avatar_url =
+        sanitize_avatar_url(user["picture"].as_str().or_else(|| user["avatar"].as_str()));
     account.access_token = access.into();
     if let Some(refresh) = token["refresh_token"].as_str() {
         if refresh.is_empty() || refresh.len() > 8192 {
@@ -248,6 +306,49 @@ pub(crate) fn with_access_token<T>(
 ) -> Result<T> {
     let _lock = LOCK.lock().map_err(|_| error(503, "naccount_busy"))?;
     action(access_token(root)?)
+}
+
+pub(crate) fn is_signed_in(root: &Path) -> bool {
+    let Ok(_lock) = LOCK.lock() else {
+        return false;
+    };
+    Store::new(root)
+        .read()
+        .ok()
+        .flatten()
+        .is_some_and(|a| !a.access_token.is_empty())
+}
+
+pub(crate) fn vault_call(
+    root: &Path,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Result<Value> {
+    let _lock = LOCK.lock().map_err(|_| error(503, "naccount_busy"))?;
+    let store = Store::new(root);
+    let mut a = store.read()?.ok_or(error(401, "naccount_signed_out"))?;
+    if a.access_token.is_empty() {
+        return Err(error(401, "naccount_signed_out"));
+    }
+    match transport::vault_request(method, path, &a.access_token, body) {
+        Ok(value) => Ok(value),
+        Err(first) if first.status == 401 && !a.refresh_token.is_empty() => {
+            let refreshed = transport::token(&[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &a.refresh_token),
+            ])
+            .and_then(|token| accept(&mut a, token));
+            if refreshed.as_ref().is_err_and(|e| e.status == 401) {
+                store.clear()?;
+                return Err(error(401, "naccount_signed_out"));
+            }
+            refreshed?;
+            store.save(&a)?;
+            transport::vault_request(method, path, &a.access_token, body)
+        }
+        Err(err) => Err(err),
+    }
 }
 
 #[cfg(test)]

@@ -1,148 +1,176 @@
-import { useId, useState } from "react";
-import { Button, CheckboxGroup, EmptyState, Field, MultiSelect, Notice, SegmentedControl, Select } from "@neuro/ui";
+// Compact single-dropdown receiver switcher and four MultiSelect policy controls for Sticker Receive Policy.
+import { useId } from "react";
+import { EmptyState, MultiSelect, Notice, SegmentedControl, Select } from "@neuro/ui";
 import { useUiText } from "../../i18n/index.ts";
 import type {
   ProjectionDeviceChoice,
-  ProjectionReceiveRule,
   ProjectionGroup,
   ProjectionReceiveDecision,
+  ProjectionReceiveRule,
 } from "../../services/loomApi/projectionSettings.ts";
 import { ProjectionDeviceChecklist } from "./ProjectionDeviceChecklist";
+
+export function createDefaultReceiveRule(deviceId: string): ProjectionReceiveRule {
+  return {
+    deviceId,
+    policy: "confirm",
+    whitelist: { devices: [], groups: [], users: [] },
+    blacklist: [],
+    blacklistGroups: [],
+  };
+}
 
 export function ProjectionRulesEditor(props: {
   devices: ProjectionDeviceChoice[];
   groups: ProjectionGroup[];
   rules: ProjectionReceiveRule[];
+  selectedDeviceId: string;
+  onSelectDeviceId: (deviceId: string) => void;
   disabled: boolean;
   onChange: (rules: ProjectionReceiveRule[]) => void;
 }) {
   const { t, tf } = useUiText();
   const policyId = useId();
-  const [selected, setSelected] = useState("");
   const targets = new Map(
     props.devices.filter((device) => !device.peerId).map((device) => [device.deviceId, device.name]),
   );
-  for (const rule of props.rules)
-    if (!targets.has(rule.deviceId))
-      targets.set(rule.deviceId, tf("devices.projection.unavailableDevice", { id: rule.deviceId }));
-  const rule = props.rules.find((rule) => rule.deviceId === selected);
-  const change = (next: ProjectionReceiveRule) =>
-    props.onChange(props.rules.map((item) => (item.deviceId === next.deviceId ? next : item)));
+  for (const item of props.rules) {
+    if (!targets.has(item.deviceId)) {
+      targets.set(item.deviceId, tf("devices.projection.unavailableDevice", { id: item.deviceId }));
+    }
+  }
+
+  const firstId = targets.keys().next().value ?? "";
+  const activeId = props.selectedDeviceId && targets.has(props.selectedDeviceId) ? props.selectedDeviceId : firstId;
+
+  if (!activeId) {
+    return <EmptyState title={t("devices.managed.empty")} compact />;
+  }
+
+  const existingRule = props.rules.find((item) => item.deviceId === activeId);
+  const rule = existingRule ?? createDefaultReceiveRule(activeId);
+
+  const change = (next: ProjectionReceiveRule) => {
+    if (existingRule) {
+      props.onChange(props.rules.map((item) => (item.deviceId === next.deviceId ? next : item)));
+    } else {
+      props.onChange([...props.rules, next]);
+    }
+  };
+
+  const groupNames = new Map(props.groups.map((group) => [group.groupId, group.name]));
+  const groupOptions = props.groups.map((group) => ({
+    value: group.groupId,
+    label: group.name,
+    searchText: group.name,
+  }));
+  const sep = t("devices.projectionRules.listSeparator");
+  const summarizeGroups = (selectedIds: readonly string[]) => {
+    if (selectedIds.length === 0) return t("devices.projectionRules.noneSelected");
+    const names = selectedIds.map((id) => groupNames.get(id) ?? id);
+    if (names.length <= 2) return names.join(sep);
+    return tf("devices.projectionRules.selectedCountSummary", {
+      count: names.length,
+      preview: names.slice(0, 2).join(sep),
+    });
+  };
+  const groupSearch =
+    props.groups.length > 6
+      ? {
+          label: t("devices.projectionRules.searchWhitelistGroupsLabel"),
+          emptyMessage: t("devices.projectionRules.noMatchingGroups"),
+        }
+      : undefined;
+
   return (
-    <section className="loom-device-settings__section">
-      <div className="device-setting-row projection-rule-picker">
-        <Field label={t("devices.projectionRules.receiverLabel")}>
-          <Select disabled={props.disabled} value={selected} onChange={(event) => setSelected(event.target.value)}>
-            <option value="">{t("devices.projectionRules.receiverPlaceholder")}</option>
-            {[...targets].map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {selected && !rule ? (
-          <Button
-            variant="primary"
-            disabled={props.disabled || props.rules.length >= 64}
-            onClick={() =>
-              props.onChange([
-                ...props.rules,
-                {
-                  deviceId: selected,
-                  policy: "confirm",
-                  whitelist: { devices: [], groups: [], users: [] },
-                  blacklist: [],
-                },
-              ])
-            }
-          >
-            {t("devices.projectionRules.configureDeviceAction")}
-          </Button>
+    <section className="projection-rules-editor">
+      <Select
+        className="projection-receiver-select"
+        aria-label={t("devices.projectionRules.receiverLabel")}
+        disabled={props.disabled}
+        value={activeId}
+        onChange={(event) => props.onSelectDeviceId(event.target.value)}
+      >
+        {[...targets].map(([id, name]) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </Select>
+
+      <div className="projection-rule-card">
+        <div className="projection-rule-policy-row">
+          <span className="projection-rule-row-label">{t("devices.projectionRules.defaultPolicyLabel")}</span>
+          <SegmentedControl<ProjectionReceiveDecision>
+            label={t("devices.projectionRules.defaultPolicyLabel")}
+            name={policyId}
+            disabled={props.disabled}
+            value={rule.policy}
+            onValueChange={(policy) => change({ ...rule, policy })}
+            options={[
+              { value: "auto", label: t("devices.projectionRules.policy.auto") },
+              { value: "confirm", label: t("devices.projectionRules.policy.confirm") },
+              { value: "reject", label: t("devices.projectionRules.policy.reject") },
+            ]}
+          />
+        </div>
+
+        <div className="projection-rule-select-list">
+          <ProjectionDeviceChecklist
+            key={rule.deviceId + ":whitelist"}
+            dropdown
+            label={t("devices.projectionRules.whitelistDevicesLabel")}
+            devices={props.devices}
+            value={rule.whitelist.devices}
+            disabled={props.disabled}
+            onChange={(devices) => change({ ...rule, whitelist: { ...rule.whitelist, devices } })}
+          />
+
+          <div className="projection-group-select" data-empty={rule.whitelist.groups.length === 0 || undefined}>
+            <MultiSelect
+              compact
+              label={t("devices.projectionRules.whitelistGroupsLabel")}
+              disabled={props.disabled}
+              values={rule.whitelist.groups}
+              options={groupOptions}
+              empty={t("devices.projectionRules.noGroups")}
+              formatSummary={() => summarizeGroups(rule.whitelist.groups)}
+              search={groupSearch}
+              onValuesChange={(groups) => change({ ...rule, whitelist: { ...rule.whitelist, groups } })}
+            />
+          </div>
+
+          <ProjectionDeviceChecklist
+            key={rule.deviceId + ":blacklist"}
+            dropdown
+            label={t("devices.projectionRules.blacklistDevicesLabel")}
+            devices={props.devices}
+            value={rule.blacklist}
+            disabled={props.disabled}
+            onChange={(blacklist) => change({ ...rule, blacklist })}
+          />
+
+          <div className="projection-group-select" data-empty={rule.blacklistGroups.length === 0 || undefined}>
+            <MultiSelect
+              compact
+              label={t("devices.projectionRules.blacklistGroupsLabel")}
+              disabled={props.disabled}
+              values={rule.blacklistGroups}
+              options={groupOptions}
+              empty={t("devices.projectionRules.noGroups")}
+              formatSummary={() => summarizeGroups(rule.blacklistGroups)}
+              search={groupSearch}
+              onValuesChange={(blacklistGroups) => change({ ...rule, blacklistGroups })}
+            />
+          </div>
+        </div>
+
+        {rule.whitelist.users.length > 0 ? (
+          <Notice tone="warning">
+            {tf("devices.projectionRules.userWhitelistUnavailable", { count: rule.whitelist.users.length })}
+          </Notice>
         ) : null}
       </div>
-      {rule && (
-        <>
-          <div className="device-setting-row">
-            <div className="device-setting-row__identity">
-              <strong>{t("devices.projectionRules.defaultPolicyLabel")}</strong>
-            </div>
-            <SegmentedControl<ProjectionReceiveDecision>
-              label={t("devices.projectionRules.defaultPolicyLabel")}
-              name={policyId}
-              disabled={props.disabled}
-              value={rule.policy}
-              onValueChange={(policy) => change({ ...rule, policy })}
-              options={[
-                { value: "auto", label: t("devices.projectionRules.policy.auto") },
-                { value: "confirm", label: t("devices.projectionRules.policy.confirm") },
-                { value: "reject", label: t("devices.projectionRules.policy.reject") },
-              ]}
-            />
-          </div>
-          <div className="device-checklist-block">
-            <ProjectionDeviceChecklist
-              key={rule.deviceId + ":whitelist"}
-              label={t("devices.projectionRules.whitelistDevicesLabel")}
-              devices={props.devices}
-              value={rule.whitelist.devices}
-              disabled={props.disabled}
-              onChange={(devices) => change({ ...rule, whitelist: { ...rule.whitelist, devices } })}
-            />
-          </div>
-          <div className="device-checklist-block">
-            {props.groups.length > 6 ? (
-              <MultiSelect
-                label={t("devices.projectionRules.whitelistGroupsLabel")}
-                disabled={props.disabled}
-                values={rule.whitelist.groups}
-                options={props.groups.map((group) => ({ value: group.groupId, label: group.name }))}
-                search={{
-                  label: t("devices.projectionRules.searchWhitelistGroupsLabel"),
-                  emptyMessage: t("devices.projectionRules.noMatchingGroups"),
-                }}
-                onValuesChange={(groups) => change({ ...rule, whitelist: { ...rule.whitelist, groups } })}
-              />
-            ) : props.groups.length ? (
-              <CheckboxGroup
-                label={t("devices.projectionRules.whitelistGroupsLabel")}
-                disabled={props.disabled}
-                values={rule.whitelist.groups}
-                options={props.groups.map((group) => ({ value: group.groupId, label: group.name }))}
-                onValuesChange={(groups) => change({ ...rule, whitelist: { ...rule.whitelist, groups } })}
-              />
-            ) : (
-              <EmptyState title={t("devices.projectionRules.noGroups")} compact />
-            )}
-          </div>
-          {rule.whitelist.users.length > 0 && (
-            <div className="loom-device-sheet__message">
-              <Notice tone="warning">
-                {tf("devices.projectionRules.userWhitelistUnavailable", { count: rule.whitelist.users.length })}
-              </Notice>
-            </div>
-          )}
-          <div className="device-checklist-block">
-            <ProjectionDeviceChecklist
-              key={rule.deviceId + ":blacklist"}
-              label={t("devices.projectionRules.blacklistDevicesLabel")}
-              devices={props.devices}
-              value={rule.blacklist}
-              disabled={props.disabled}
-              onChange={(blacklist) => change({ ...rule, blacklist })}
-            />
-          </div>
-          <div className="device-sheet-footer">
-            <Button
-              variant="quiet"
-              disabled={props.disabled}
-              onClick={() => props.onChange(props.rules.filter((item) => item.deviceId !== selected))}
-            >
-              {t("devices.projectionRules.resetDeviceAction")}
-            </Button>
-          </div>
-        </>
-      )}
     </section>
   );
 }

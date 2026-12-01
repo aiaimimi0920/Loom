@@ -44,29 +44,56 @@ impl WallStore {
                 "endpoint input capability unavailable",
             ));
         }
-        let (layout, tile) = state
+        let layout = state
             .document
             .layouts
             .iter()
-            .find_map(|layout| {
+            .filter(|layout| {
                 layout
                     .tiles
                     .iter()
-                    .find(|tile| tile.endpoint_id == binding.endpoint_id)
-                    .map(|tile| (layout, tile))
+                    .any(|tile| tile.endpoint_id == binding.endpoint_id)
             })
+            .max_by_key(|layout| layout.revision)
             .ok_or_else(|| WallStoreError::conflict("endpoint has no assigned wall"))?;
         if layout.revision != binding.revision {
             return Err(WallStoreError::conflict("input uses a stale layout"));
         }
         super::presentation::require_running(&state.document, &layout.wall_id)?;
-        let geometry = WallGeometry::new(layout, endpoint, &tile.tile_id)
-            .map_err(|_| WallStoreError::invalid("invalid input geometry"))?;
-        let hit = pixel
-            .map(|pixel| geometry.hit_test(binding.revision, pixel))
-            .transpose()
-            .map_err(|_| WallStoreError::invalid("pixel outside endpoint"))?
-            .flatten();
+        let matching_tiles: Vec<_> = layout
+            .tiles
+            .iter()
+            .filter(|tile| tile.endpoint_id == binding.endpoint_id)
+            .collect();
+        let mut selected_geometry = None;
+        let mut hit = None;
+        for candidate in &matching_tiles {
+            let geometry = WallGeometry::new(layout, endpoint, &candidate.tile_id)
+                .map_err(|_| WallStoreError::invalid("invalid input geometry"))?;
+            match pixel {
+                Some(px) => {
+                    if px.x >= endpoint.pixel_size.width || px.y >= endpoint.pixel_size.height {
+                        return Err(WallStoreError::invalid("pixel outside endpoint"));
+                    }
+                    if let Ok(candidate_hit) = geometry.hit_test(binding.revision, px) {
+                        selected_geometry = Some(geometry);
+                        hit = candidate_hit;
+                        break;
+                    }
+                }
+                None => {
+                    selected_geometry = Some(geometry);
+                    break;
+                }
+            }
+        }
+        let Some(geometry) = selected_geometry else {
+            return Err(WallStoreError::new(
+                409,
+                "wall_input_no_target",
+                "no interactive content at this pixel",
+            ));
+        };
         let target_id = placement_id
             .or_else(|| hit.as_ref().map(|hit| hit.placement_id.as_str()))
             .ok_or_else(|| {

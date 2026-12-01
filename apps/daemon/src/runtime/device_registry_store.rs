@@ -1,7 +1,7 @@
 // Managed-device persistence, device sessions, authentication, and attachment validation.
 type SharedDeviceRegistryStore = Arc<Mutex<DeviceRegistryStore>>;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum ManagedDeviceKind {
     Computer,
@@ -213,6 +213,7 @@ impl DeviceRegistryStore {
             // still usable. Mutating requests retry cleanup and remain fail-closed.
             eprintln!("loom device registry could not expire pairing requests: {error:#}");
         }
+        let _ = store.prune_duplicate_devices(now);
         if let Err(error) = store.persist() {
             eprintln!("loom device registry could not persist the local host: {error:#}");
         }

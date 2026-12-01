@@ -1,13 +1,12 @@
-// Composes registry, marketplace, and plugin-security Art workspaces.
-import { Button, Checkbox, Input, Notice, Tab, TabList, TabPanel, TabsRoot } from "@neuro/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+// Composes streamlined Art Installed and Store workspaces without duplicate security/key tabs.
+import { Button, Input, Notice, Select, Tab, TabList, TabPanel, TabsRoot } from "@neuro/ui";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { uiFormat, uiText, useUiText } from "../../i18n/index.ts";
 import {
   type ArtWorkspaceId,
   artWorkspaceItems,
   frameworkFilterLabel,
   frameworkIdentity,
-  toggleArtFrameworkFilter,
 } from "../../services/artHubUi";
 import {
   getLoomSettings,
@@ -21,9 +20,7 @@ import {
   upgradeFrameworkPackage,
 } from "../../services/loomApi";
 import { StudioMessage } from "../app/appShell";
-import { PluginSecurityPanel } from "../security/PluginSecurityPanel";
 import { ArtStoreCard } from "./ArtMarketplace";
-import { ArtPublishDialog } from "./ArtPublishDialog";
 import { FrameworkFilter } from "./FrameworkFilter";
 import {
   type FrameworkBusyAction,
@@ -63,20 +60,16 @@ export function ArtPanel({
   const [frameworkDialogOpen, setFrameworkDialogOpen] = useState(false);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [createRequest, setCreateRequest] = useState<ArtCreationRequest | null>(null);
-  const [publishDialogOpen, setPublishDialogOpen] = useState(false);
+  const [installedSearchText, setInstalledSearchText] = useState("");
   const [storeSearchText, setStoreSearchText] = useState("");
   const [storeOfficialOnly, setStoreOfficialOnly] = useState(false);
   const [storeCatalogRefreshToken, setStoreCatalogRefreshToken] = useState(0);
   const [snapshotRefreshError, setSnapshotRefreshError] = useState<string | null>(null);
   const [selectedFrameworkIds, setSelectedFrameworkIds] = useState<Set<string> | null>(null);
   const frameworkLoadVersion = useRef(0);
-  const frameworkIds = useMemo(
-    () => [...new Set(frameworks.map((framework) => frameworkIdentity(framework)))],
-    [frameworks],
-  );
 
-  const toggleFrameworkFilter = (frameworkId: string) => {
-    setSelectedFrameworkIds((current) => toggleArtFrameworkFilter(current, frameworkIds, frameworkId));
+  const handleSelectFramework = (frameworkId: string | null) => {
+    setSelectedFrameworkIds(frameworkId ? new Set([frameworkId]) : null);
   };
 
   const loadFrameworks = useCallback(async () => {
@@ -101,7 +94,9 @@ export function ArtPanel({
     if (!online) {
       setFrameworksLoading(false);
       setFrameworkError(null);
-      return () => { frameworkLoadVersion.current += 1; };
+      return () => {
+        frameworkLoadVersion.current += 1;
+      };
     }
     void loadFrameworks();
     return () => {
@@ -126,7 +121,6 @@ export function ArtPanel({
     if (!pendingCreationRequest) return;
     setActiveWorkspace("registry");
     setFrameworkDialogOpen(false);
-    setPublishDialogOpen(false);
     setCreateRequest(pendingCreationRequest);
     setCreateDialogOpen(true);
     onCreationRequestHandled();
@@ -207,9 +201,8 @@ export function ArtPanel({
     setCreateRequest(null);
   }, []);
 
-  const closePublishDialog = useCallback(() => {
-    setPublishDialogOpen(false);
-  }, []);
+  const showInstalledSearch = tools.length >= 6 || Boolean(installedSearchText);
+  const showInstalledPills = tools.length > 0 || selectedFrameworkIds !== null;
 
   return (
     <TabsRoot
@@ -222,7 +215,9 @@ export function ArtPanel({
         <TabList className="loom-art-tabs" label={t("art.workspace.ariaLabel")}>
           {artWorkspaceItems.map((item) => (
             <Tab key={item.id} value={item.id} id={`art-tab-${item.id}`} aria-controls={`art-panel-${item.id}`}>
-              {item.label}
+              {item.id === "registry"
+                ? tf("art.workspace.registryCount", { count: tools.length })
+                : item.label}
             </Tab>
           ))}
         </TabList>
@@ -230,56 +225,69 @@ export function ArtPanel({
           <FrameworkFilter
             frameworks={frameworks}
             selectedFrameworkIds={selectedFrameworkIds}
-            onToggle={toggleFrameworkFilter}
+            showPills={showInstalledPills}
+            onSelectFramework={handleSelectFramework}
             actions={
               <>
+                {showInstalledSearch ? (
+                  <Input
+                    compact
+                    className="loom-art-store-search"
+                    type="search"
+                    aria-label={t("art.store.searchAria")}
+                    placeholder={t("art.store.searchPlaceholder")}
+                    value={installedSearchText}
+                    onChange={(event) => setInstalledSearchText(event.target.value)}
+                  />
+                ) : null}
                 <Button
-                  className="framework-filter__create"
-                  variant="primary"
-                  type="button"
-                  onClick={() => {
-                    setFrameworkDialogOpen(false);
-                    setPublishDialogOpen(false);
-                    setCreateRequest(null);
-                    setCreateDialogOpen(true);
-                  }}
-                >
-                  {t("art.action.createArt")}
-                </Button>
-                <Button
+                  compact
                   className="framework-filter__manage"
                   type="button"
                   onClick={() => {
                     setCreateDialogOpen(false);
-                    setPublishDialogOpen(false);
                     setFrameworkManagementMessage(null);
                     setFrameworkDialogOpen(true);
                   }}
                 >
                   {t("art.action.manageFrameworks")}
                 </Button>
+                <Button
+                  compact
+                  className="framework-filter__create"
+                  variant="primary"
+                  type="button"
+                  onClick={() => {
+                    setFrameworkDialogOpen(false);
+                    setCreateRequest(null);
+                    setCreateDialogOpen(true);
+                  }}
+                >
+                  {t("art.action.createShort")}
+                </Button>
               </>
             }
           />
-        ) : activeWorkspace === "store" ? (
+        ) : (
           <FrameworkFilter
             frameworks={frameworks}
             selectedFrameworkIds={selectedFrameworkIds}
-            onToggle={toggleFrameworkFilter}
+            showPills
+            onSelectFramework={handleSelectFramework}
             actions={
               <>
-                <Button
-                  className="framework-filter__publish"
-                  type="button"
-                  onClick={() => {
-                    setCreateDialogOpen(false);
-                    setFrameworkDialogOpen(false);
-                    setPublishDialogOpen(true);
-                  }}
+                <Select
+                  compact
+                  className="loom-art-source-select"
+                  aria-label={t("art.store.officialOnlyAria")}
+                  value={storeOfficialOnly ? "official" : "all"}
+                  onChange={(event) => setStoreOfficialOnly(event.target.value === "official")}
                 >
-                  {t("art.action.publishArt")}
-                </Button>
+                  <option value="all">{t("art.store.sourceAll")}</option>
+                  <option value="official">{t("art.store.sourceOfficial")}</option>
+                </Select>
                 <Input
+                  compact
                   className="loom-art-store-search"
                   type="search"
                   aria-label={t("art.store.searchAria")}
@@ -287,21 +295,13 @@ export function ArtPanel({
                   value={storeSearchText}
                   onChange={(event) => setStoreSearchText(event.target.value)}
                 />
-                <Checkbox
-                  className="loom-art-official"
-                  label={t("art.store.officialShort")}
-                  title={t("art.store.officialOnlyAria")}
-                  aria-label={t("art.store.officialOnlyAria")}
-                  checked={storeOfficialOnly}
-                  onChange={(event) => setStoreOfficialOnly(event.target.checked)}
-                />
               </>
             }
           />
-        ) : null}
+        )}
       </div>
 
-      {frameworkError && activeWorkspace !== "security" ? (
+      {frameworkError ? (
         <Notice tone="danger" className="loom-art-workspace-message" role="alert">
           <span>{frameworkError}</span>
           <Button compact onClick={() => void loadFrameworks()}>{t("art.framework.retryStatus")}</Button>
@@ -329,9 +329,14 @@ export function ArtPanel({
           workflows={workflows}
           frameworks={frameworks}
           selectedFrameworkIds={selectedFrameworkIds}
+          searchText={installedSearchText}
           createDialogOpen={createDialogOpen}
           createRequest={createRequest}
           onCloseCreateDialog={closeCreateDialog}
+          onPublished={async () => {
+            await synchronizeArtState();
+            setStoreCatalogRefreshToken((current) => current + 1);
+          }}
           reloadFrameworks={loadFrameworks}
           baseUrl={baseUrl}
           refresh={refresh}
@@ -349,22 +354,13 @@ export function ArtPanel({
           baseUrl={baseUrl}
           active={online && activeWorkspace === "store"}
           frameworks={frameworks}
+          installedTools={tools}
           selectedFrameworkIds={selectedFrameworkIds}
           searchText={storeSearchText}
           officialOnly={storeOfficialOnly}
           refreshToken={storeCatalogRefreshToken}
           onInstalled={synchronizeArtState}
         />
-      </TabPanel>
-      <TabPanel
-        value="security"
-        forceMount
-        className="art-hub__surface"
-        id="art-panel-security"
-        aria-labelledby="art-tab-security"
-        hidden={activeWorkspace !== "security"}
-      >
-        <PluginSecurityPanel baseUrl={baseUrl} online={online} />
       </TabPanel>
       <FrameworkManagementDialog
         open={frameworkDialogOpen}
@@ -377,16 +373,6 @@ export function ArtPanel({
         onClose={closeFrameworkDialog}
         onToggle={toggleFramework}
         onUpgrade={upgradeFramework}
-      />
-      <ArtPublishDialog
-        open={publishDialogOpen}
-        tools={tools}
-        baseUrl={baseUrl}
-        onClose={closePublishDialog}
-        onPublished={async () => {
-          await synchronizeArtState();
-          setStoreCatalogRefreshToken((current) => current + 1);
-        }}
       />
     </TabsRoot>
   );

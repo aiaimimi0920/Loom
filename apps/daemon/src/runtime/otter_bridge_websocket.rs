@@ -1,31 +1,4 @@
-// Otter session paths, bridge lifecycle, and WebSocket connection ownership.
-fn otter_session_path() -> PathBuf {
-    // An explicit full-path override wins so isolated smokes and advanced setups
-    // can point Loom at a specific session file.
-    if let Some(path) = loom_local_channel::brand_env::var_os("LOOM_HOOK_SESSION_PATH") {
-        let path = PathBuf::from(path);
-        if !path.as_os_str().is_empty() {
-            return path;
-        }
-    }
-    let appdata = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    // An explicit identifier-directory override still resolves `session.json`
-    // beneath it.
-    if let Some(dir) = loom_local_channel::brand_env::var_os("LOOM_HOOK_APPDATA_DIR") {
-        let dir = PathBuf::from(dir);
-        if !dir.as_os_str().is_empty() {
-            return dir.join("session.json");
-        }
-    }
-    resolve_otter_session_path(&appdata)
-}
-
-fn resolve_otter_session_path(appdata: &Path) -> PathBuf {
-    appdata.join("com.yamiyu.hook").join("session.json")
-}
-
+// Otter bridge lifecycle and WebSocket connection ownership.
 fn start_otter_bridge(
     body: &str,
     hook_bridge: &SharedOtterBridgeRuntime,

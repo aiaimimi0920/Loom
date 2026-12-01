@@ -109,14 +109,14 @@ pub(crate) fn build_tray_menu(language: TrayLanguage) -> Vec<TrayMenuItem> {
         match language {
             TrayLanguage::English => (
                 "Open Loom",
-                "Otter Sync",
+                "Canvas",
                 "Devices",
                 "Language",
                 "Settings",
                 "Exit",
             ),
             TrayLanguage::SimplifiedChinese => {
-                ("打开 Loom", "Otter 同步", "设备", "语言", "设置", "退出")
+                ("打开 Loom", "画布", "设备", "语言", "设置", "退出")
             }
         };
 

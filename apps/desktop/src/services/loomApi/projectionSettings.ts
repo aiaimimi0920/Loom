@@ -8,6 +8,7 @@ export interface ProjectionReceiveRule {
   deviceId: string; policy: ProjectionReceiveDecision;
   whitelist: { devices: ProjectionDeviceRef[]; groups: string[]; users: string[] };
   blacklist: ProjectionDeviceRef[];
+  blacklistGroups: string[];
 }
 export interface ProjectionSettings { revision: number; groups: ProjectionGroup[]; rules: ProjectionReceiveRule[] }
 export interface ProjectionSettingsView { settings: ProjectionSettings; devices: ProjectionDeviceChoice[]; directoryStatus: string }
@@ -46,7 +47,8 @@ export function parseProjectionSettings(value: unknown): ProjectionSettings {
   const rules = array(item.rules, (value): ProjectionReceiveRule => {
     const rule = record(value); const whitelist = record(rule.whitelist);
     if (rule.policy !== "auto" && rule.policy !== "confirm" && rule.policy !== "reject") throw invalid();
-    return { deviceId: text(rule.deviceId), policy: rule.policy, blacklist: array(rule.blacklist, device),
+    const blacklistGroups = rule.blacklistGroups === undefined ? [] : array(rule.blacklistGroups, (id) => text(id));
+    return { deviceId: text(rule.deviceId), policy: rule.policy, blacklist: array(rule.blacklist, device), blacklistGroups,
       whitelist: { devices: array(whitelist.devices, device), groups: array(whitelist.groups, (id) => text(id)), users: array(whitelist.users, (id) => text(id)) } };
   });
   if (new Set(groups.map((group) => group.groupId)).size !== groups.length || new Set(rules.map((rule) => rule.deviceId)).size !== rules.length) throw invalid();

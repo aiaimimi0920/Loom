@@ -57,7 +57,7 @@ export function useArtCreationSubmission({
     const repositoryName = normalizeToolId(
       draft.repositoryName || (identityName ? `${draft.mode}-${identityName}` : draft.mode),
     );
-    const description = draft.description.trim() || modeInfo.subtitle;
+    const description = draft.description.trim();
     const workflowBindings = workflowBindingsFromDraft(draft);
     if (selectedFramework?.authoringSchema) {
       setBusyWizard(true);

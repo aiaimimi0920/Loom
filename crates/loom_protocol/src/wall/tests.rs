@@ -204,12 +204,101 @@ fn rejects_nonfinite_tiny_overflowing_and_conflicting_layouts() {
     let mut layout = original.clone();
     layout.revision = WALL_MAX_REVISION + 1;
     invalid.push(layout);
+    let mut layout = original.clone();
+    layout.tiles[1].crop = Some(WallRect {
+        x: 0.6,
+        y: 0.0,
+        width: 0.5,
+        height: 1.0,
+    });
+    invalid.push(layout);
+    let mut layout = original.clone();
+    layout.color = Some("orange".into());
+    invalid.push(layout);
     let mut layout = original;
-    layout.tiles[1].rect.x = 200.0;
+    layout.name = Some("   ".into());
     invalid.push(layout);
     for layout in invalid {
         assert!(validate_wall_layout(&layout).is_err());
     }
+}
+
+#[test]
+fn supports_out_of_wall_clipping_split_endpoint_fragments_and_metadata() {
+    let mut data = fixture();
+    data.layout.name = Some("虚拟屏1".into());
+    data.layout.color = Some("#f59e0b".into());
+    // Split endpoint-left into disjoint left/right halves stitched vertically, partially extending outside wall bounds.
+    data.layout.bounds = WallRect {
+        x: 0.0,
+        y: 0.0,
+        width: 50.0,
+        height: 150.0,
+    };
+    data.layout.tiles = vec![
+        WallTile {
+            tile_id: "piece-a".into(),
+            endpoint_id: "endpoint-left".into(),
+            rect: WallRect {
+                x: 0.0,
+                y: 0.0,
+                width: 50.0,
+                height: 100.0,
+            },
+            crop: Some(WallRect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.5,
+                height: 1.0,
+            }),
+            rotation: TileRotation::Deg0,
+        },
+        WallTile {
+            tile_id: "piece-b".into(),
+            endpoint_id: "endpoint-left".into(),
+            rect: WallRect {
+                x: 0.0,
+                y: 100.0,
+                width: 50.0,
+                height: 100.0,
+            },
+            crop: Some(WallRect {
+                x: 0.5,
+                y: 0.0,
+                width: 0.5,
+                height: 1.0,
+            }),
+            rotation: TileRotation::Deg0,
+        },
+    ];
+    data.layout.placements[0].rect = WallRect {
+        x: 0.0,
+        y: 0.0,
+        width: 50.0,
+        height: 200.0,
+    };
+    assert!(validate_wall_layout(&data.layout).is_ok());
+
+    let schema: Value = serde_json::from_str(crate::schemas::WALL_V1).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    assert!(validator.is_valid(&serde_json::to_value(&data.layout).unwrap()));
+
+    let geom_b = WallGeometry::new(&data.layout, &data.endpoints[0], "piece-b").unwrap();
+    let projections = geom_b.projections();
+    assert_eq!(projections.len(), 1);
+    // piece-b sits at y=100..200 while wall bounds end at y=150: out-of-wall y=150..200 is clipped automatically.
+    assert_eq!(projections[0].visible_wall_rect.height, 50.0);
+    point_eq(projections[0].output_quad[0], WallPoint { x: 0.5, y: 0.0 });
+    point_eq(projections[0].output_quad[2], WallPoint { x: 1.0, y: 0.5 });
+    // Pixel at y=80 maps to wall y=180 (outside wall bounds y=0..150), so hit_test returns None.
+    assert!(geom_b
+        .hit_test(data.layout.revision, TilePixelPoint { x: 75, y: 80 })
+        .unwrap()
+        .is_none());
+    assert!(geom_b
+        .hit_test(data.layout.revision, TilePixelPoint { x: 75, y: 20 })
+        .unwrap()
+        .is_some());
 }
 
 #[test]

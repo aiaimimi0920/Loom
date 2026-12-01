@@ -35,7 +35,9 @@ fn request_concurrency_class(request: &ParsedHttpRequest) -> RequestConcurrencyC
             RequestConcurrencyClass::Concurrent
         }
         ("GET", "/v1/mcp/registry") => RequestConcurrencyClass::Concurrent,
-        ("GET", "/v1/hook-bridge/canvas") => RequestConcurrencyClass::Concurrent,
+        ("GET", "/v1/hook-bridge/canvas" | "/v1/hook-bridge/canvas/sources") => {
+            RequestConcurrencyClass::Concurrent
+        }
         ("GET", "/v1/surfaces/stream") => RequestConcurrencyClass::Concurrent,
         ("GET", path) if live_session_suffix_id(path, "/events").is_some() => {
             RequestConcurrencyClass::Concurrent

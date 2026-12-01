@@ -1,7 +1,17 @@
 /* Owns fixed-dark Otter graph nodes, edges, minimap, and image presentation. */
 
+.otter-canvas-minimap__edge {
+  stroke: rgba(34, 211, 238, 0.88);
+  stroke-width: 1.5;
+}
+
+.otter-canvas-minimap__edge--active {
+  stroke: var(--loom-theme-accent);
+  stroke-width: 2;
+}
+
 .otter-canvas-minimap__arrow {
-  fill: rgba(156, 163, 175, 0.9);
+  fill: rgba(34, 211, 238, 0.92);
 }
 
 .otter-canvas-grid,
@@ -19,9 +29,8 @@
 }
 
 .otter-canvas-edges {
-  /* Above the node layer (like Otter's z-[60] link SVG) so the connecting lines
-     and arrowheads are visible over the node images instead of hidden under
-     them. */
+  /* Above the node layer (like Otter's z-[60] workspace chrome) so directional
+     port capsules and glowing Bezier link wires never get clipped by nodes. */
   z-index: 5;
   width: 100%;
   height: 100%;
@@ -29,10 +38,22 @@
   pointer-events: none;
 }
 
-.otter-canvas-edges path {
-  stroke: rgba(156, 163, 175, 0.9);
-  stroke-width: 2;
+.otter-canvas-edges path.otter-canvas-edge-halo {
+  stroke: rgba(6, 182, 212, 0.22);
+  stroke-width: 6.5;
   stroke-linecap: round;
+}
+
+.otter-canvas-edges path.otter-canvas-edge-halo--active {
+  stroke: color-mix(in srgb, var(--loom-theme-accent) 28%, transparent);
+  stroke-width: 8.5;
+}
+
+.otter-canvas-edges path.otter-canvas-edge {
+  stroke: #22d3ee;
+  stroke-width: 2.35;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 5px rgba(6, 182, 212, 0.46));
   transition:
     stroke 0.15s ease,
     stroke-width 0.15s ease;
@@ -40,16 +61,95 @@
 
 .otter-canvas-edges path.otter-canvas-edge--active {
   stroke: var(--loom-theme-accent);
-  stroke-width: 3;
+  stroke-width: 3.1;
+  stroke-linecap: round;
   filter: drop-shadow(0 0 8px color-mix(in srgb, var(--loom-theme-accent) 60%, transparent));
 }
 
+.otter-canvas-edges path.otter-canvas-edge-flow {
+  stroke: rgba(224, 242, 254, 0.55);
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-dasharray: 5 13;
+  animation: otter-canvas-wire-flow 1.8s linear infinite;
+}
+
+.otter-canvas-edges path.otter-canvas-edge-flow--active {
+  stroke: rgba(255, 255, 255, 0.72);
+  stroke-width: 1.35;
+}
+
+@keyframes otter-canvas-wire-flow {
+  from {
+    stroke-dashoffset: 18;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .otter-canvas-edges path.otter-canvas-edge-flow {
+    animation: none;
+  }
+}
+
 .otter-canvas-arrow {
-  fill: rgba(156, 163, 175, 0.9);
+  fill: #22d3ee;
 }
 
 .otter-canvas-arrow--active {
   fill: var(--loom-theme-accent);
+}
+
+.otter-canvas-port__badge {
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  transition:
+    fill 140ms ease,
+    stroke 140ms ease,
+    filter 140ms ease;
+}
+
+.otter-canvas-port--idle .otter-canvas-port__badge {
+  fill: rgba(192, 132, 252, 0.88);
+  stroke: rgba(20, 14, 36, 0.92);
+  filter: drop-shadow(0 1px 3px rgba(168, 85, 247, 0.34));
+}
+
+.otter-canvas-port--idle .otter-canvas-port__socket {
+  fill: rgba(245, 208, 254, 0.92);
+}
+
+.otter-canvas-port--connected .otter-canvas-port__badge {
+  fill: #22d3ee;
+  stroke: rgba(8, 47, 73, 0.95);
+  filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.6));
+}
+
+.otter-canvas-port--connected .otter-canvas-port__socket {
+  fill: #ecfeff;
+}
+
+.otter-canvas-port--active .otter-canvas-port__badge {
+  fill: var(--loom-theme-accent);
+  stroke: rgba(24, 34, 6, 0.95);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--loom-theme-accent) 70%, transparent));
+}
+
+.otter-canvas-port--active .otter-canvas-port__socket {
+  fill: #121807;
+}
+
+.otter-canvas-port__label {
+  fill: rgba(241, 245, 249, 0.88);
+  paint-order: stroke;
+  stroke: rgba(8, 11, 16, 0.92);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .otter-canvas-node-layer {

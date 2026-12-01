@@ -2,28 +2,26 @@ import {
   DEFAULT_OTTER_BRIDGE_URL,
   fallbackSnapshot,
   HOOK_CANVAS_POLL_INTERVAL_MS,
-  LoomMark,
-  NavigationItem,
   navigationItems,
-  primaryNavigationItems,
   RuntimeConfig,
   SectionId,
   ShellIcon,
-  utilityNavigationItems,
 } from "./components/app/appShell";
+import { AppLeftRail } from "./components/app/AppLeftRail";
+import { AccountWorkspacePanel } from "./components/account/AccountWorkspacePanel";
+import { useUnifiedAccountSession } from "./components/account/useUnifiedAccountSession";
 import { ArtPanel } from "./components/art/ArtPanel";
 import { ArtCreationRequest } from "./components/art/artWizardModel";
 import { DeviceManagementPanel } from "./components/devices/DeviceManagementPanel";
-import { DevicesCategoryTabs, DevicesNavigationProvider } from "./components/devices/DevicesNavigation";
 import { AppConfirmViewport, AppToastViewport, pushAppToast } from "./components/feedback/AppFeedback";
 import { OtterBridgePanel } from "./components/otter/OtterBridgePanel";
 import { type WorkflowArtCreationRequest } from "./components/otter/OtterCanvasThumbnail";
 import { McpPanel } from "./components/mcp/McpPanel";
 import {
   SettingsAppSwitcher,
-  SettingsCategoryTabs,
   SettingsNavigationProvider,
   SettingsSearch,
+  SettingsSubheaderBar,
   ShellPageTitle,
 } from "./components/settings/SettingsNavigation";
 import { SettingsPanel } from "./components/settings/SettingsPanel";
@@ -53,7 +51,7 @@ import { useDesktopTrayEvents } from "./hooks/useDesktopTrayEvents";
 import { uiText, useUiText } from "./i18n/index.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { IconButton, NavigationItem as NeuroNavigationItem } from "@neuro/ui";
+import { IconButton } from "@neuro/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export default function App() {
@@ -64,6 +62,7 @@ export default function App() {
   const otterCanvasSingleFlight = useRef(createSingleFlightGate());
   const otterCanvasFlightBaseUrl = useRef<string | null>(null);
   const packagedArtsBootstrapBaseUrl = useRef<string | null>(null);
+  const accountRefreshRef = useRef<(() => void) | null>(null);
   const appMountedRef = useRef(true);
   const [activeSection, setActiveSection] = useState<SectionId>("mcp");
   useDesktopTrayEvents(setActiveSection);
@@ -123,7 +122,10 @@ export default function App() {
     return result.next;
   }, []);
 
-  const refresh = useCallback(async (): Promise<void> => { await refreshSnapshot(); }, [refreshSnapshot]);
+  const refresh = useCallback(async (): Promise<void> => {
+    accountRefreshRef.current?.();
+    await refreshSnapshot();
+  }, [refreshSnapshot]);
 
   const refreshOtterCanvas = useCallback(async (baseUrl: string) => {
     if (otterCanvasFlightBaseUrl.current !== baseUrl) {
@@ -345,31 +347,33 @@ export default function App() {
     }
   }, []);
 
-  const renderNavigationItem = (item: NavigationItem) => (
-    <NeuroNavigationItem
-      className="rail-item"
-      active={activeSection === item.id}
-      key={item.id}
-      title={t(item.labelKey)}
-      aria-label={t(item.labelKey)}
-      data-testid={item.id === "otter-bridge" ? "nav-otter-bridge" : undefined}
-      onClick={() => setActiveSection(item.id)}
-    >
-      <span className="rail-item__icon"><ShellIcon kind={item.icon} /></span>
-      <span className="rail-item__label">{t(item.labelKey)}</span>
-    </NeuroNavigationItem>
-  );
-
   const isSettings = activeSection === "settings";
+  const isAccount = activeSection === "account";
   const isDevices = activeSection === "devices";
-  const isTooling = activeSection === "registry" || activeSection === "otter-bridge";
+  const isCanvas = activeSection === "otter-bridge";
+  const isTooling = activeSection === "registry" || isCanvas;
+  const accountSession = useUnifiedAccountSession(snapshot.baseUrl, snapshot.connectionState === "online");
+  const [accountRefreshTick, setAccountRefreshTick] = useState(0);
+  accountRefreshRef.current = isAccount
+    ? () => {
+        void accountSession.refreshSession();
+        setAccountRefreshTick((tick) => tick + 1);
+      }
+    : null;
   const shellClassName = `desktop-shell${railCollapsed ? " desktop-shell--rail-collapsed" : ""}${isSettings ? " desktop-shell--settings" : ""}${isDevices ? " desktop-shell--devices" : ""}`;
-  const panelClass = isSettings || isDevices ? "workspace-panel workspace-panel--settings" : isTooling ? "workspace-panel workspace-panel--tooling" : "workspace-panel";
-  const scrollClass = isDevices ? "workspace-scroll workspace-scroll--devices" : isSettings ? "workspace-scroll workspace-scroll--settings" : isTooling ? "workspace-scroll workspace-scroll--tooling" : "workspace-scroll";
+  const panelClass = isSettings || isAccount || isDevices ? "workspace-panel workspace-panel--settings" : isTooling ? "workspace-panel workspace-panel--tooling" : "workspace-panel";
+  const scrollClass = isDevices
+    ? "workspace-scroll workspace-scroll--devices"
+    : isSettings || isAccount
+      ? "workspace-scroll workspace-scroll--settings"
+      : isCanvas
+        ? "workspace-scroll workspace-scroll--tooling workspace-scroll--canvas"
+        : isTooling
+          ? "workspace-scroll workspace-scroll--tooling"
+          : "workspace-scroll";
 
   return (
     <SettingsNavigationProvider>
-      <DevicesNavigationProvider>
       <main className={shellClassName}>
         <AppToastViewport />
         <AppConfirmViewport />
@@ -379,7 +383,7 @@ export default function App() {
             data-tauri-drag-region={isDesktopTauriShell() || undefined}
             onDoubleClick={isDesktopTauriShell() ? () => void runWindowCommand("toggle-maximize") : undefined}
           >
-            {isSettings ? (
+            {isSettings || isAccount ? (
               <IconButton
                 className="app-titlebar__back"
                 variant="quiet"
@@ -391,18 +395,18 @@ export default function App() {
                 <ShellIcon kind="back" />
               </IconButton>
             ) : null}
-            <ShellPageTitle title={t(activeNavigation.labelKey)} settings={isSettings} />
+            {isSettings ? (
+              <div className="app-titlebar__app-switcher" onDoubleClick={(event) => event.stopPropagation()}>
+                <SettingsAppSwitcher />
+              </div>
+            ) : (
+              <ShellPageTitle title={t(activeNavigation.labelKey)} settings={isSettings} />
+            )}
           </div>
           <div className="app-titlebar__controls">
             {isSettings ? (
               <div className="app-titlebar__settings-tools">
-                {railCollapsed ? <SettingsCategoryTabs /> : null}
-                <SettingsAppSwitcher />
                 <SettingsSearch />
-              </div>
-            ) : isDevices && railCollapsed ? (
-              <div className="app-titlebar__settings-tools">
-                <DevicesCategoryTabs />
               </div>
             ) : null}
             <IconButton
@@ -445,47 +449,16 @@ export default function App() {
           </div>
         </header>
 
-        <aside className="left-rail">
-          <div className="app-titlebar__brand" data-tauri-drag-region={isDesktopTauriShell() || undefined}>
-            <IconButton
-              className="shell-rail-toggle"
-              variant="quiet"
-              label={railCollapsed ? t("shell.rail.expand") : t("shell.rail.collapse")}
-              title={railCollapsed ? t("shell.rail.expand") : t("shell.rail.collapse")}
-              aria-expanded={!railCollapsed}
-              onClick={() => setRailCollapsed((collapsed) => !collapsed)}
-            >
-              <span className="shell-rail-toggle__icon"><ShellIcon kind="sidebar" /></span>
-              <span className="shell-rail-toggle__mark"><LoomMark /></span>
-            </IconButton>
-            <span className="app-titlebar__product-mark"><LoomMark /></span>
-            <strong className="app-titlebar__product-name">Loom</strong>
-          </div>
-
-          <nav className="rail-nav" aria-label={t("shell.rail.sectionsAria")}>
-            {primaryNavigationItems.map(renderNavigationItem)}
-          </nav>
-
-          <div className="rail-footer">
-            <NeuroNavigationItem
-              className="rail-item rail-device-button"
-              active={activeSection === "devices"}
-              title={t("shell.nav.devices")}
-              aria-label={t("shell.nav.devices")}
-              onClick={() => setActiveSection("devices")}
-            >
-              <span className="rail-item__icon"><ShellIcon kind="device" /></span>
-              <span className="rail-item__label">{t("shell.nav.devices")}</span>
-            </NeuroNavigationItem>
-            {isDevices && !railCollapsed ? <DevicesCategoryTabs /> : null}
-            <nav className="rail-utility-nav" aria-label={t("shell.rail.utilitiesAria")}>
-              {utilityNavigationItems.map(renderNavigationItem)}
-            </nav>
-            {isSettings && !railCollapsed ? <SettingsCategoryTabs /> : null}
-          </div>
-        </aside>
+        <AppLeftRail
+          activeSection={activeSection}
+          railCollapsed={railCollapsed}
+          accountSession={accountSession}
+          onToggleRail={() => setRailCollapsed((collapsed) => !collapsed)}
+          setActiveSection={setActiveSection}
+        />
 
         <section className={panelClass}>
+          {isSettings ? <SettingsSubheaderBar /> : null}
           <div className={scrollClass}>
             {activeSection === "mcp" && (
               <McpPanel servers={snapshot.mcpServers} baseUrl={snapshot.baseUrl} refresh={refresh} />
@@ -515,10 +488,17 @@ export default function App() {
               <DeviceManagementPanel baseUrl={snapshot.baseUrl} online={snapshot.connectionState === "online"} />
             )}
             {isSettings && <SettingsPanel snapshot={snapshot} />}
+            {isAccount && (
+              <AccountWorkspacePanel
+                baseUrl={snapshot.baseUrl}
+                online={snapshot.connectionState === "online"}
+                session={accountSession}
+                refreshTick={accountRefreshTick}
+              />
+            )}
           </div>
         </section>
       </main>
-      </DevicesNavigationProvider>
     </SettingsNavigationProvider>
   );
 }

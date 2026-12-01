@@ -62,7 +62,7 @@ test("zero unmigrated native form or button controls remain outside explicit hos
   const allowedHiddenFileInputOwners = new Set([
     path.normalize("art/FrameworkManagementDialog.tsx"),
     path.normalize("devices/WallImageImport.tsx"),
-    path.normalize("mcp/McpHubToolbar.tsx"),
+    path.normalize("mcp/McpServerDialog.tsx"),
     path.normalize("settings/capabilities/CapabilityExtensionsPanel.tsx"),
   ]);
 
@@ -91,7 +91,6 @@ test("connection mode and outbound MCP share panels use standard Neuro controls,
 
   assert.match(connection, /import \{ Button, CopyValue, Field, Input, Select \} from "@neuro\/ui"/);
   assert.doesNotMatch(connection, /settings-card|settings-row|settings-muted|settings-stack|saving \?/);
-  assert.match(connection, /<SettingsSectionIcon kind="connection" \/>/);
   assert.match(connection, /loading=\{saving\}/);
   for (const key of [
     "settings.connection.remoteUrlLabel",
@@ -101,10 +100,11 @@ test("connection mode and outbound MCP share panels use standard Neuro controls,
     assert.ok(connection.includes(`label={t("${key}")}`), key);
   }
 
-  assert.match(mcpShare, /import \{ Button, Checkbox, CopyValue, Field, Input, Notice, Switch \} from "@neuro\/ui"/);
-  assert.doesNotMatch(mcpShare, /<p role="alert"|style=\{\{/);
+  assert.match(mcpShare, /import \{ Button, CopyButton, Input, MultiSelect, Notice, Switch \} from "@neuro\/ui"/);
+  assert.doesNotMatch(mcpShare, /<p role="alert"|style=\{\{|stdioCommand|mcp-stdio/);
   assert.match(mcpShare, /<Notice tone="danger" role="alert">\{error\}<\/Notice>/);
-  assert.ok((mcpShare.match(/<CopyValue\b/g) || []).length >= 3);
+  assert.ok((mcpShare.match(/<CopyButton\b/g) || []).length >= 3);
+  assert.match(mcpShare, /<MultiSelect\b/);
   assert.match(mcpShare, /requestAppConfirmation\(\{[\s\S]*?tone: "danger"/);
   assert.match(mcpShare, /variant="danger"/);
 });
@@ -176,7 +176,7 @@ test("enforces NeuroDesign typography, non-hero headings, compact embedded empty
   assert.doesNotMatch(readSrc("components/settings/AboutPanel.tsx"), /feGaussianBlur|about-otter-(?:green|yellow)-glow/);
   assert.doesNotMatch(readSrc("components/settings/CloudResourcesPanel.tsx"), />AssetLibrary</);
   assert.doesNotMatch(readSrc("components/settings/ConnectionModeSettingsPanel.tsx"), /settings-connection-actions/);
-  assert.match(desktopStyleSource, /\.otter-canvas-toolbar \{[\s\S]*?align-items: flex-end;/);
+  assert.match(desktopStyleSource, /\.otter-canvas-toolbar \{[\s\S]*?align-items: center;/);
   assert.match(desktopStyleSource, /\.otter-shortcut-add-art \{\s*justify-self: start;/);
   assert.doesNotMatch(desktopStyleSource, /\.capability-evidence-grid > div \{[^}]*border:/);
 });

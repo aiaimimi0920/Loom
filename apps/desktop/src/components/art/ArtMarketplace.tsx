@@ -1,18 +1,18 @@
-// Owns catalog paging, trust confirmation and installation of published Art packages.
+// Renders compact 2-column Art marketplace cards with trust confirmation on unverified packages.
 import { Badge, Button, EmptyState, Notice, Panel } from "@neuro/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { uiText, useUiText } from "../../i18n/index.ts";
-import { filterArtStoreEntries, officialFrameworkDisplayName } from "../../services/artHubUi";
+import { artPackageIdentity, filterArtStoreEntries, officialFrameworkDisplayName } from "../../services/artHubUi";
 import { fetchCloudArtCatalog, type CloudArtEntry } from "../../services/cloudCatalog";
 import { canInstallCloudPackage, installCloudPackage } from "../../services/cloudPackageInstall";
-import type { LoomFramework } from "../../services/loomApi";
-import { artFrameworkIconKind, ArtIcon } from "../app/appShell";
+import type { LoomFramework, LoomToolDefinition } from "../../services/loomApi";
 import { requestAppConfirmation } from "../feedback/AppFeedback";
 
 export function ArtStoreCard({
   baseUrl,
   active,
   frameworks,
+  installedTools = [],
   selectedFrameworkIds,
   searchText,
   officialOnly,
@@ -22,6 +22,7 @@ export function ArtStoreCard({
   baseUrl: string;
   active: boolean;
   frameworks: LoomFramework[];
+  installedTools?: readonly LoomToolDefinition[];
   selectedFrameworkIds: ReadonlySet<string> | null;
   searchText: string;
   officialOnly: boolean;
@@ -39,6 +40,15 @@ export function ArtStoreCard({
     () => filterArtStoreEntries(catalog, frameworks, selectedFrameworkIds, searchText, officialOnly),
     [catalog, frameworks, officialOnly, searchText, selectedFrameworkIds],
   );
+  const installedIdentities = useMemo(() => {
+    const ids = new Set<string>();
+    for (const tool of installedTools) {
+      ids.add(tool.id);
+      const pkg = artPackageIdentity(tool);
+      if (pkg) ids.add(pkg);
+    }
+    return ids;
+  }, [installedTools]);
 
   const loadCatalog = useCallback(
     async (after = "") => {
@@ -46,7 +56,11 @@ export function ArtStoreCard({
       setCatalogLoading(true);
       setMessage(null);
       try {
-        const { arts, nextAfter } = await fetchCloudArtCatalog(baseUrl, after);
+        const { arts, nextAfter } = await fetchCloudArtCatalog(baseUrl, after, {
+          section: "loom",
+          kind: "art",
+          latest: true,
+        });
         if (version !== catalogLoadVersion.current) return;
         setCatalog(arts);
         setNextAfter(nextAfter);
@@ -113,52 +127,52 @@ export function ArtStoreCard({
       {!catalogLoading && !message && visibleCatalog.length === 0 ? (
         <EmptyState title={t("art.store.empty")} />
       ) : null}
-      <div className="card-grid art-store-grid">
+      <div className="mcp-card-grid art-store-grid">
         {visibleCatalog.map((entry) => {
-          const art = catalog.find((item) => item.id === entry.id)!;
-          const frameworkReference = art.framework?.startsWith("neuro.official/")
-            ? art.framework.slice("neuro.official/".length)
-            : (art.framework ?? null);
+          const art =
+            catalog.find(
+              (item) => (item.qualifiedId || item.id) === (entry.qualifiedId || entry.id),
+            ) ?? (entry as CloudArtEntry);
           const frameworkLabel = officialFrameworkDisplayName(art.framework) ?? art.framework ?? "Art";
           const installing = installingId === art.id;
+          const isInstalled =
+            installedIdentities.has(art.id) ||
+            (art.qualifiedId ? installedIdentities.has(art.qualifiedId) : false);
+
           return (
-            <Panel className="art-market-entry" key={art.qualifiedId || art.id}>
-              <div className="art-store-card__head">
-                <h3 title={art.name ?? art.id}>{art.name ?? art.id}</h3>
-                <div className="art-store-card__badges">
-                  <Badge tone={art.official === true ? "success" : "neutral"}>
-                    {art.official === true ? t("art.store.badge.official") : t("art.store.badge.unverified")}
-                  </Badge>
-                  <span
-                    className="art-registry-card__framework-icon"
-                    role="img"
-                    aria-label={tf("art.card.frameworkIconAria", { framework: frameworkLabel })}
-                    title={frameworkLabel}
-                  >
-                    <ArtIcon kind={artFrameworkIconKind(frameworkReference)} />
-                  </span>
+            <Panel className="mcp-card mcp-store-card art-market-entry" key={art.qualifiedId || art.id}>
+              <div className="mcp-store-card__top">
+                <div className="mcp-store-card__title">
+                  <span className="art-registry-row__tag">{frameworkLabel}</span>
+                  <h3 title={art.name ?? art.id}>{art.name ?? art.id}</h3>
+                  {art.official === true ? (
+                    <Badge tone="success">{t("art.store.badge.official")}</Badge>
+                  ) : null}
+                </div>
+                <div className="mcp-store-card__controls">
+                  {isInstalled ? (
+                    <Badge tone="neutral">{t("mcp.health.installed")}</Badge>
+                  ) : (
+                    <Button
+                      compact
+                      loading={installing}
+                      onClick={() => void install(art)}
+                      disabled={installingId !== null || !canInstallCloudPackage(art.publication)}
+                    >
+                      {canInstallCloudPackage(art.publication)
+                        ? t("art.action.install")
+                        : t("art.store.nonNativePackage")}
+                    </Button>
+                  )}
                 </div>
               </div>
-              <div className="art-store-card__body">
-                {art.description ? (
-                  <p className="art-store-card__description" title={art.description}>
-                    {art.description}
-                  </p>
-                ) : null}
-                <p className="art-store-card__identity mono-line" title={art.globalId || art.qualifiedId || art.id}>
-                  {art.globalId || art.qualifiedId || art.id}
-                  {art.latestVersion ? ` · ${art.latestVersion}` : ""}
+              <div className="art-store-card__bottom">
+                <p className="mcp-store-card__summary" title={art.description || ""}>
+                  {art.description || art.globalId || art.qualifiedId || art.id}
                 </p>
-              </div>
-              <div className="art-store-card__actions">
-                <Button
-                  compact
-                  loading={installing}
-                  onClick={() => void install(art)}
-                  disabled={installingId !== null || !canInstallCloudPackage(art.publication)}
-                >
-                  {canInstallCloudPackage(art.publication) ? t("art.action.install") : t("art.store.nonNativePackage")}
-                </Button>
+                {art.latestVersion ? (
+                  <code className="art-registry-row__version">v{art.latestVersion}</code>
+                ) : null}
               </div>
             </Panel>
           );
@@ -166,6 +180,7 @@ export function ArtStoreCard({
       </div>
       {nextAfter && (
         <Button
+          compact
           className="art-store__next"
           loading={catalogLoading}
           disabled={catalogLoading || installingId !== null}

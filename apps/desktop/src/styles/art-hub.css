@@ -1,4 +1,4 @@
-/* Owns Art workspace domain layout, publishing composition, and framework/credential shells. */
+/* Owns streamlined Art 2-tab workspace navigation and filter toolbar layout. */
 
 .art-hub {
   display: grid;
@@ -13,12 +13,14 @@
   justify-content: space-between;
   flex-wrap: wrap;
   min-width: 0;
-  gap: 6px 16px;
+  gap: 6px 14px;
   border-bottom: 1px solid var(--loom-theme-line);
 }
 
 .art-hub__surface {
   min-width: 0;
+  border: 0;
+  background: transparent;
 }
 
 .art-hub__surface[hidden] {
@@ -27,8 +29,8 @@
 
 .loom-art-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  width: 324px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 216px;
   max-width: 100%;
   flex: 0 0 auto;
   gap: 4px;
@@ -54,7 +56,7 @@
   align-items: center;
   flex-wrap: wrap;
   min-width: 0;
-  gap: 10px;
+  gap: 6px;
 }
 
 .framework-filter {
@@ -64,7 +66,7 @@
 
 .art-hub__navigation > .framework-filter {
   flex: 1 1 360px;
-  justify-content: flex-end;
+  justify-content: space-between;
   border-bottom: 0;
 }
 
@@ -72,47 +74,30 @@
   display: none;
 }
 
-.neuro-root .framework-filter .n-button {
-  min-height: 28px;
-  height: 28px;
-  padding: 0 10px;
-  font-size: 0.75rem;
-}
-
-.neuro-root .framework-filter input.n-input {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 9px;
-  font-size: 0.75rem;
-}
-
 .framework-filter__options {
-  flex: 1 1 180px;
-}
-
-.framework-filter__options > .n-check {
-  max-width: 100%;
-  overflow-wrap: anywhere;
+  flex: 1 1 auto;
+  gap: 4px;
 }
 
 .framework-filter__actions {
   gap: 8px;
+  margin-left: auto;
 }
 
 .loom-art-framework-picker {
-  width: min(240px, 100%);
+  width: min(180px, 100%);
   min-width: 0;
+}
+
+.loom-art-source-select {
+  width: 112px;
+  min-width: 112px;
 }
 
 .loom-art-store-search {
   flex: 1 1 120px;
-  width: clamp(120px, 14vw, 190px);
-  max-width: 240px;
-}
-
-.loom-art-official {
-  flex: 0 0 auto;
-  white-space: nowrap;
+  width: clamp(130px, 14vw, 190px);
+  max-width: 220px;
 }
 
 .loom-art-workspace-message > div,
@@ -127,38 +112,6 @@
   overflow-wrap: anywhere;
 }
 
-.art-hub__surface {
-  border: 0;
-  background: transparent;
-}
-
-.art-registry-entry,
-.art-market-entry {
-  display: grid;
-  min-height: 168px;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 10px;
-  padding: 14px 16px;
-  box-shadow: none;
-  transition: border-color 140ms ease;
-}
-
-.art-registry-entry:hover,
-.art-market-entry:hover {
-  border-color: color-mix(in srgb, var(--loom-theme-text) 22%, var(--loom-theme-line));
-}
-
-.art-registry-entry[data-enabled="false"] .art-registry-card__head h3 {
-  color: var(--loom-theme-muted);
-}
-
-.art-registry-entry__state {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: 8px;
-}
-
 .art-store__next {
   justify-self: start;
 }
@@ -166,8 +119,8 @@
 .n-dialog.loom-art-publish-dialog {
   display: flex;
   flex-direction: column;
-  width: min(760px, calc(100vw - 32px));
-  height: min(600px, calc(100dvh - 32px));
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(520px, calc(100dvh - 32px));
   overflow: hidden;
 }
 
@@ -175,7 +128,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  gap: 12px;
+  gap: 10px;
 }
 
 .art-publish-dialog__list {
@@ -183,12 +136,9 @@
   min-height: 0;
   align-content: start;
   gap: 8px;
-  overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior: contain;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-  scrollbar-color: var(--n-muted) transparent;
 }
 
 .art-publish-dialog__row {
@@ -197,43 +147,4 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
   gap: 12px;
   padding: 10px 12px;
-}
-
-.art-publish-dialog__identity {
-  min-width: 0;
-}
-
-.art-publish-dialog__identity h3,
-.art-publish-dialog__identity p,
-.art-publish-dialog__version > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.art-publish-dialog__identity h3 {
-  margin: 0 0 3px;
-  font-size: 0.95rem;
-}
-
-.art-publish-dialog__identity p {
-  margin: 0;
-  color: var(--n-muted);
-  font-size: 0.76rem;
-}
-
-.art-publish-dialog__version {
-  min-width: 0;
-  max-width: 140px;
-}
-
-@media (max-width: 600px) {
-  .art-publish-dialog__row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .art-publish-dialog__identity {
-    grid-column: 1 / -1;
-  }
 }

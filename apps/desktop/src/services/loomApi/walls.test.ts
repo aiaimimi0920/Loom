@@ -76,13 +76,71 @@ test("save uses global CAS, assigns next revision, and never retries a conflict"
   assert.deepEqual(calls[0].body.layout.placements, layout.placements);
 });
 
-test("offline output cannot acknowledge presentation and missing outputs invalidate admin state", () => {
-  const state: WallState = { protocolVersion: WALL_PROTOCOL_VERSION, revision: layout.revision,
-    layouts: [layout], endpoints: fixture.endpoints.map((endpoint: unknown) => ({ endpoint, online: false, appliedRevision: null })) };
-  assert.equal(parseWallState(state).layouts.length, 1);
-  assert.throws(() => parseWallState({ ...state, endpoints: [{ ...state.endpoints[0],
-    endpoint: { ...state.endpoints[0].endpoint, futureCapability: true } }] }), /unknown or missing field/);
-  state.endpoints[0].appliedRevision = layout.revision;
+test("supports out-of-wall tiles, split endpoint fragments, virtual screen metadata, and cross-wall coexistence", () => {
+  const splitWall: WallLayout = parseWallLayout({
+    protocolVersion: WALL_PROTOCOL_VERSION,
+    wallId: "vhw-split",
+    name: "Virtual Screen 1",
+    color: "#f59e0b",
+    revision: 8,
+    bounds: { x: 0, y: 0, width: 50, height: 150 },
+    tiles: [
+      {
+        tileId: "piece-left",
+        endpointId: "endpoint-left",
+        rect: { x: 0, y: 0, width: 50, height: 100 },
+        crop: { x: 0, y: 0, width: 0.5, height: 1 },
+        rotation: "deg0",
+      },
+      {
+        tileId: "piece-right",
+        endpointId: "endpoint-left",
+        rect: { x: 0, y: 100, width: 50, height: 100 },
+        crop: { x: 0.5, y: 0, width: 0.5, height: 1 },
+        rotation: "deg0",
+      },
+    ],
+    placements: [],
+  });
+  assert.equal(splitWall.name, "Virtual Screen 1");
+  assert.equal(splitWall.color, "#f59e0b");
+  assert.equal(splitWall.tiles.length, 2);
+
+  // Overlapping physical crops on the same endpoint within one wall are still rejected.
+  assert.throws(
+    () =>
+      parseWallLayout({
+        ...splitWall,
+        tiles: [
+          splitWall.tiles[0],
+          { ...splitWall.tiles[1], crop: { x: 0.25, y: 0, width: 0.5, height: 1 } },
+        ],
+      }),
+    /duplicate tile/,
+  );
+
+  // Coexistence across multiple virtual screens sharing the same physical endpoint is allowed.
+  const state: WallState = {
+    protocolVersion: WALL_PROTOCOL_VERSION,
+    revision: 8,
+    layouts: [layout, splitWall],
+    endpoints: fixture.endpoints.map((endpoint: unknown) => ({ endpoint, online: false, appliedRevision: null })),
+  };
+  assert.equal(parseWallState(state).layouts.length, 2);
+  assert.throws(
+    () =>
+      parseWallState({
+        ...state,
+        endpoints: [
+          {
+            ...state.endpoints[0],
+            endpoint: { ...state.endpoints[0].endpoint, futureCapability: true },
+          },
+        ],
+      }),
+    /unknown or missing field/,
+  );
+  state.endpoints[0].appliedRevision = splitWall.revision;
   assert.throws(() => parseWallState(state), /applied revision acknowledgment/);
   state.endpoints = [];
   assert.throws(() => parseWallState(state), /unknown output/);

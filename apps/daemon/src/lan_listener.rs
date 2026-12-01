@@ -96,7 +96,7 @@ impl Server {
                             let std::net::IpAddr::V4(ip) = peer.ip() else {
                                 continue;
                             };
-                            if !ip.is_private() && !ip.is_loopback() {
+                            if !is_lan_ipv4(ip) && !ip.is_loopback() {
                                 continue;
                             }
                             if workers.len() >= MAX_LAN_WORKERS {
@@ -325,13 +325,17 @@ impl Manager {
     }
 }
 
+fn is_lan_ipv4(ip: Ipv4Addr) -> bool {
+    ip.is_private() || (ip.octets()[0] == 100 && (ip.octets()[1] & 0b1100_0000) == 64)
+}
+
 fn validate(document: &Document) -> Result<()> {
     ensure!(
-        document.host.is_private() || document.host.is_loopback(),
+        is_lan_ipv4(document.host) || document.host.is_loopback(),
         "Select a local LAN IPv4 address"
     );
     ensure!(
-        !document.enabled || document.host.is_private() || cfg!(test),
+        !document.enabled || is_lan_ipv4(document.host) || cfg!(test),
         "Enter a local LAN IP address rather than 127.0.0.1"
     );
     ensure!(document.port >= 1024, "LAN port must be 1024-65535");
@@ -344,7 +348,7 @@ fn suggested_host() -> Ipv4Addr {
         .and_then(|socket| {
             socket.connect("192.0.2.1:9").ok()?;
             match socket.local_addr().ok()?.ip() {
-                std::net::IpAddr::V4(ip) if ip.is_private() => Some(ip),
+                std::net::IpAddr::V4(ip) if is_lan_ipv4(ip) => Some(ip),
                 _ => None,
             }
         })

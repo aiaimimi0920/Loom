@@ -1,9 +1,11 @@
 export const enShell = {
   "shell.nav.mcp": "MCP",
   "shell.nav.art": "Art",
-  "shell.nav.otterSync": "Otter Sync",
+  "shell.nav.otterSync": "Canvas",
   "shell.nav.devices": "Devices",
   "shell.nav.settings": "Settings",
+  "shell.nav.account": "Account",
+  "shell.account.signedOut": "Signed out",
   "shell.titlebar.backToMcp": "Back to MCP",
   "shell.window.minimize": "Minimize",
   "shell.window.toggleMaximize": "Maximize or restore",

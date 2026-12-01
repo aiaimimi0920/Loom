@@ -15,7 +15,7 @@ test("group name limit counts UTF-8 bytes and rejects blank or control-only edit
 });
 const document = { storageVersion: 1, revision: 4,
   groups: [{ groupId: "team", name: "Team", members: [{ deviceId: "same" }, { peerId, deviceId: "same" }] }],
-  rules: [{ deviceId: "receiver", policy: "reject", whitelist: { devices: [], groups: ["team"], users: [] }, blacklist: [] }],
+  rules: [{ deviceId: "receiver", policy: "reject", whitelist: { devices: [], groups: ["team"], users: [] }, blacklist: [], blacklistGroups: ["team"] }],
 };
 test("settings directory preserves local and foreign identities with partial peers", async (context) => {
   context.mock.method(globalThis, "fetch", async () => Response.json({ ...document, peerDirectory: { status: "partial" },

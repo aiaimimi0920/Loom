@@ -1,10 +1,8 @@
-// Renders the active Loom settings category panel without nested accordions.
+// Renders the active Loom settings category panel without redundant inner category headers.
 import { parsePersistedDisplayLanguage, setLanguage } from "../../i18n/index.ts";
 import { AboutPanel } from "./AboutPanel";
-import { AccountSettingsPanel } from "./AccountSettingsPanel";
 import { ConnectionModeSettingsPanel } from "./ConnectionModeSettingsPanel";
 import { McpShareSettingsPanel } from "./McpShareSettingsPanel";
-import { NAccountSettingsPanel } from "./NAccountSettingsPanel";
 import { CapabilityExtensionsPanel } from "./capabilities/CapabilityExtensionsPanel";
 import {
   ArtStoreSettingsPanel,
@@ -51,9 +49,13 @@ export function LoomSettingsSections({
 
   if (activeCategory === "mcp") {
     return (
-      <div className="settings-category-panel" id="mcp">
-        <McpSettingsPanel value={draft.mcp} onChange={updateMcpDraft} />
-        <McpShareSettingsPanel baseUrl={baseUrl} online={online} />
+      <div className="settings-category-panel settings-category-panel--cards" id="mcp">
+        <div className="settings-card-surface">
+          <McpSettingsPanel value={draft.mcp} onChange={updateMcpDraft} />
+        </div>
+        <div className="settings-card-surface">
+          <McpShareSettingsPanel baseUrl={baseUrl} online={online} />
+        </div>
       </div>
     );
   }
@@ -98,6 +100,11 @@ export function LoomSettingsSections({
   if (activeCategory === "network") {
     return (
       <div className="settings-category-panel" id="network">
+        <ConnectionModeSettingsPanel
+          baseUrl={baseUrl}
+          beforeSave={controller.prepareConnectionSwitch}
+          afterSave={controller.finishConnectionSwitch}
+        />
         <NetworkSettingsPanel
           appName="Loom"
           value={draft.network.loom}
@@ -160,13 +167,6 @@ export function LoomSettingsSections({
           }));
         }}
       />
-      <ConnectionModeSettingsPanel
-        baseUrl={baseUrl}
-        beforeSave={controller.prepareConnectionSwitch}
-        afterSave={controller.finishConnectionSwitch}
-      />
-      <NAccountSettingsPanel baseUrl={baseUrl} online={online} />
-      <AccountSettingsPanel baseUrl={baseUrl} online={online} />
     </div>
   );
 }

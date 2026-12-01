@@ -176,20 +176,24 @@ fn endpoint_ownership_membership_and_snapshots_are_scoped() {
             .status,
         409
     );
-    let mut duplicate_wall = layout;
-    duplicate_wall.wall_id = "second-wall".into();
-    duplicate_wall.revision = 4;
-    assert_eq!(store.put_layout(3, duplicate_wall).unwrap_err().status, 409);
+    let mut coexisting_wall = layout;
+    coexisting_wall.wall_id = "second-wall".into();
+    coexisting_wall.name = Some("虚拟屏2".into());
+    coexisting_wall.color = Some("#a855f7".into());
+    coexisting_wall.revision = 4;
+    let shared = store.put_layout(3, coexisting_wall).unwrap();
+    assert_eq!(shared.layouts.len(), 2);
+    store.remove_layout(4, "second-wall").unwrap();
     let mut duplicate_output = fixture().endpoints.remove(0);
     duplicate_output.endpoint_id = "alias".into();
     assert_eq!(
         store
-            .register(3, duplicate_output, None)
+            .register(5, duplicate_output, None)
             .unwrap_err()
             .status,
         409
     );
-    assert_eq!(store.snapshot(None).unwrap().revision, 3);
+    assert_eq!(store.snapshot(None).unwrap().revision, 5);
 }
 
 #[test]

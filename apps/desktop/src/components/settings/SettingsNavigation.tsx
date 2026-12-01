@@ -1,15 +1,19 @@
-// Coordinates Gateway-style settings category navigation, app switching, breadcrumb title, and search.
+// Coordinates 2-row Settings header navigation: Row 1 Loom/Otter switcher + search, Row 2 category tabs + Otter target device selector.
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import { SearchCombobox, Tab, TabList, TabsRoot } from "@neuro/ui";
+import { SearchCombobox, Select, Tab, TabList, TabsRoot } from "@neuro/ui";
 import { useUiText } from "../../i18n/index.ts";
-import { deviceWorkspaceLabelKey, useDevicesNavigation } from "../devices/DevicesNavigation";
 import {
   matchesSettingsEntry,
   SETTINGS_SEARCH_CATALOG,
   settingsSectionLabelKey,
   settingsSectionsForApp,
 } from "./settingsCatalog";
-import type { SettingsAppId, SettingsSectionId } from "./settingsModel";
+import { type SettingsAppId, type SettingsSectionId } from "./settingsModel";
+
+export interface OtterTargetDeviceOption {
+  id: string;
+  name: string;
+}
 
 interface SettingsLocateTarget {
   app: SettingsAppId;
@@ -25,6 +29,10 @@ interface SettingsNavigationContextValue {
   setLocked: (locked: boolean) => void;
   selectSettingsApp: (app: SettingsAppId) => void;
   selectCategory: (category: SettingsSectionId) => void;
+  otterTarget: string;
+  setOtterTarget: (target: string) => void;
+  otterDevices: readonly OtterTargetDeviceOption[];
+  setOtterDevices: (devices: readonly OtterTargetDeviceOption[]) => void;
   target: SettingsLocateTarget | null;
   locate: (app: SettingsAppId, category: SettingsSectionId, id: string) => void;
 }
@@ -35,6 +43,8 @@ export function SettingsNavigationProvider({ children }: { children: ReactNode }
   const [activeSettingsApp, setActiveSettingsApp] = useState<SettingsAppId>("loom");
   const [activeCategory, setActiveCategory] = useState<SettingsSectionId>("general");
   const [locked, setLocked] = useState(false);
+  const [otterTarget, setOtterTarget] = useState<string>("all");
+  const [otterDevices, setOtterDevices] = useState<readonly OtterTargetDeviceOption[]>([]);
   const [target, setTarget] = useState<SettingsLocateTarget | null>(null);
 
   const selectSettingsApp = useCallback((app: SettingsAppId) => {
@@ -69,10 +79,24 @@ export function SettingsNavigationProvider({ children }: { children: ReactNode }
       setLocked,
       selectSettingsApp,
       selectCategory,
+      otterTarget,
+      setOtterTarget,
+      otterDevices,
+      setOtterDevices,
       target,
       locate,
     }),
-    [activeSettingsApp, activeCategory, locate, locked, selectCategory, selectSettingsApp, target],
+    [
+      activeSettingsApp,
+      activeCategory,
+      locate,
+      locked,
+      otterDevices,
+      otterTarget,
+      selectCategory,
+      selectSettingsApp,
+      target,
+    ],
   );
 
   return (
@@ -111,10 +135,43 @@ export function SettingsCategoryTabs() {
             if (!navigation.locked) navigation.selectCategory(category);
           }}
         >
-          {t(settingsSectionLabelKey(category))}
+          <span>{t(settingsSectionLabelKey(category))}</span>
         </Tab>
       ))}
     </TabList>
+  );
+}
+
+export function SettingsSubheaderBar() {
+  const { t } = useUiText();
+  const navigation = useSettingsNavigation();
+  if (!navigation) return null;
+  const resolvedTarget =
+    navigation.otterTarget === "all" || navigation.otterDevices.some((dev) => dev.id === navigation.otterTarget)
+      ? navigation.otterTarget
+      : "all";
+  return (
+    <div className="settings-subheader-bar">
+      <SettingsCategoryTabs />
+      {navigation.activeSettingsApp === "hook" ? (
+        <div className="settings-subheader-bar__target">
+          <Select
+            className="settings-otter-target-select"
+            aria-label={t("settings.otterLanguage.targetDeviceTitle")}
+            value={resolvedTarget}
+            disabled={navigation.locked}
+            onChange={(event) => navigation.setOtterTarget(event.target.value)}
+          >
+            <option value="all">{t("settings.otterTarget.allDevices")}</option>
+            {navigation.otterDevices.map((device) => (
+              <option key={device.id} value={device.id}>
+                {device.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -191,30 +248,10 @@ export function SettingsSearch() {
   );
 }
 
-export function ShellPageTitle({ title, settings }: { title: string; settings: boolean }) {
-  const { t } = useUiText();
-  const navigation = useSettingsNavigation();
-  const devicesNavigation = useDevicesNavigation();
-  const isDevices = !settings && Boolean(devicesNavigation) && title === t("shell.nav.devices");
+export function ShellPageTitle({ title }: { title: string; settings?: boolean }) {
   return (
     <h1 className="loom-page-title">
-      {settings && navigation ? (
-        <>
-          <span className="loom-page-title__parent">{title}</span>
-          <span className="loom-page-title__separator" aria-hidden="true">/</span>
-          <span className="loom-page-title__parent">{navigation.activeSettingsApp === "loom" ? "Loom" : "Otter"}</span>
-          <span className="loom-page-title__separator" aria-hidden="true">/</span>
-          <span aria-current="page">{t(settingsSectionLabelKey(navigation.activeCategory))}</span>
-        </>
-      ) : isDevices && devicesNavigation ? (
-        <>
-          <span className="loom-page-title__parent">{title}</span>
-          <span className="loom-page-title__separator" aria-hidden="true">/</span>
-          <span aria-current="page">{t(deviceWorkspaceLabelKey(devicesNavigation.activeWorkspace))}</span>
-        </>
-      ) : (
-        <span aria-current="page">{title}</span>
-      )}
+      <span aria-current="page">{title}</span>
     </h1>
   );
 }

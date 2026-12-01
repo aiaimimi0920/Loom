@@ -163,11 +163,11 @@
 
 .settings-network-row {
   display: grid;
-  min-height: 51px;
+  min-height: 40px;
   grid-template-columns: minmax(140px, 1fr) minmax(0, auto);
   align-items: center;
   gap: 16px;
-  padding: 11px 16px;
+  padding: 6px 16px;
   border-bottom: 1px solid var(--loom-theme-line);
   font-size: 0.8125rem;
   line-height: 1.4;
@@ -176,8 +176,8 @@
 .settings-network-row--stacked {
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
-  gap: 10px;
-  padding: 12px 16px;
+  gap: 8px;
+  padding: 10px 16px;
 }
 
 .settings-connection-mode-control {
@@ -189,15 +189,15 @@
 }
 
 .settings-connection-mode-control > .n-select {
-  width: auto;
-  min-width: 152px;
+  width: 196px;
+  min-width: 196px;
 }
 
 .settings-connection-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  padding: 12px 16px;
+  gap: 10px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--loom-theme-line);
 }
 
@@ -224,39 +224,143 @@
   margin: 10px 16px;
 }
 
-.settings-mcp-share__endpoints {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-  gap: 10px;
-}
-
-.settings-mcp-share__endpoint {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-}
-
-.settings-mcp-share__endpoint > span {
+.settings-mcp-share__relay-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: var(--loom-theme-muted);
-  font-size: 0.72rem;
+  font-size: 0.74rem;
+  font-weight: 450;
 }
 
-.settings-mcp-share__scopes {
+.settings-mcp-share__endpoint-inline {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-mcp-share__endpoint-inline strong {
+  color: var(--loom-theme-text);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.settings-mcp-share__endpoint-code {
+  min-width: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--loom-theme-line);
+  border-radius: 4px;
+  background: var(--loom-theme-control);
+  color: var(--loom-theme-muted);
+  font-family: var(--n-mono);
+  font-size: 0.74rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-mcp-share__composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 196px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+  background: color-mix(in srgb, var(--loom-theme-bg) 28%, var(--loom-theme-panel));
+}
+
+.settings-mcp-share__composer:last-child {
+  border-bottom: 0;
+}
+
+.settings-mcp-share__composer > .settings-mcp-share__scope-picker > .n-field-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.settings-mcp-share__issued-banner {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+  background: color-mix(in srgb, var(--loom-theme-accent) 10%, var(--loom-theme-panel));
 }
 
-.settings-mcp-share__issue {
-  display: grid;
-  max-width: 460px;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
+.settings-mcp-share__issued-banner:last-child {
+  border-bottom: 0;
+}
+
+.settings-mcp-share__issued-banner > code {
+  color: var(--loom-theme-accent-text);
+  font-family: var(--n-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.settings-mcp-share__token-row {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
   gap: 10px;
+  padding: 5px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
 }
 
-.settings-mcp-share__issued > div {
-  display: grid;
-  gap: 6px;
+.settings-mcp-share__token-row:last-child {
+  border-bottom: 0;
+}
+
+.settings-mcp-share__token-meta {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-mcp-share__token-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 999px;
+  background: var(--loom-theme-accent-text);
+}
+
+.settings-mcp-share__token-meta strong {
+  color: var(--loom-theme-text);
+  font-size: 0.78125rem;
+  font-weight: 500;
+}
+
+.settings-mcp-share__token-meta code {
+  color: var(--loom-theme-muted);
+  font-family: var(--n-mono);
+  font-size: 0.72rem;
+}
+
+.settings-mcp-share__token-meta span {
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container settings (max-width: 580px) {
+  .settings-mcp-share__composer {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

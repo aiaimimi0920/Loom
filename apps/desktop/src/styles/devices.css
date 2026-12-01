@@ -4,22 +4,12 @@
 }
 
 .workspace-scroll--devices {
+  display: flex;
+  flex-direction: column;
   background: var(--loom-theme-surface);
   color: var(--loom-theme-text);
-  padding: 14px 20px 28px;
-  scrollbar-gutter: stable;
-}
-
-/* Expanded devices rail treats Devices as the open parent group and highlights only the active child tab. */
-.neuro-root .desktop-shell--devices:not(.desktop-shell--rail-collapsed) .n-navigation-item.rail-device-button[aria-current="page"] {
-  color: var(--loom-theme-text);
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-
-.desktop-shell--devices:not(.desktop-shell--rail-collapsed) .n-navigation-item.rail-device-button[aria-current="page"] .rail-item__icon {
-  color: var(--loom-theme-muted);
+  padding: 12px 16px;
+  overflow: hidden;
 }
 
 .neuro-root .left-rail .loom-devices-tabs {
@@ -187,6 +177,11 @@
   outline: none;
 }
 
+.neuro-root .loom-managed-devices:focus,
+.neuro-root .loom-managed-devices:focus-visible {
+  outline: none;
+}
+
 .loom-managed-devices__pending-actions {
   display: inline-flex;
   align-items: center;
@@ -199,9 +194,11 @@
   font-weight: 600;
 }
 
-.loom-managed-devices__list {
-  display: flex;
-  flex-direction: column;
+.loom-managed-devices__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+  padding: 12px 16px 16px;
   min-width: 0;
 }
 
@@ -209,12 +206,12 @@
 .n-button.loom-managed-device {
   width: 100%;
   min-width: 0;
-  min-height: 48px;
-  padding: 8px 16px;
-  border: 0;
-  border-bottom: 1px solid var(--loom-theme-line);
-  border-radius: 0;
-  background: transparent;
+  min-height: 66px;
+  height: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--loom-theme-line);
+  border-radius: 6px;
+  background: var(--loom-theme-surface);
   font-weight: 400;
   text-align: left;
   white-space: normal;
@@ -222,56 +219,74 @@
 }
 
 .n-button.loom-managed-device:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--loom-theme-hover) 55%, transparent);
+  border-color: color-mix(in srgb, var(--loom-theme-accent-text) 36%, var(--loom-theme-line));
+  background: color-mix(in srgb, var(--loom-theme-hover) 65%, var(--loom-theme-surface));
 }
 
 .n-button.loom-managed-device[aria-pressed="true"] {
   color: var(--loom-theme-text);
-  background: color-mix(in srgb, var(--loom-theme-accent) 7%, var(--loom-theme-panel));
-  box-shadow: inset 2px 0 var(--loom-theme-accent-text);
+  border-color: var(--loom-theme-accent-text);
+  background: color-mix(in srgb, var(--loom-theme-accent) 8%, var(--loom-theme-panel));
+  box-shadow: none;
 }
 
 .loom-managed-device .n-button-label {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
   width: 100%;
   min-width: 0;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 6px;
+}
+
+.loom-managed-device__top {
+  display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 8px;
+}
+
+.loom-managed-device__title {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
 }
 
 .loom-managed-device__icon {
+  flex: 0 0 auto;
+  display: inline-flex;
   color: var(--loom-theme-muted);
 }
 
 .loom-managed-device__icon .shell-icon {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 
-.loom-managed-device__identity {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-}
-
-.loom-managed-device__identity > strong {
+.loom-managed-device__title > strong {
   min-width: 0;
   overflow: hidden;
   font-size: 0.8125rem;
-  font-weight: 500;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.loom-managed-device__address {
+.loom-managed-device__top > .n-badge {
+  flex: 0 0 auto;
+}
+
+.loom-managed-device__meta {
   min-width: 0;
   overflow: hidden;
+  padding-left: 22px;
   color: var(--loom-theme-muted);
   font-size: 0.72rem;
   font-weight: 400;
+  line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -282,6 +297,76 @@
   width: min(680px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   flex-direction: column;
+}
+
+.n-dialog.loom-device-dialog.otter-connection-dialog,
+.n-dialog.loom-device-dialog.loom-device-compact-dialog {
+  width: min(368px, calc(100vw - 32px));
+  padding: 18px 20px;
+}
+
+.n-dialog.loom-device-dialog.loom-projection-dialog {
+  width: min(448px, calc(100vw - 32px));
+  padding: 18px 20px;
+}
+
+.neuro-root .n-dialog.loom-projection-dialog .n-button.n-compact {
+  height: 28px;
+  min-height: 28px;
+  font-weight: 600;
+}
+
+.neuro-root .n-dialog.loom-device-compact-dialog .n-dialog-title,
+.neuro-root .n-dialog.loom-projection-dialog .n-dialog-title {
+  margin: 0 0 14px !important;
+  font-size: 0.9375rem;
+}
+
+.loom-device-edit-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 12px;
+}
+
+.loom-device-edit-body > .n-field {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.loom-device-edit-body > .n-field > label {
+  color: var(--loom-theme-muted);
+  font-size: 0.78125rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.neuro-root .loom-device-compact-dialog input.n-input {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.8125rem;
+}
+
+.loom-device-edit-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  min-height: 28px;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--loom-theme-line);
+}
+
+.loom-device-edit-toggle-row__label {
+  color: var(--loom-theme-text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .loom-device-dialog__fields,
@@ -333,7 +418,8 @@
 }
 
 .loom-device-dialog__actions,
-.loom-device-dialog__actions > div {
+.loom-device-dialog__actions > div,
+.loom-device-dialog__actions-right {
   display: flex;
   min-width: 0;
   flex: 0 0 auto;
@@ -344,7 +430,9 @@
 }
 
 .loom-device-dialog__actions {
-  margin-top: auto;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--loom-theme-line);
 }
 
 .loom-device-dialog__actions--split {

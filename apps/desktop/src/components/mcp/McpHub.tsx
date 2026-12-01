@@ -1,11 +1,13 @@
 // Composes the MCP workspace and owns all daemon mutations and operation serialization.
-
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { TabsRoot } from "@neuro/ui";
 
 import { useUiText } from "../../i18n/index.ts";
+import { fetchCloudMcpCatalog } from "../../services/cloudCatalog";
+import { canInstallCloudPackage, installCloudPackage } from "../../services/cloudPackageInstall";
 import { normalizeHttpsExternalUrl } from "../../services/externalUrl";
+import { requestAppConfirmation } from "../feedback/AppFeedback";
 import {
   deleteMcpServer,
   installMcpServerPackage,
@@ -58,10 +60,13 @@ export function McpHub({ servers, baseUrl, refresh, notify, confirmRemove }: Mcp
   const [testSnapshots, setTestSnapshots] = useState<Record<string, McpMarketplaceTestSnapshot>>({});
   const [editor, setEditor] = useState<McpEditorState | null>(null);
   const [credentialServer, setCredentialServer] = useState<LoomMcpServer | null>(null);
+  const [troveServers, setTroveServers] = useState<McpMarketServer[]>([]);
+  const troveLoadVersion = useRef(0);
   const serverOperationRef = useRef(false);
   const editorBusyRef = useRef(false);
   const operationBusy = busyServerId !== null || busyMarketplaceId !== null;
   editorBusyRef.current = editorBusy;
+
   const closeEditor = useCallback(() => {
     if (!editorBusyRef.current) setEditor(null);
   }, []);
@@ -69,14 +74,16 @@ export function McpHub({ servers, baseUrl, refresh, notify, confirmRemove }: Mcp
     if (!serverOperationRef.current) setCredentialServer(null);
   }, []);
 
-  const installPackageFile = async (file: File) => {
-    if (serverOperationRef.current) return;
+  const installPackageFile = async (file: File): Promise<boolean> => {
+    if (serverOperationRef.current) return false;
     serverOperationRef.current = true;
     setBusyServerId("__package-install__");
+    let ok = false;
     try {
       assertMcpPackageFileSize(file.size);
       const bytes = new Uint8Array(await file.arrayBuffer());
       const installed = await installMcpServerPackage(baseUrl, encodeMcpPackageBytes(bytes));
+      ok = true;
       notify("info", tf("mcp.toast.packageInstalled", { name: installed.name || installed.id }));
       await refresh();
     } catch (error) {
@@ -84,7 +91,9 @@ export function McpHub({ servers, baseUrl, refresh, notify, confirmRemove }: Mcp
     } finally {
       serverOperationRef.current = false;
       setBusyServerId(null);
+      if (ok) setEditor(null);
     }
+    return ok;
   };
 
   const openMarketplaceSource = async (marketItem: McpMarketServer) => {
@@ -108,6 +117,19 @@ export function McpHub({ servers, baseUrl, refresh, notify, confirmRemove }: Mcp
   useEffect(() => {
     setMarketPage(1);
   }, [storeSearchText]);
+
+  useEffect(() => {
+    if (activeWorkspace !== "store") return;
+    const version = ++troveLoadVersion.current;
+    void fetchCloudMcpCatalog(baseUrl)
+      .then(({ servers: remote }) => {
+        if (version === troveLoadVersion.current) setTroveServers(remote);
+      })
+      .catch(() => undefined);
+    return () => {
+      troveLoadVersion.current += 1;
+    };
+  }, [activeWorkspace, baseUrl]);
 
   const recordTestResult = (server: LoomMcpServer, result: Awaited<ReturnType<typeof testInstalledMcpServer>>) => {
     const tools = Array.isArray(result.tools) ? result.tools : [];
@@ -213,7 +235,6 @@ export function McpHub({ servers, baseUrl, refresh, notify, confirmRemove }: Mcp
       serverOperationRef.current = false;
       setBusyServerId(null);
       setBusyMarketplaceId(null);
-      // Return focus only after the opening action is enabled again.
       setEditor(null);
     }
   };
@@ -221,6 +242,35 @@ export function McpHub({ servers, baseUrl, refresh, notify, confirmRemove }: Mcp
   const installMarketplaceServer = async (marketItem: McpMarketServer) => {
     const existing = findInstalledMcpServer(servers, marketItem);
     if (existing) return;
+    if (marketItem.cloudPublication) {
+      if (serverOperationRef.current || !canInstallCloudPackage(marketItem.cloudPublication)) return;
+      const meta = marketItem.cloudPublication.loomPackage;
+      const verifiedOfficial = meta?.publisherId === "neuro.official" && meta.signed;
+      if (
+        !verifiedOfficial &&
+        !(await requestAppConfirmation({
+          title: t("art.store.unverifiedConfirm.title"),
+          message: tf("art.store.unverifiedConfirm.message", { name: marketItem.name }),
+          confirmLabel: t("art.store.unverifiedConfirm.confirm"),
+          tone: "warning",
+        }))
+      ) {
+        return;
+      }
+      serverOperationRef.current = true;
+      setBusyMarketplaceId(marketItem.id);
+      try {
+        await installCloudPackage(baseUrl, marketItem.cloudPublication);
+        notify("info", tf("mcp.toast.packageInstalled", { name: marketItem.name }));
+        await refresh();
+      } catch (error) {
+        notify("error", error instanceof Error ? error.message : t("mcp.toast.packageInstallFailed"));
+      } finally {
+        serverOperationRef.current = false;
+        setBusyMarketplaceId(null);
+      }
+      return;
+    }
     const server = buildMarketplaceServerConfig(marketItem);
     const health = getMarketplaceHealth(marketItem, server);
     if (marketItem.installOptions.length > 1 || marketItem.requiresManualConfiguration || !health.requiredEnvPresent) {
@@ -290,7 +340,6 @@ export function McpHub({ servers, baseUrl, refresh, notify, confirmRemove }: Mcp
     } finally {
       serverOperationRef.current = false;
       setBusyServerId(null);
-      // A successful mutation still closes if its follow-up refresh fails.
       if (updated) setCredentialServer(null);
     }
   };
@@ -311,18 +360,24 @@ export function McpHub({ servers, baseUrl, refresh, notify, confirmRemove }: Mcp
       ),
     [normalizedServiceSearch, servers],
   );
-  const filteredMarketServers = useMemo(
-    () =>
-      MCP_MARKET_SERVERS.filter((server) => {
-        const matchesSearch =
-          !normalizedStoreSearch ||
-          server.name.toLowerCase().includes(normalizedStoreSearch) ||
-          server.id.toLowerCase().includes(normalizedStoreSearch) ||
-          server.description.toLowerCase().includes(normalizedStoreSearch);
-        return matchesSearch && (marketCategory === "All" || server.category === marketCategory);
-      }),
-    [language, marketCategory, normalizedStoreSearch],
-  );
+  const filteredMarketServers = useMemo(() => {
+    const matchesFilter = (server: McpMarketServer) => {
+      const matchesSearch =
+        !normalizedStoreSearch ||
+        server.name.toLowerCase().includes(normalizedStoreSearch) ||
+        server.id.toLowerCase().includes(normalizedStoreSearch) ||
+        server.description.toLowerCase().includes(normalizedStoreSearch);
+      return matchesSearch && (marketCategory === "All" || server.category === marketCategory);
+    };
+    const seen = new Set<string>();
+    const combined: McpMarketServer[] = [];
+    for (const server of [...troveServers.filter(matchesFilter), ...MCP_MARKET_SERVERS.filter(matchesFilter)]) {
+      if (seen.has(server.id)) continue;
+      seen.add(server.id);
+      combined.push(server);
+    }
+    return combined;
+  }, [language, marketCategory, normalizedStoreSearch, troveServers]);
   const marketTotalPages = Math.ceil(filteredMarketServers.length / MCP_STORE_PAGE_SIZE);
   const resolvedMarketPage = marketTotalPages > 0 ? Math.min(marketPage, marketTotalPages) : 1;
   const pagedMarketServers = useMemo(() => {
@@ -343,6 +398,7 @@ export function McpHub({ servers, baseUrl, refresh, notify, confirmRemove }: Mcp
       <section className="art-hub mcp-hub" aria-label={t("mcp.hub.ariaLabel")}>
         <McpHubToolbar
           activeWorkspace={activeWorkspace}
+          installedCount={servers.length}
           operationBusy={operationBusy}
           serviceSearchText={serviceSearchText}
           storeSearchText={storeSearchText}
@@ -353,12 +409,12 @@ export function McpHub({ servers, baseUrl, refresh, notify, confirmRemove }: Mcp
             setMarketCategory(category);
             setMarketPage(1);
           }}
-          onInstallPackageFile={installPackageFile}
           onOpenEditor={setEditor}
         />
         <McpServicesPanel
           hidden={activeWorkspace !== "services"}
           servers={filteredServers}
+          totalCount={servers.length}
           testSnapshots={testSnapshots}
           busyServerId={busyServerId}
           operationBusy={operationBusy}
@@ -376,20 +432,19 @@ export function McpHub({ servers, baseUrl, refresh, notify, confirmRemove }: Mcp
           busyServerId={busyServerId}
           busyMarketplaceId={busyMarketplaceId}
           operationBusy={operationBusy}
-          filteredCount={filteredMarketServers.length}
           totalPages={marketTotalPages}
           currentPage={resolvedMarketPage}
           paginationItems={paginationItems}
           onPageChange={setMarketPage}
           onOpenSource={(marketItem) => void openMarketplaceSource(marketItem)}
-          onConfigure={(marketItem, server) => setEditor({ mode: "install", server, marketItem })}
           onInstall={(marketItem) => void installMarketplaceServer(marketItem)}
           onTest={(server) => void testServer(server)}
         />
         <McpServerDialog
           editor={editor}
-          busy={editorBusy}
+          busy={editorBusy || busyServerId === "__package-install__"}
           onClose={closeEditor}
+          onInstallPackageFile={installPackageFile}
           onSave={async (server) => {
             setEditorBusy(true);
             try {
@@ -400,6 +455,7 @@ export function McpHub({ servers, baseUrl, refresh, notify, confirmRemove }: Mcp
           }}
         />
         <McpCredentialDialog
+          baseUrl={baseUrl}
           server={credentialServer}
           busy={credentialServer ? busyServerId === credentialServer.id : false}
           onClose={closeCredentialDialog}

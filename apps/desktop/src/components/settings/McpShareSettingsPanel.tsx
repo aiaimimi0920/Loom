@@ -1,23 +1,25 @@
-// Outbound MCP Share Token & Cloud Relay settings panel inside Settings -> MCP.
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Checkbox, CopyValue, Field, Input, Notice, Switch } from "@neuro/ui";
+// Outbound HTTP-only MCP Server & Token Sharing card inside Settings -> Loom -> MCP.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button, CopyButton, Input, MultiSelect, Notice, Switch } from "@neuro/ui";
 import { useUiText } from "../../i18n/index.ts";
 import { deleteJson, getJson, postJson, putJson } from "../../services/loomApi/transport";
 import { requestAppConfirmation } from "../feedback/AppFeedback";
 import { SettingsSectionIcon } from "./settingsModel";
 
-type McpShareScope =
+type WireMcpShareScope =
   | "arts:execute"
   | "capabilities:invoke"
   | "screen:read"
   | "devices:control"
   | "projection:control";
 
+type ScopeGroupId = "tools" | "screen_read" | "screen_push" | "devices";
+
 interface ShareTokenSummary {
   id: string;
   label: string;
   tokenPrefix: string;
-  scopes: McpShareScope[];
+  scopes: WireMcpShareScope[];
   createdAtMs: number;
 }
 
@@ -32,18 +34,78 @@ interface CloudRelayStatus {
 
 interface McpShareStatusResponse {
   httpEndpoint: string;
-  stdioCommand: string;
   activeTokenCount: number;
   cloudRelay: CloudRelayStatus;
 }
 
-const SCOPE_OPTIONS: readonly { id: McpShareScope; labelKey: string }[] = [
-  { id: "arts:execute", labelKey: "settings.mcpShare.scope.artsExecute" },
-  { id: "capabilities:invoke", labelKey: "settings.mcpShare.scope.capabilitiesInvoke" },
-  { id: "screen:read", labelKey: "settings.mcpShare.scope.screenRead" },
-  { id: "devices:control", labelKey: "settings.mcpShare.scope.devicesControl" },
-  { id: "projection:control", labelKey: "settings.mcpShare.scope.projectionControl" },
+const SCOPE_GROUPS: readonly {
+  id: ScopeGroupId;
+  labelKey: string;
+  hintKey: string;
+  wireScopes: readonly WireMcpShareScope[];
+}[] = [
+  {
+    id: "tools",
+    labelKey: "settings.mcpShare.scopeGroup.tools",
+    hintKey: "settings.mcpShare.scopeGroup.toolsHint",
+    wireScopes: ["arts:execute", "capabilities:invoke"],
+  },
+  {
+    id: "screen_read",
+    labelKey: "settings.mcpShare.scopeGroup.screenRead",
+    hintKey: "settings.mcpShare.scopeGroup.screenReadHint",
+    wireScopes: ["screen:read"],
+  },
+  {
+    id: "screen_push",
+    labelKey: "settings.mcpShare.scopeGroup.screenPush",
+    hintKey: "settings.mcpShare.scopeGroup.screenPushHint",
+    wireScopes: ["projection:control"],
+  },
+  {
+    id: "devices",
+    labelKey: "settings.mcpShare.scopeGroup.devices",
+    hintKey: "settings.mcpShare.scopeGroup.devicesHint",
+    wireScopes: ["devices:control"],
+  },
 ];
+
+function buildMcpClientJson(endpoint: string, tokenPlaceholder: string): string {
+  return JSON.stringify(
+    {
+      mcpServers: {
+        loom: {
+          url: endpoint,
+          headers: {
+            Authorization: `Bearer ${tokenPlaceholder}`,
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
+}
+
+function buildAiOnboardingPrompt(endpoint: string, tokenPlaceholder: string): string {
+  return [
+    `Connect to my local Loom MCP HTTP server:`,
+    `Endpoint: ${endpoint}`,
+    `Header: Authorization: Bearer ${tokenPlaceholder}`,
+    `mcpServers JSON:`,
+    buildMcpClientJson(endpoint, tokenPlaceholder),
+  ].join("\n");
+}
+
+function formatTokenGroupLabels(scopes: readonly WireMcpShareScope[], t: (key: string) => string): string[] {
+  const result: string[] = [];
+  for (const group of SCOPE_GROUPS) {
+    if (group.wireScopes.some((wire) => scopes.includes(wire))) {
+      result.push(t(group.labelKey));
+    }
+  }
+  return result;
+}
 
 export function McpShareSettingsPanel({ baseUrl, online = true }: { baseUrl: string; online?: boolean }) {
   return <McpShareSession key={`${baseUrl}:${String(online)}`} baseUrl={baseUrl} online={online} />;
@@ -53,11 +115,8 @@ function McpShareSession({ baseUrl, online }: { baseUrl: string; online: boolean
   const { t, tf } = useUiText();
   const [status, setStatus] = useState<McpShareStatusResponse | null>(null);
   const [tokens, setTokens] = useState<ShareTokenSummary[]>([]);
-  const [label, setLabel] = useState(() => t("settings.mcpShare.defaultTokenLabel"));
-  const [selectedScopes, setSelectedScopes] = useState<McpShareScope[]>([
-    "arts:execute",
-    "capabilities:invoke",
-  ]);
+  const [label, setLabel] = useState("");
+  const [selectedGroups, setSelectedGroups] = useState<string[]>(["tools"]);
   const [newlyIssuedToken, setNewlyIssuedToken] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +124,7 @@ function McpShareSession({ baseUrl, online }: { baseUrl: string; online: boolean
   const mutationActive = useRef(false);
   const reloadVersion = useRef(0);
   const busy = busyAction !== null;
+
   const showError = (cause: unknown) => {
     if (mounted.current) setError(cause instanceof Error ? cause.message : String(cause));
   };
@@ -88,19 +148,50 @@ function McpShareSession({ baseUrl, online }: { baseUrl: string; online: boolean
   useEffect(() => {
     mounted.current = true;
     if (online) void reload();
-    return () => { mounted.current = false; ++reloadVersion.current; };
+    return () => {
+      mounted.current = false;
+      ++reloadVersion.current;
+    };
   }, [online, reload]);
 
-  const toggleScope = (scope: McpShareScope) => {
-    setSelectedScopes((prev) =>
-      prev.includes(scope) ? prev.filter((item) => item !== scope) : [...prev, scope],
-    );
-  };
+  const scopeOptions = useMemo(
+    () =>
+      SCOPE_GROUPS.map((group) => ({
+        value: group.id,
+        label: t(group.labelKey),
+        meta: t(group.hintKey),
+      })),
+    [t],
+  );
+
+  const formatScopeSummary = useCallback(
+    (count: number) => {
+      if (count <= 0) return t("settings.mcpShare.scopeSelectLabel");
+      if (count >= SCOPE_GROUPS.length) return t("settings.mcpShare.scopeAllSelected");
+      const labels = SCOPE_GROUPS.filter((group) => selectedGroups.includes(group.id)).map((group) =>
+        t(group.labelKey),
+      );
+      if (labels.length <= 2) {
+        return tf("settings.mcpShare.scopeSelectedSummary", {
+          scopes: labels.join(t("mcp.listSeparator")),
+        });
+      }
+      return tf("settings.mcpShare.scopeCountSummary", { count: labels.length });
+    },
+    [selectedGroups, t, tf],
+  );
 
   const handleCreateToken = async () => {
-    if (mutationActive.current || !label.trim() || selectedScopes.length === 0) {
-      return;
-    }
+    if (mutationActive.current || selectedGroups.length === 0) return;
+    const wireScopes = Array.from(
+      new Set(
+        SCOPE_GROUPS.filter((group) => selectedGroups.includes(group.id)).flatMap(
+          (group) => group.wireScopes,
+        ),
+      ),
+    );
+    if (wireScopes.length === 0) return;
+    const tokenLabel = label.trim() || t("settings.mcpShare.defaultTokenLabel");
     mutationActive.current = true;
     setBusyAction("create");
     setError(null);
@@ -108,10 +199,11 @@ function McpShareSession({ baseUrl, online }: { baseUrl: string; online: boolean
       const created = await postJson<{ token: string; summary: ShareTokenSummary }>(
         baseUrl,
         "/v1/mcp-share/tokens",
-        { label: label.trim(), scopes: selectedScopes },
+        { label: tokenLabel, scopes: wireScopes },
       );
       if (!mounted.current) return;
       setNewlyIssuedToken(created.token);
+      setLabel("");
       await reload();
     } catch (cause) {
       showError(cause);
@@ -150,11 +242,9 @@ function McpShareSession({ baseUrl, online }: { baseUrl: string; online: boolean
     }
   };
 
-  const handleRelayPatch = async (patch: Partial<CloudRelayStatus>) => {
-    if (!status || mutationActive.current) {
-      return;
-    }
-    const next = { ...status.cloudRelay, ...patch };
+  const handleRelayToggle = async (checked: boolean) => {
+    if (!status || mutationActive.current) return;
+    const next = { ...status.cloudRelay, enabled: checked, exposeMcp: checked };
     mutationActive.current = true;
     setBusyAction("relay");
     setError(null);
@@ -166,9 +256,8 @@ function McpShareSession({ baseUrl, online }: { baseUrl: string; online: boolean
         exposeProjectionRelay: next.exposeProjectionRelay,
       });
       if (mounted.current) {
-        // A failed follow-up GET must not roll back the baseline of the next PUT.
         ++reloadVersion.current;
-        setStatus((current) => current ? { ...current, cloudRelay: saved } : current);
+        setStatus((current) => (current ? { ...current, cloudRelay: saved } : current));
         await reload();
       }
     } catch (cause) {
@@ -180,137 +269,157 @@ function McpShareSession({ baseUrl, online }: { baseUrl: string; online: boolean
   };
 
   const httpEndpoint = status?.httpEndpoint ?? `${baseUrl}/mcp`;
-  const stdioCommand = status?.stdioCommand ?? "loom mcp-stdio";
+  const relayChecked = Boolean(status?.cloudRelay.enabled && status?.cloudRelay.exposeMcp);
+  const placeholderOrToken = newlyIssuedToken ?? "<YOUR_LOOM_TOKEN>";
 
   return (
-    <section className="settings-mcp-panel settings-mcp-share-panel" data-setting-id="mcp-share" tabIndex={-1} aria-label={t("settings.mcpShare.panelAria")}>
+    <section
+      className="settings-mcp-panel settings-mcp-share-panel"
+      data-setting-id="mcp-share"
+      tabIndex={-1}
+      aria-label={t("settings.mcpShare.panelAria")}
+    >
       <header className="settings-mcp-panel__header settings-group-band">
         <span className="settings-group-band__title">
           <SettingsSectionIcon kind="mcp" />
           <strong>{t("settings.mcpShare.header")}</strong>
         </span>
-      </header>
-      {error ? <Notice tone="danger" role="alert">{error}</Notice> : null}
-      <div className="settings-network-row settings-network-row--stacked">
-        <div className="settings-network-row__label">
-          <strong>{t("settings.mcpShare.endpointsTitle")}</strong>
-        </div>
-        <div className="settings-mcp-share__endpoints">
-          <div className="settings-mcp-share__endpoint">
-            <span>{t("settings.mcpShare.httpEndpointLabel")}</span>
-            <CopyValue
-              value={httpEndpoint}
-              label={tf("common.copyFieldAria", { label: t("settings.mcpShare.httpEndpointLabel") })}
-              copiedLabel={t("common.copied")}
-              errorLabel={t("common.copyFailed")}
-            />
-          </div>
-          <div className="settings-mcp-share__endpoint">
-            <span>{t("settings.mcpShare.stdioCommandLabel")}</span>
-            <CopyValue
-              value={stdioCommand}
-              label={tf("common.copyFieldAria", { label: t("settings.mcpShare.stdioCommandLabel") })}
-              copiedLabel={t("common.copied")}
-              errorLabel={t("common.copyFailed")}
-            />
-          </div>
-        </div>
-      </div>
-
-      <div className="settings-network-row">
-        <div className="settings-network-row__label">
-          <strong>{t("settings.mcpShare.cloudRelayTitle")}</strong>
-        </div>
-        <Switch
-          className="settings-general-toggle"
-          aria-label={t("settings.mcpShare.enableCloudRelayAria")}
-          checked={Boolean(status?.cloudRelay.enabled)}
-          disabled={busy || !status}
-          onChange={(event) => void handleRelayPatch({ enabled: event.target.checked })}
-        />
-      </div>
-
-      {status?.cloudRelay.enabled ? (
-        <div className="settings-network-row">
-          <div className="settings-network-row__label">
-            <strong>{t("settings.mcpShare.exposeMcpTitle")}</strong>
-          </div>
+        <div className="settings-mcp-share__relay-toggle">
+          <span>{t("settings.mcpShare.cloudRelayShort")}</span>
           <Switch
-            className="settings-general-toggle"
-            aria-label={t("settings.mcpShare.exposeMcpTitle")}
-            checked={Boolean(status.cloudRelay.exposeMcp)}
-            disabled={busy}
-            onChange={(event) => void handleRelayPatch({ exposeMcp: event.target.checked })}
+            aria-label={t("settings.mcpShare.enableCloudRelayAria")}
+            checked={relayChecked}
+            disabled={busy || !status}
+            onChange={(event) => void handleRelayToggle(event.target.checked)}
           />
         </div>
-      ) : null}
+      </header>
 
-      <div className="settings-network-row settings-network-row--stacked">
-        <div className="settings-network-row__label">
-          <strong>{t("settings.mcpShare.scopeTokenTitle")}</strong>
+      {error ? <Notice tone="danger" role="alert">{error}</Notice> : null}
+
+      <div className="settings-network-row">
+        <div className="settings-mcp-share__endpoint-inline">
+          <strong>{t("settings.mcpShare.endpointRowLabel")}</strong>
+          <code className="settings-mcp-share__endpoint-code">{httpEndpoint}</code>
         </div>
-        <div className="settings-mcp-share__scopes" role="group" aria-label={t("settings.mcpShare.scopeTokenTitle")}>
-          {SCOPE_OPTIONS.map((opt) => (
-            <Checkbox
-              key={opt.id}
-              label={t(opt.labelKey)}
-              checked={selectedScopes.includes(opt.id)}
-              disabled={busy}
-              onChange={() => toggleScope(opt.id)}
-            />
-          ))}
-        </div>
-        <div className="settings-mcp-share__issue">
-          <Field label={t("settings.mcpShare.tokenLabelAria")}>
-            <Input
-              value={label}
-              disabled={busy}
-              placeholder={t("settings.mcpShare.tokenLabelPlaceholder")}
-              onChange={(event) => setLabel(event.target.value)}
-            />
-          </Field>
-          <Button
-            loading={busyAction === "create"}
-            disabled={busy || !label.trim() || selectedScopes.length === 0}
-            onClick={() => void handleCreateToken()}
+        <div className="settings-network-row__actions">
+          <CopyButton
+            compact
+            label={t("settings.mcpShare.copyJson")}
+            copiedLabel={t("common.copied")}
+            errorLabel={t("common.copyFailed")}
+            onCopy={() => navigator.clipboard.writeText(buildMcpClientJson(httpEndpoint, placeholderOrToken))}
           >
-            {t("settings.mcpShare.createToken")}
-          </Button>
+            {t("settings.mcpShare.copyJson")}
+          </CopyButton>
+          <CopyButton
+            compact
+            label={t("settings.mcpShare.copyForAi")}
+            copiedLabel={t("common.copied")}
+            errorLabel={t("common.copyFailed")}
+            onCopy={() => navigator.clipboard.writeText(buildAiOnboardingPrompt(httpEndpoint, placeholderOrToken))}
+          >
+            {t("settings.mcpShare.copyForAi")}
+          </CopyButton>
+          <CopyButton
+            compact
+            label={t("settings.mcpShare.copyEndpoint")}
+            copiedLabel={t("common.copied")}
+            errorLabel={t("common.copyFailed")}
+            onCopy={() => navigator.clipboard.writeText(httpEndpoint)}
+          >
+            {t("settings.mcpShare.copyEndpoint")}
+          </CopyButton>
         </div>
+      </div>
+
+      <div className="settings-mcp-share__composer">
+        <Input
+          aria-label={t("settings.mcpShare.tokenLabelAria")}
+          value={label}
+          maxLength={80}
+          disabled={busy}
+          placeholder={t("settings.mcpShare.tokenNotePlaceholder")}
+          onChange={(event) => setLabel(event.target.value)}
+        />
+        <MultiSelect
+          compact
+          className="settings-mcp-share__scope-picker"
+          label={t("settings.mcpShare.scopeSelectLabel")}
+          options={scopeOptions}
+          values={selectedGroups}
+          disabled={busy}
+          formatSummary={formatScopeSummary}
+          onValuesChange={setSelectedGroups}
+        />
+        <Button
+          compact
+          variant="primary"
+          loading={busyAction === "create"}
+          disabled={busy || selectedGroups.length === 0}
+          onClick={() => void handleCreateToken()}
+        >
+          {t("settings.mcpShare.createToken")}
+        </Button>
       </div>
 
       {newlyIssuedToken ? (
-        <Notice tone="warning" role="status" className="settings-mcp-share__issued">
-          <strong>{t("settings.mcpShare.newlyIssuedTitle")}</strong>
-          <CopyValue
-            value={newlyIssuedToken}
-            label={t("common.copy")}
-            copiedLabel={t("common.copied")}
-            errorLabel={t("common.copyFailed")}
-          />
-        </Notice>
+        <div className="settings-mcp-share__issued-banner">
+          <code>{newlyIssuedToken}</code>
+          <div className="settings-network-row__actions">
+            <CopyButton
+              compact
+              label={t("settings.mcpShare.copyTokenJson")}
+              copiedLabel={t("common.copied")}
+              errorLabel={t("common.copyFailed")}
+              onCopy={() => navigator.clipboard.writeText(buildMcpClientJson(httpEndpoint, newlyIssuedToken))}
+            >
+              {t("settings.mcpShare.copyTokenJson")}
+            </CopyButton>
+            <CopyButton
+              compact
+              label={t("settings.mcpShare.copyForAi")}
+              copiedLabel={t("common.copied")}
+              errorLabel={t("common.copyFailed")}
+              onCopy={() => navigator.clipboard.writeText(buildAiOnboardingPrompt(httpEndpoint, newlyIssuedToken))}
+            >
+              {t("settings.mcpShare.copyForAi")}
+            </CopyButton>
+            <CopyButton
+              compact
+              label={t("settings.mcpShare.copyRawToken")}
+              copiedLabel={t("common.copied")}
+              errorLabel={t("common.copyFailed")}
+              onCopy={() => navigator.clipboard.writeText(newlyIssuedToken)}
+            >
+              {t("settings.mcpShare.copyRawToken")}
+            </CopyButton>
+          </div>
+        </div>
       ) : null}
 
-      {tokens.map((tok) => (
-        <div key={tok.id} className="settings-network-row">
-          <div className="settings-network-row__label">
-            <strong>
-              {tok.label} (<code>{tok.tokenPrefix}…</code>)
-            </strong>
-            <span>{tf("settings.mcpShare.tokenScopes", { scopes: tok.scopes.join(", ") })}</span>
+      {tokens.map((tok) => {
+        const scopeLabels = formatTokenGroupLabels(tok.scopes, t);
+        return (
+          <div key={tok.id} className="settings-mcp-share__token-row">
+            <div className="settings-mcp-share__token-meta">
+              <span className="settings-mcp-share__token-dot" aria-hidden="true" />
+              <strong>{tok.label}</strong>
+              <code>{tok.tokenPrefix}…</code>
+              <span>{scopeLabels.join(" · ")}</span>
+            </div>
+            <Button
+              compact
+              variant="danger"
+              loading={busyAction === `revoke:${tok.id}`}
+              disabled={busy}
+              onClick={() => void handleRevoke(tok)}
+            >
+              {t("settings.mcpShare.revoke")}
+            </Button>
           </div>
-          <Button
-            compact
-            variant="danger"
-            className="settings-general-toggle"
-            loading={busyAction === `revoke:${tok.id}`}
-            disabled={busy}
-            onClick={() => void handleRevoke(tok)}
-          >
-            {t("settings.mcpShare.revoke")}
-          </Button>
-        </div>
-      ))}
+        );
+      })}
     </section>
   );
 }

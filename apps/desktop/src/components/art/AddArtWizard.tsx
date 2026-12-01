@@ -1,4 +1,4 @@
-// Coordinates the multi-mode Art authoring wizard.
+// Streamlined 4-mode Art creation wizard with auto-derived slug and automatic MCP tool discovery.
 import {
   Button,
   Disclosure,
@@ -58,12 +58,9 @@ export function AddArtWizard({
     command,
     credentialNames,
     description,
-    discoverMcpTools,
     frameworkValues,
     importRawCommand,
-    inferScriptPorts,
     inputPorts,
-    mcpArgumentsText,
     mcpDiscoveryBusy,
     mcpServerId,
     mcpToolLabel,
@@ -74,24 +71,18 @@ export function AddArtWizard({
     outputPorts,
     paramPorts,
     rawCommandText,
-    readScriptArtJson,
     readScriptSource,
-    repositoryName,
-    scriptArtJsonPath,
     scriptEntryKind,
     scriptSourceCode,
-    scriptSourceDirectory,
     scriptSourcePath,
     selectWorkflowPreviewNode,
     selectedFrameworkReady,
-    selectedMcpSchemaToolName,
     selectedMode,
     setArgsText,
     setCommand,
     setDescription,
     setFrameworkValues,
     setInputPorts,
-    setMcpArgumentsText,
     setMcpServerId,
     setMcpToolName,
     setMode,
@@ -99,11 +90,8 @@ export function AddArtWizard({
     setOutputPorts,
     setParamPorts,
     setRawCommandText,
-    setRepositoryName,
-    setScriptArtJsonPath,
     setScriptEntryKind,
     setScriptSourceCode,
-    setScriptSourceDirectory,
     setScriptSourcePath,
     setSelectedMcpSchemaToolName,
     setWorkflowGraph,
@@ -113,7 +101,6 @@ export function AddArtWizard({
     setWorkflowPreviewRequiredNodes,
     sourceBusyAction,
     submit,
-    useSelectedMcpToolSchema,
     wizardMessage,
     workflowId,
     workflowInterfaceAppliedRef,
@@ -149,25 +136,12 @@ export function AddArtWizard({
       >
         <div className="art-creator-panel__scroll">
           <div className="art-creator-identity">
-            <Field label={t("art.wizard.field.repositoryName")}>
-              <Input
-                value={repositoryName}
-                onChange={(event) => setRepositoryName(event.target.value)}
-                placeholder={`${mode}-my-art`}
-              />
+            <Field label={t("art.edit.field.name")}>
+              <Input value={name} onChange={(event) => setName(event.target.value)} />
             </Field>
-            <Field label={t("art.wizard.field.artName")}>
-              <Input value={name} onChange={(event) => setName(event.target.value)} placeholder={selectedMode.title} />
+            <Field label={t("art.edit.field.description")}>
+              <Input value={description} onChange={(event) => setDescription(event.target.value)} />
             </Field>
-            <div className="art-creator-identity__description">
-              <Field label={t("art.edit.field.description")}>
-                <Input
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  placeholder={selectedMode.subtitle}
-                />
-              </Field>
-            </div>
           </div>
 
           <TabPanel className="art-creator-config" value={mode}>
@@ -186,57 +160,30 @@ export function AddArtWizard({
                   </Select>
                 </Field>
                 <Field label={t("art.wizard.mcp.tool")}>
-                  <Input
-                    value={mcpToolName}
-                    onChange={(event) => setMcpToolName(event.target.value)}
-                    placeholder="search"
-                  />
-                </Field>
-                <div className="art-creator-field--wide">
-                  <Field label={t("art.wizard.mcp.defaultArguments")}>
-                    <Textarea
-                      compact
-                      value={mcpArgumentsText}
-                      onChange={(event) => setMcpArgumentsText(event.target.value)}
-                      spellCheck={false}
+                  {mcpTools.length > 0 ? (
+                    <Select
+                      value={mcpToolName}
+                      disabled={mcpDiscoveryBusy}
+                      aria-label={t("art.wizard.mcp.discoveredToolsAria")}
+                      onChange={(event) => setSelectedMcpSchemaToolName(event.target.value)}
+                    >
+                      {mcpTools.map((tool, index) => {
+                        const label = mcpToolLabel(tool);
+                        return (
+                          <option key={`${label}-${index}`} value={label}>
+                            {label}
+                          </option>
+                        );
+                      })}
+                    </Select>
+                  ) : (
+                    <Input
+                      value={mcpToolName}
+                      disabled={mcpDiscoveryBusy}
+                      onChange={(event) => setMcpToolName(event.target.value)}
                     />
-                  </Field>
-                </div>
-                <div className="art-creator-inline-action">
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={discoverMcpTools}
-                    loading={mcpDiscoveryBusy}
-                    disabled={mcpDiscoveryBusy}
-                  >
-                    {t("art.wizard.mcp.discoverTools")}
-                  </Button>
-                  <Select
-                    value={selectedMcpSchemaToolName}
-                    onChange={(event) => setSelectedMcpSchemaToolName(event.target.value)}
-                    disabled={!mcpTools.length}
-                    aria-label={t("art.wizard.mcp.discoveredToolsAria")}
-                  >
-                    <option value="">{t("art.wizard.mcp.selectDiscoveredTool")}</option>
-                    {mcpTools.map((tool, index) => {
-                      const label = mcpToolLabel(tool);
-                      return (
-                        <option key={`${label}-${index}`} value={label}>
-                          {label}
-                        </option>
-                      );
-                    })}
-                  </Select>
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={useSelectedMcpToolSchema}
-                    disabled={!selectedMcpSchemaToolName}
-                  >
-                    {t("art.wizard.mcp.useSchema")}
-                  </Button>
-                </div>
+                  )}
+                </Field>
               </div>
             ) : null}
 
@@ -261,7 +208,6 @@ export function AddArtWizard({
                           <Input
                             value={scriptSourcePath}
                             onChange={(event) => setScriptSourcePath(event.target.value)}
-                            placeholder="C:\\path\\to\\main.py"
                           />
                         </Field>
                         <Button
@@ -275,66 +221,21 @@ export function AddArtWizard({
                         </Button>
                       </div>
                     </div>
-                    <div className="art-creator-field--wide">
-                      <div className="art-creator-path-row">
-                        <Field label={t("art.wizard.script.artJsonOptional")}>
-                          <Input
-                            value={scriptArtJsonPath}
-                            onChange={(event) => setScriptArtJsonPath(event.target.value)}
-                            placeholder="C:\\path\\to\\art.json"
-                          />
-                        </Field>
-                        <Button
-                          variant="secondary"
-                          type="button"
-                          onClick={readScriptArtJson}
-                          loading={sourceBusyAction === "art-json"}
-                          disabled={Boolean(sourceBusyAction)}
-                        >
-                          {t("art.wizard.script.read")}
-                        </Button>
-                      </div>
-                    </div>
                     <div className="art-creator-field--full">
                       <Field label={t("art.wizard.script.sourceCode")}>
                         <Textarea
                           className="art-script-source"
                           value={scriptSourceCode}
                           onChange={(event) => setScriptSourceCode(event.target.value)}
-                          placeholder="def run(args): ..."
                           spellCheck={false}
                         />
                       </Field>
                     </div>
-                    <div className="art-creator-inline-action">
-                      <Button
-                        variant="secondary"
-                        type="button"
-                        onClick={inferScriptPorts}
-                        loading={sourceBusyAction === "infer"}
-                        disabled={Boolean(sourceBusyAction)}
-                      >
-                        {t("art.wizard.script.inferPorts")}
-                      </Button>
-                    </div>
                   </div>
                 ) : (
                   <div className="art-creator-fields">
-                    <div className="art-creator-field--wide">
-                      <Field label={t("art.wizard.script.resourceDirOptional")}>
-                        <Input
-                          value={scriptSourceDirectory}
-                          onChange={(event) => setScriptSourceDirectory(event.target.value)}
-                          placeholder="C:\\path\\to\\package"
-                        />
-                      </Field>
-                    </div>
                     <Field label={t("art.wizard.script.runtimeCommand")}>
-                      <Input
-                        value={command}
-                        onChange={(event) => setCommand(event.target.value)}
-                        placeholder="runtime/source/tool.exe"
-                      />
+                      <Input value={command} onChange={(event) => setCommand(event.target.value)} />
                     </Field>
                     <Field label={t("art.wizard.script.argsPerLine")}>
                       <Textarea compact value={argsText} onChange={(event) => setArgsText(event.target.value)} />
@@ -345,7 +246,6 @@ export function AddArtWizard({
                           <Input
                             value={rawCommandText}
                             onChange={(event) => setRawCommandText(event.target.value)}
-                            placeholder="ffmpeg -i {{inputs.image.path}} {{outputs.result.path}}"
                           />
                         </Field>
                         <Button variant="secondary" type="button" onClick={importRawCommand}>
@@ -417,7 +317,7 @@ export function AddArtWizard({
               <span className="art-creator-ports__title">
                 {t("art.wizard.ports.title")}{" "}
                 <small>
-                  {inputPorts.length} / {paramPorts.length} / {outputPorts.length}
+                  ({inputPorts.length} / {outputPorts.length})
                 </small>
               </span>
             }
@@ -449,7 +349,7 @@ export function AddArtWizard({
             type="submit"
             disabled={busy || Boolean(sourceBusyAction) || !selectedFrameworkReady}
           >
-            {t("art.action.createArt")}
+            {t("art.action.createShort")}
           </Button>
         </div>
       </form>

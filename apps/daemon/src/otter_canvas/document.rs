@@ -1,4 +1,5 @@
 impl OtterCanvasDocument {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn read(session_path: &Path) -> Result<Self, OtterCanvasError> {
         let Some((bytes, root)) = read_session_value(session_path)? else {
             return Ok(Self::missing());
@@ -24,6 +25,7 @@ impl OtterCanvasDocument {
         let mut preview_versions = Vec::new();
         let mut node_ids = HashSet::new();
         let mut raw_nodes = HashMap::new();
+        let mut raw_port_hints = HashMap::new();
         let mut nodes = Vec::new();
 
         let canvas_source = otter_canvas_source(&root);
@@ -95,7 +97,9 @@ impl OtterCanvasDocument {
                 .unwrap_or(Value::Null);
             let result_candidates = node_result_candidates(raw_node);
             let selected_result_index = node_selected_result_index(raw_node, &params);
+            let group_id = node_string(raw_node, "groupId");
 
+            raw_port_hints.insert(id.clone(), extract_raw_node_port_hints(raw_node));
             raw_nodes.insert(id.clone(), raw_node.clone());
 
             nodes.push(OtterCanvasNode {
@@ -120,6 +124,9 @@ impl OtterCanvasDocument {
                 params,
                 result_candidates,
                 selected_result_index,
+                group_id,
+                input_ports: Vec::new(),
+                output_ports: Vec::new(),
             });
         }
         nodes.sort_by(|left, right| left.id.cmp(&right.id));
@@ -167,6 +174,7 @@ impl OtterCanvasDocument {
             });
         }
         edges.sort_by(|left, right| left.id.cmp(&right.id));
+        sync_ports_and_edges(&mut nodes, &mut edges, Some(&raw_port_hints));
 
         let mut preview_cache = HashMap::new();
         let image_inputs = connected_image_inputs(&session_links);
@@ -221,6 +229,8 @@ impl OtterCanvasDocument {
                 .unwrap_or_default();
         }
 
+        let coordinate_space = parse_coordinate_space(&root);
+        let groups = parse_canvas_groups(&root);
         let snapshot = OtterCanvasSnapshot {
             available: true,
             revision: revision_for(&bytes, &preview_versions),
@@ -233,8 +243,10 @@ impl OtterCanvasDocument {
         };
         Self {
             snapshot,
+            groups,
             preview_sources,
             preview_roots,
+            coordinate_space,
         }
     }
 
@@ -468,8 +480,10 @@ impl OtterCanvasDocument {
                 edges: Vec::new(),
                 warnings: Vec::new(),
             },
+            groups: Vec::new(),
             preview_sources: HashMap::new(),
             preview_roots: Vec::new(),
+            coordinate_space: OtterCoordinateSpace::default(),
         }
     }
 }

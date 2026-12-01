@@ -1,7 +1,7 @@
 import { currentLanguage, uiText, uiTextFor } from "../i18n/index.ts";
 import type { ArtStoreEntry, LoomFramework, LoomToolDefinition } from "./loomApi";
 
-export type ArtWorkspaceId = "registry" | "store" | "security";
+export type ArtWorkspaceId = "registry" | "store";
 
 export interface ArtWorkspaceItem {
   id: ArtWorkspaceId;
@@ -37,12 +37,6 @@ export const artWorkspaceItems: ArtWorkspaceItem[] = [
     id: "store",
     get label() {
       return uiText("art.workspace.store");
-    },
-  },
-  {
-    id: "security",
-    get label() {
-      return uiText("art.workspace.security");
     },
   },
 ];

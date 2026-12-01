@@ -128,6 +128,8 @@ fn device_session_route_allowed(method: &str, path: &str) -> bool {
         || (method == "POST" && path == "/v1/cloud-relay/projection/send")
         || (method == "POST"
             && path_id_with_suffix(path, "/v1/otter-sync/devices/", "/state").is_some())
+        || (method == "POST"
+            && path_id_with_suffix(path, "/v1/otter-sync/devices/", "/canvas").is_some())
     {
         return true;
     }

@@ -136,6 +136,13 @@
   gap: 6px 12px;
 }
 
+.neuro-root .n-toast-stack {
+  top: calc(var(--shell-titlebar-height, 46px) + 12px);
+  right: 16px;
+  bottom: auto;
+  z-index: 110;
+}
+
 .neuro-root .n-dialog {
   padding: 18px 20px;
   border-radius: 8px;

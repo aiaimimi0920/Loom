@@ -100,7 +100,24 @@ fn has_meaningful_image_edit_state(node: &Value) -> bool {
         .unwrap_or(false)
 }
 
+fn sticker_accepts_upstream_without_local_edits(node: &Value) -> bool {
+    let Some(prop) = node.get("stickerEditPropagation") else {
+        return false;
+    };
+    prop.get("acceptUpstream")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        && !prop
+            .get("locallyEdited")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+}
+
 fn sticker_requires_local_baked_preview(node: &Value) -> bool {
+    if sticker_accepts_upstream_without_local_edits(node) && node_preview_only_sources(node).is_empty()
+    {
+        return false;
+    }
     sticker_annotation_count(node) > 0
         || node_string(node, "rasterizedAnnotationLayerSrc").is_some()
         || has_meaningful_image_edit_state(node)
@@ -146,8 +163,39 @@ fn node_src_fallback_sources(node: &Value) -> Vec<String> {
 // absolute path, or a clean `filePath` field. Return every candidate in
 // preference order (a preview-sized image first, then the full image, then the
 // raw file path) so the caller can pick the first that resolves to a real file.
+fn node_output_image_sources(node: &Value) -> Vec<String> {
+    let mut sources = Vec::new();
+    let collect_from_map = |map: &serde_json::Map<String, Value>, out: &mut Vec<String>| {
+        for preferred in ["output", "output_image", "image", "result"] {
+            if let Some(val) = map.get(preferred) {
+                push_normalized_preview_source(out, non_empty_string(Some(val)));
+            }
+        }
+        let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        for key in keys {
+            push_normalized_preview_source(out, non_empty_string(map.get(key)));
+        }
+    };
+    if let Some(outputs) = node.get("outputs").and_then(Value::as_object) {
+        collect_from_map(outputs, &mut sources);
+    }
+    if let Some(outputs) = node_data(node)
+        .and_then(|data| data.get("outputs"))
+        .and_then(Value::as_object)
+    {
+        collect_from_map(outputs, &mut sources);
+    }
+    sources
+}
+
 fn node_preview_sources(node: &Value) -> Vec<String> {
     let mut sources = node_preview_only_sources(node);
+    for source in node_output_image_sources(node) {
+        if !sources.contains(&source) {
+            sources.push(source);
+        }
+    }
     for source in node_src_fallback_sources(node) {
         if !sources.contains(&source) {
             sources.push(source);

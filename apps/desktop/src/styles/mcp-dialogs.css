@@ -1,24 +1,12 @@
-/* Owns MCP store actions, server dialogs, busy state motion, responsive layout, and final color-scheme contract. */
-
-.mcp-store-card__source-action {
-  margin-right: auto;
-}
-
+/* Owns compact MCP add/edit and credential dialogs plus store pagination. */
 .mcp-hub__pagination {
   display: flex;
   min-width: 0;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 8px;
   border-top: 1px solid var(--loom-theme-line);
-  padding-top: 12px;
-}
-
-.mcp-hub__pagination-summary {
-  flex: 0 0 auto;
-  color: var(--loom-theme-muted);
-  font-size: 0.75rem;
-  font-weight: 500;
+  padding-top: 10px;
 }
 
 .mcp-hub__pagination-controls {
@@ -40,13 +28,16 @@
   grid-column: 1 / -1;
 }
 
-/* Application-owned dimensions and form scrolling; the standard dialog owns its skin. */
 .n-dialog.loom-mcp-dialog {
   display: flex;
   flex-direction: column;
-  width: min(780px, calc(100vw - 32px));
-  max-height: min(760px, calc(100dvh - 32px));
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(640px, calc(100dvh - 32px));
   overflow: hidden;
+}
+
+.n-dialog.loom-mcp-credential-dialog {
+  width: min(440px, calc(100vw - 32px));
 }
 
 .loom-mcp-dialog > .n-dialog-description {
@@ -56,6 +47,23 @@
   font-size: 0.74rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.mcp-dialog-mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
+.mcp-dialog-package-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 16px;
+  border: 1px dashed var(--loom-theme-line);
+  border-radius: 6px;
 }
 
 .mcp-server-dialog__form {
@@ -70,12 +78,11 @@
   display: grid;
   min-height: 0;
   align-content: start;
-  gap: 12px;
+  gap: 10px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-right: 5px;
-  scrollbar-color: color-mix(in srgb, var(--loom-theme-text) 28%, transparent) transparent;
+  padding-right: 4px;
   scrollbar-width: thin;
 }
 
@@ -83,57 +90,34 @@
   display: grid;
   min-width: 0;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .loom-mcp-dialog textarea {
-  min-height: 126px;
+  min-height: 76px;
   resize: vertical;
-}
-
-.mcp-server-dialog__credential {
-  display: grid;
-  gap: 8px;
-  border-bottom: 1px solid var(--loom-theme-line);
-  padding: 0 0 12px;
 }
 
 .mcp-server-dialog__actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 8px;
   border-top: 1px solid var(--loom-theme-line);
-  padding-top: 12px;
+  padding-top: 10px;
+}
+
+.mcp-server-dialog__actions--spread {
+  justify-content: space-between;
+}
+
+.mcp-server-dialog__actions-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 @media (max-width: 720px) {
-  .mcp-hub__toolbar {
-    align-items: stretch;
-  }
-
-  .mcp-hub__toolbar-primary {
-    align-self: center;
-  }
-
-  .mcp-hub__toolbar-actions {
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-  }
-
-  .mcp-hub__toolbar-actions .mcp-hub__search {
-    flex: 1 1 150px;
-  }
-
-  .mcp-hub__pagination {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .mcp-hub__pagination-controls {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
   .mcp-server-dialog__grid {
     grid-template-columns: 1fr;
   }

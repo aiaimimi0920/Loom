@@ -139,9 +139,13 @@ fn forward(
             },
             remote,
         )
-        .bearer_auth(token)
-        .header("X-Download-Ticket", ticket)
         .timeout(Duration::from_secs(30));
+    if !token.is_empty() {
+        request = request.bearer_auth(token);
+    }
+    if !ticket.is_empty() {
+        request = request.header("X-Download-Ticket", ticket);
+    }
     for line in lines {
         if let Some((name, value)) = line.split_once(':') {
             if name.eq_ignore_ascii_case("range") || name.eq_ignore_ascii_case("if-range") {

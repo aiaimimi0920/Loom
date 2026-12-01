@@ -154,6 +154,7 @@ export function useAddArtWizardController({
     useSelectedMcpToolSchema,
   } = useArtMcpDiscovery({
     baseUrl,
+    mode,
     mcpServers,
     mcpServerId,
     mcpToolName,

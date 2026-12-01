@@ -1,9 +1,7 @@
-// Owns MCP workspace navigation, search/filter controls and package selection.
-
-import { useRef } from "react";
+// Owns streamlined single-row MCP workspace navigation, conditional search, and unified Add trigger.
 import { Button, Input, Select, Tab, TabList } from "@neuro/ui";
 
-import { uiText, useUiText } from "../../i18n/index.ts";
+import { useUiText } from "../../i18n/index.ts";
 import type { LoomMcpServer } from "../../services/loomApi";
 import {
   MCP_MARKET_CATEGORIES,
@@ -12,11 +10,11 @@ import {
 } from "../../services/mcpMarketplace";
 import type { McpEditorState, McpWorkspaceId } from "./McpHubTypes";
 
-const createRemoteMcpDraft = (): LoomMcpServer => ({
-  id: `remote-mcp-${Date.now().toString(36)}`,
-  name: uiText("mcp.draft.remoteName"),
+const createMcpDraft = (): LoomMcpServer => ({
+  id: "",
+  name: "",
   description: "",
-  transport: "streamable-http",
+  transport: "stdio",
   command: "",
   args: [],
   env: {},
@@ -25,21 +23,9 @@ const createRemoteMcpDraft = (): LoomMcpServer => ({
   enabled: true,
 });
 
-const createLocalMcpDraft = (): LoomMcpServer => ({
-  id: "local-mcp-server",
-  name: uiText("mcp.draft.localName"),
-  description: "",
-  transport: "stdio",
-  command: "npx",
-  args: ["-y", "@modelcontextprotocol/server-memory"],
-  env: {},
-  url: "",
-  headers: {},
-  enabled: true,
-});
-
 interface McpHubToolbarProps {
   activeWorkspace: McpWorkspaceId;
+  installedCount: number;
   operationBusy: boolean;
   serviceSearchText: string;
   storeSearchText: string;
@@ -47,12 +33,12 @@ interface McpHubToolbarProps {
   onServiceSearchChange: (value: string) => void;
   onStoreSearchChange: (value: string) => void;
   onMarketCategoryChange: (category: McpMarketCategory | "All") => void;
-  onInstallPackageFile: (file: File) => Promise<void>;
   onOpenEditor: (editor: McpEditorState) => void;
 }
 
 export function McpHubToolbar({
   activeWorkspace,
+  installedCount,
   operationBusy,
   serviceSearchText,
   storeSearchText,
@@ -60,13 +46,12 @@ export function McpHubToolbar({
   onServiceSearchChange,
   onStoreSearchChange,
   onMarketCategoryChange,
-  onInstallPackageFile,
   onOpenEditor,
 }: McpHubToolbarProps) {
-  const { t } = useUiText();
-  const packageFileInputRef = useRef<HTMLInputElement | null>(null);
+  const { t, tf } = useUiText();
+  const showServiceSearch = installedCount >= 6 || Boolean(serviceSearchText);
   const workspaceItems: Array<{ id: McpWorkspaceId; label: string }> = [
-    { id: "services", label: t("mcp.workspace.services") },
+    { id: "services", label: tf("mcp.workspace.servicesCount", { count: installedCount }) },
     { id: "store", label: t("mcp.workspace.store") },
   ];
 
@@ -82,83 +67,58 @@ export function McpHubToolbar({
 
       <div className="framework-filter mcp-hub__toolbar">
         <div className="framework-filter__actions mcp-hub__toolbar-actions">
-          <Input
-            compact
-            className="mcp-hub__search"
-            type="search"
-            aria-label={
-              activeWorkspace === "services" ? t("mcp.toolbar.searchServicesAria") : t("mcp.toolbar.searchStoreAria")
-            }
-            placeholder={
-              activeWorkspace === "services"
-                ? t("mcp.toolbar.searchServicesPlaceholder")
-                : t("mcp.toolbar.searchStorePlaceholder")
-            }
-            value={activeWorkspace === "services" ? serviceSearchText : storeSearchText}
-            onChange={(event) =>
-              activeWorkspace === "services"
-                ? onServiceSearchChange(event.target.value)
-                : onStoreSearchChange(event.target.value)
-            }
-          />
-          {activeWorkspace === "store" ? (
-            <Select
-              compact
-              className="mcp-hub__category"
-              aria-label={t("mcp.toolbar.categoryAria")}
-              value={marketCategory}
-              onChange={(event) => onMarketCategoryChange(event.target.value as McpMarketCategory | "All")}
-            >
-              <option value="All">{t("mcp.category.all")}</option>
-              {MCP_MARKET_CATEGORIES.map((category) => (
-                <option key={category} value={category}>
-                  {mcpMarketCategoryLabel(category)}
-                </option>
-              ))}
-            </Select>
-          ) : null}
-        </div>
-        <div className="mcp-hub__toolbar-primary">
           {activeWorkspace === "services" ? (
-            <>
-              <input
-                ref={packageFileInputRef}
-                hidden
-                type="file"
-                accept=".zip,application/zip"
-                onChange={(event) => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  if (file) void onInstallPackageFile(file);
-                }}
-              />
-              <Button compact variant="primary" disabled={operationBusy} onClick={() => packageFileInputRef.current?.click()}>
-                {t("mcp.toolbar.installPackage")}
-              </Button>
-              <Button
+            showServiceSearch ? (
+              <Input
                 compact
-                disabled={operationBusy}
-                onClick={() =>
-                  onOpenEditor({
-                    mode: "create",
-                    server: createLocalMcpDraft(),
-                  })
-                }
-              >
-                {t("mcp.toolbar.addManual")}
-              </Button>
-            </>
+                className="mcp-hub__search"
+                type="search"
+                aria-label={t("mcp.toolbar.searchServicesAria")}
+                placeholder={t("mcp.toolbar.searchServicesPlaceholder")}
+                value={serviceSearchText}
+                onChange={(event) => onServiceSearchChange(event.target.value)}
+              />
+            ) : null
           ) : (
-            <Button
-              compact
-              type="button"
-              disabled={operationBusy}
-              onClick={() => onOpenEditor({ mode: "link", server: createRemoteMcpDraft() })}
-            >
-              {t("mcp.toolbar.addByLink")}
-            </Button>
+            <>
+              <Select
+                compact
+                className="mcp-hub__category"
+                aria-label={t("mcp.toolbar.categoryAria")}
+                value={marketCategory}
+                onChange={(event) => onMarketCategoryChange(event.target.value as McpMarketCategory | "All")}
+              >
+                <option value="All">{t("mcp.category.all")}</option>
+                {MCP_MARKET_CATEGORIES.map((category) => (
+                  <option key={category} value={category}>
+                    {mcpMarketCategoryLabel(category)}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                compact
+                className="mcp-hub__search"
+                type="search"
+                aria-label={t("mcp.toolbar.searchStoreAria")}
+                placeholder={t("mcp.toolbar.searchStorePlaceholder")}
+                value={storeSearchText}
+                onChange={(event) => onStoreSearchChange(event.target.value)}
+              />
+            </>
           )}
         </div>
+        {activeWorkspace === "services" ? (
+          <div className="mcp-hub__toolbar-primary">
+            <Button
+              compact
+              variant="primary"
+              disabled={operationBusy}
+              onClick={() => onOpenEditor({ mode: "create", server: createMcpDraft() })}
+            >
+              {t("mcp.toolbar.add")}
+            </Button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

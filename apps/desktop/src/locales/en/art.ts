@@ -8,9 +8,9 @@ export const enArt = {
   "art.common.loading": "Loading",
 
   "art.workspace.ariaLabel": "Art workspaces",
-  "art.workspace.registry": "Registry",
+  "art.workspace.registry": "Installed",
+  "art.workspace.registryCount": "Installed ({ $count })",
   "art.workspace.store": "Store",
-  "art.workspace.security": "Security",
 
   "art.framework.official.cloudApi": "Cloud",
   "art.framework.official.mcp": "MCP",
@@ -26,6 +26,8 @@ export const enArt = {
     "Secret field { $field } cannot be used directly as Art execution configuration.",
 
   "art.action.createArt": "Create Art",
+  "art.action.createShort": "+ Create",
+  "art.action.removeShort": "Remove",
   "art.action.manageFrameworks": "Frameworks",
   "art.action.publishArt": "Publish",
   "art.action.publish": "Publish",
@@ -49,6 +51,7 @@ export const enArt = {
   "art.card.frameworkIconAria": "{ $framework } Art",
 
   "art.filter.ariaLabel": "Filter Art by framework",
+  "art.filter.all": "All",
   "art.filter.frameworkLabel": "Framework",
   "art.filter.selectedSummary": "{ $count } frameworks selected",
   "art.filter.searchLabel": "Search frameworks",
@@ -77,9 +80,10 @@ export const enArt = {
   "art.snapshot.resyncStatus": "Resync Art Status",
 
   "art.store.searchAria": "Search Art",
-  "art.store.searchPlaceholder": "Search Art",
-  "art.store.officialShort": "Official",
-  "art.store.officialOnlyAria": "Official only",
+  "art.store.searchPlaceholder": "Search...",
+  "art.store.sourceAll": "All Sources",
+  "art.store.sourceOfficial": "Official Only",
+  "art.store.officialOnlyAria": "Source filter",
   "art.store.loadFailed": "Failed to reach the store.",
   "art.store.unverifiedConfirm.title": "Install Unverified Art",
   "art.store.unverifiedConfirm.message":
@@ -118,10 +122,10 @@ export const enArt = {
   "art.registry.updateVersionFailed": "Failed to update Art version.",
   "art.registry.mcpCredentialsUpdated": "MCP credentials updated for { $name }.",
   "art.registry.mcpCredentialsSaveFailed": "Failed to save MCP credentials.",
-  "art.registry.mcpStatus.credentialsRequired": "MCP credentials required",
-  "art.registry.mcpStatus.disabled": "MCP dependency disabled",
-  "art.registry.mcpStatus.missing": "MCP dependency missing",
-  "art.registry.mcpStatus.ready": "MCP dependency ready",
+  "art.registry.mcpStatus.credentialsRequired": "Needs MCP Secret",
+  "art.registry.mcpStatus.disabled": "MCP Disabled",
+  "art.registry.mcpStatus.missing": "Missing MCP",
+  "art.registry.mcpStatus.ready": "MCP Ready",
   "art.registry.configureMcpCredentialsAria": "{ $art }: Configure { $server } MCP credentials",
 
   "art.edit.closeAria": "Close editor",

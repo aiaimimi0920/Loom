@@ -10,7 +10,6 @@ import {
   type LoomConnectionStatus,
   saveLoomConnectionProfile,
 } from "../../services/loomRuntimeTarget";
-import { SettingsSectionIcon } from "./settingsModel";
 
 export function ConnectionModeSettingsPanel({ baseUrl, beforeSave, afterSave }: {
   baseUrl: string; beforeSave: () => Promise<void>; afterSave: () => void;
@@ -44,12 +43,6 @@ export function ConnectionModeSettingsPanel({ baseUrl, beforeSave, afterSave }: 
   if (!desktopShell) {
     return (
       <section className="settings-general-panel" data-setting-id="loom-connection" tabIndex={-1} aria-label={t("settings.connection.ariaLabel")}>
-        <header className="settings-general-panel__header settings-group-band">
-          <span className="settings-group-band__title">
-            <SettingsSectionIcon kind="connection" />
-            <strong>{t("settings.connection.modeTitle")}</strong>
-          </span>
-        </header>
         <div className="settings-network-row">
           <div className="settings-network-row__label">
             <strong>{t("settings.connection.webTitle")}</strong>
@@ -114,16 +107,10 @@ export function ConnectionModeSettingsPanel({ baseUrl, beforeSave, afterSave }: 
 
   return (
     <section className="settings-general-panel settings-connection-panel" data-setting-id="loom-connection" tabIndex={-1} aria-label={t("settings.connection.ariaLabel")}>
-      <header className="settings-general-panel__header settings-group-band">
-        <span className="settings-group-band__title">
-          <SettingsSectionIcon kind="connection" />
-          <strong>{t("settings.connection.modeTitle")}</strong>
-        </span>
-      </header>
       <div className="settings-network-row">
         <div className="settings-network-row__label">
           <strong>{t("settings.connection.modeSelectAria")}</strong>
-          {status?.activeUrl ? <span><code>{status.activeUrl}</code></span> : null}
+          {status?.mode === "remote" && status.activeUrl ? <span><code>{status.activeUrl}</code></span> : null}
         </div>
         <div className="settings-connection-mode-control">
           <Select

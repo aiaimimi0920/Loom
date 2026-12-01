@@ -8,6 +8,7 @@ export interface ManagedDeviceGroup {
   memberIds: string[];
   staleDuplicateIds: string[];
   concreteHost: string | null;
+  isLocalHost?: boolean;
 }
 
 export function normalizeManagedDeviceName(name: string): string {
@@ -154,12 +155,61 @@ export function groupManagedDevices(devices: readonly LoomManagedDevice[]): Mana
   }
 
   return groups
-    .map(({ isLocalOtter: _local, knownNames: _names, ...publicGroup }) => publicGroup)
+    .map(({ isLocalOtter, knownNames: _names, ...publicGroup }) => ({
+      ...publicGroup,
+      ...(isLocalOtter ? { isLocalHost: true } : {}),
+    }))
     .sort(
       (left, right) =>
         Number(Boolean(right.primary.online)) - Number(Boolean(left.primary.online)) ||
         left.primary.name.localeCompare(right.primary.name),
     );
+}
+
+export function groupDevicesForWallWorkbench(devices: readonly LoomManagedDevice[]): ManagedDeviceGroup[] {
+  const groups = groupManagedDevices(devices);
+  const localHost = devices.find((device) => Boolean(device.isLocal));
+  if (!localHost) {
+    return groups;
+  }
+  if (groups.some((group) => Boolean(group.isLocalHost))) {
+    return groups
+      .map((group) => {
+        if (!group.isLocalHost) return group;
+        const memberIds = group.memberIds.includes(localHost.id)
+          ? group.memberIds
+          : [...group.memberIds, localHost.id];
+        return {
+          ...group,
+          primary: {
+            ...group.primary,
+            online: Boolean(group.primary.online || localHost.online),
+          },
+          memberIds,
+        };
+      })
+      .sort(
+        (left, right) =>
+          Number(Boolean(right.primary.online)) - Number(Boolean(left.primary.online)) ||
+          left.primary.name.localeCompare(right.primary.name),
+      );
+  }
+  return [
+    ...groups,
+    {
+      key: localHost.id,
+      primary: { ...localHost, enabled: localHost.enabled ?? true },
+      members: [localHost],
+      memberIds: [localHost.id],
+      staleDuplicateIds: [],
+      concreteHost: "loopback",
+      isLocalHost: true,
+    },
+  ].sort(
+    (left, right) =>
+      Number(Boolean(right.primary.online)) - Number(Boolean(left.primary.online)) ||
+      left.primary.name.localeCompare(right.primary.name),
+  );
 }
 
 export function findManagedDeviceGroup(

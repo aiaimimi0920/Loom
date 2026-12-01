@@ -64,7 +64,13 @@ struct Input {
     action: String,
 }
 pub(super) fn handle(root: &Path, body: &str) -> Result<Value> {
-    crate::naccount::with_access_token(root, |token| control(root, body, &token))
+    match crate::naccount::with_access_token(root, |token| control(root, body, &token)) {
+        Ok(value) => Ok(value),
+        Err(err) if err.code == "naccount_login_required" => {
+            control(root, body, "anonymous-public")
+        }
+        Err(err) => Err(err),
+    }
 }
 pub(super) fn cancel_root(root: &Path) {
     if let Ok(tasks) = tasks().lock() {

@@ -1,5 +1,5 @@
-// Owns installed Art registry actions and authoring orchestration.
-import { Badge, Button, EmptyState, IconButton, Notice, Panel } from "@neuro/ui";
+// Renders installed Arts as high-density single-line rows with inline Publish and direct Switches.
+import { Badge, Button, EmptyState, Notice, Panel, Switch } from "@neuro/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUiText } from "../../i18n/index.ts";
 import {
@@ -8,6 +8,7 @@ import {
   filterToolsByFrameworks,
   frameworkFilterLabel,
   frameworkIdentity,
+  isLocallyAuthoredTool,
 } from "../../services/artHubUi";
 import { artMcpDependencyIds, resolveArtMcpDependencies } from "../../services/artMcpDependencies";
 import {
@@ -20,18 +21,20 @@ import {
   LoomMcpServer,
   LoomToolDefinition,
   LoomWorkflowMetadata,
+  publishArt,
   saveArtManagementSettings,
   saveToolDefinition,
   uninstallArtPackage,
   updateArtToVersion,
   updateMcpServerCredentials,
 } from "../../services/loomApi";
-import { artFrameworkIconKind, artFrameworkIconLabel, ArtIcon, StudioMessage } from "../app/appShell";
+import { artFrameworkIconLabel, StudioMessage } from "../app/appShell";
 import { pushAppToast, requestAppConfirmation, requestAppConfirmationWithOption } from "../feedback/AppFeedback";
 import { McpCredentialDialog } from "../mcp/McpHub";
 import { AddArtWizard } from "./AddArtWizard";
 import { ArtCreationDialog } from "./ArtCreationDialog";
 import { ArtEditDialog } from "./ArtEditDialog";
+import { authoredArtVersion } from "./ArtPublishDialog";
 import type { ArtCreationRequest } from "./artWizardModel";
 import { useArtCreationSubmission } from "./useArtCreationSubmission";
 
@@ -41,9 +44,11 @@ export function RegistryPanel({
   workflows,
   frameworks,
   selectedFrameworkIds,
+  searchText = "",
   createDialogOpen,
   createRequest,
   onCloseCreateDialog,
+  onPublished,
   reloadFrameworks,
   baseUrl,
   refresh,
@@ -53,16 +58,18 @@ export function RegistryPanel({
   workflows: LoomWorkflowMetadata[];
   frameworks: LoomFramework[];
   selectedFrameworkIds: ReadonlySet<string> | null;
+  searchText?: string;
   createDialogOpen: boolean;
   createRequest: ArtCreationRequest | null;
   onCloseCreateDialog: () => void;
+  onPublished?: () => Promise<void>;
   reloadFrameworks: () => Promise<void>;
   baseUrl: string;
   refresh: () => Promise<void>;
 }) {
   const { t, tf } = useUiText();
   const [busyToolId, setBusyToolId] = useState<string | null>(null);
-  const [busyToolAction, setBusyToolAction] = useState<"delete" | "toggle" | "edit" | null>(null);
+  const [busyToolAction, setBusyToolAction] = useState<"delete" | "toggle" | "publish" | null>(null);
   const [registryMessage, setRegistryMessage] = useState<StudioMessage | null>(null);
   const [editingTool, setEditingTool] = useState<LoomToolDefinition | null>(null);
   const [artManagement, setArtManagement] = useState<LoomArtManagement | null>(null);
@@ -81,10 +88,18 @@ export function RegistryPanel({
     reloadFrameworks,
     setRegistryMessage,
   });
-  const visibleTools = useMemo(
-    () => filterToolsByFrameworks(tools, frameworks, selectedFrameworkIds),
-    [frameworks, selectedFrameworkIds, tools],
-  );
+
+  const visibleTools = useMemo(() => {
+    const byFramework = filterToolsByFrameworks(tools, frameworks, selectedFrameworkIds);
+    const query = searchText.trim().toLowerCase();
+    if (!query) return byFramework;
+    return byFramework.filter(
+      (tool) =>
+        (tool.name || "").toLowerCase().includes(query) ||
+        tool.id.toLowerCase().includes(query) ||
+        (tool.description || "").toLowerCase().includes(query),
+    );
+  }, [frameworks, searchText, selectedFrameworkIds, tools]);
 
   useEffect(() => {
     if (createDialogOpen) setRegistryMessage(null);
@@ -148,8 +163,8 @@ export function RegistryPanel({
         });
         const removedCount = result.removedMcpServers?.length || 0;
         const retainedCount = result.retainedMcpServers?.length || 0;
-        setRegistryMessage({
-          kind: "info",
+        pushAppToast({
+          level: "info",
           text:
             removedCount || retainedCount
               ? tf("art.registry.uninstalledWithMcpSummary", {
@@ -189,8 +204,8 @@ export function RegistryPanel({
     setBusyToolAction("toggle");
     try {
       await saveToolDefinition(baseUrl, { ...tool, enabled: nextEnabled });
-      setRegistryMessage({
-        kind: "info",
+      pushAppToast({
+        level: "info",
         text: tf(nextEnabled ? "art.registry.enabledMessage" : "art.registry.disabledMessage", {
           name: tool.name || tool.id,
         }),
@@ -200,6 +215,30 @@ export function RegistryPanel({
       setRegistryMessage({
         kind: "error",
         text: error instanceof Error ? error.message : t("art.registry.toggleFailed"),
+      });
+    } finally {
+      setBusyToolId(null);
+      setBusyToolAction(null);
+    }
+  };
+
+  const publishToolInline = async (tool: LoomToolDefinition) => {
+    if (busyToolId !== null) return;
+    setBusyToolId(tool.id);
+    setBusyToolAction("publish");
+    setRegistryMessage(null);
+    try {
+      const result = await publishArt(baseUrl, tool.id);
+      if (onPublished) await onPublished();
+      else await refresh();
+      pushAppToast({
+        level: "info",
+        text: tf("art.publish.publishedMessage", { name: tool.name || tool.id, globalId: result.globalId }),
+      });
+    } catch (error) {
+      setRegistryMessage({
+        kind: "error",
+        text: error instanceof Error ? error.message : t("art.publish.failed"),
       });
     } finally {
       setBusyToolId(null);
@@ -246,10 +285,6 @@ export function RegistryPanel({
     } catch (error) {
       const detail = error instanceof Error ? error.message : t("art.registry.updateFailed");
       setEditError(detail);
-      setRegistryMessage({
-        kind: "error",
-        text: detail,
-      });
     } finally {
       setEditBusyAction(null);
     }
@@ -267,7 +302,6 @@ export function RegistryPanel({
     } catch (error) {
       const detail = error instanceof Error ? error.message : t("art.registry.updateVersionFailed");
       setEditError(detail);
-      setRegistryMessage({ kind: "error", text: detail });
     } finally {
       setEditBusyAction(null);
     }
@@ -283,12 +317,10 @@ export function RegistryPanel({
         name: credentialServer.name || credentialServer.id,
       });
       setCredentialServer(null);
-      setRegistryMessage({ kind: "info", text: message });
       pushAppToast({ level: "info", text: message });
       await refresh();
     } catch (error) {
       const detail = error instanceof Error ? error.message : t("art.registry.mcpCredentialsSaveFailed");
-      setRegistryMessage({ kind: "error", text: detail });
       pushAppToast({ level: "error", text: detail });
     } finally {
       setCredentialBusy(false);
@@ -305,128 +337,120 @@ export function RegistryPanel({
           {registryMessage.text}
         </Notice>
       ) : null}
+
       {visibleTools.length === 0 ? (
         <EmptyState title={tools.length === 0 ? t("art.registry.empty") : t("art.store.empty")} />
-      ) : null}
-      <div className="card-grid art-registry-grid">
-        {visibleTools.map((tool) => {
-          const enabled = tool.enabled !== false;
-          const displayName = tool.name || tool.id;
-          const frameworkReference = artFrameworkReference(tool) || tool.execution?.type || null;
-          const framework = frameworks.find(
-            (candidate) => frameworkIdentity(candidate) === frameworkReference || candidate.id === frameworkReference,
-          );
-          const frameworkLabel = framework
-            ? frameworkFilterLabel(framework)
-            : artFrameworkIconLabel(frameworkReference);
-          const mcpDependencies = resolveArtMcpDependencies(tool, mcpServers);
-          const blockedMcpDependency = mcpDependencies.find((dependency) => dependency.status !== "ready");
-          const displayedMcpDependency = blockedMcpDependency;
-          const mcpStatus = displayedMcpDependency?.status;
-          const mcpStatusText =
-            mcpStatus === "credentials_required"
-              ? t("art.registry.mcpStatus.credentialsRequired")
-              : mcpStatus === "disabled"
-                ? t("art.registry.mcpStatus.disabled")
-                : mcpStatus === "missing"
-                  ? t("art.registry.mcpStatus.missing")
-                  : mcpStatus === "ready"
-                    ? t("art.registry.mcpStatus.ready")
+      ) : (
+        <Panel className="art-registry-list">
+          {visibleTools.map((tool) => {
+            const enabled = tool.enabled !== false;
+            const displayName = tool.name || tool.id;
+            const frameworkReference = artFrameworkReference(tool) || tool.execution?.type || null;
+            const framework = frameworks.find(
+              (candidate) => frameworkIdentity(candidate) === frameworkReference || candidate.id === frameworkReference,
+            );
+            const frameworkLabel = framework
+              ? frameworkFilterLabel(framework)
+              : artFrameworkIconLabel(frameworkReference);
+            const versionText = authoredArtVersion(tool);
+            const localAuthored = isLocallyAuthoredTool(tool);
+            const mcpDependencies = resolveArtMcpDependencies(tool, mcpServers);
+            const blockedMcpDependency = mcpDependencies.find((dependency) => dependency.status !== "ready");
+            const mcpStatus = blockedMcpDependency?.status;
+            const mcpStatusText =
+              mcpStatus === "credentials_required"
+                ? t("art.registry.mcpStatus.credentialsRequired")
+                : mcpStatus === "disabled"
+                  ? t("art.registry.mcpStatus.disabled")
+                  : mcpStatus === "missing"
+                    ? t("art.registry.mcpStatus.missing")
                     : null;
-          const toolBusy = busyToolId === tool.id;
-          return (
-            <Panel className="art-registry-entry" data-enabled={enabled} key={tool.id}>
-              <div className="art-registry-card__head">
-                <h3 title={displayName}>{displayName}</h3>
-                <div className="art-registry-entry__state">
-                  <Badge tone={enabled ? "success" : "neutral"}>
-                    {enabled ? t("art.status.enabled") : t("art.status.disabled")}
-                  </Badge>
-                  <span
-                    className="art-registry-card__framework-icon"
-                    role="img"
-                    aria-label={tf("art.card.frameworkIconAria", { framework: frameworkLabel })}
-                    title={frameworkLabel}
-                  >
-                    <ArtIcon kind={artFrameworkIconKind(frameworkReference)} />
-                  </span>
+            const toolBusy = busyToolId === tool.id;
+
+            return (
+              <div className="art-registry-row" data-enabled={enabled} key={tool.id}>
+                <div className="art-registry-row__main">
+                  <span className="art-registry-row__tag">{frameworkLabel}</span>
+                  <strong className="art-registry-row__name" title={displayName}>
+                    {displayName}
+                  </strong>
+                  <code className="art-registry-row__version">v{versionText}</code>
+                  {mcpStatusText && blockedMcpDependency ? (
+                    mcpStatus === "credentials_required" && blockedMcpDependency.server ? (
+                      <Button
+                        compact
+                        type="button"
+                        variant="quiet"
+                        className="mcp-service-row__warn-pill"
+                        title={blockedMcpDependency.dependencyId}
+                        aria-label={tf("art.registry.configureMcpCredentialsAria", {
+                          art: displayName,
+                          server: blockedMcpDependency.server.name || blockedMcpDependency.server.id,
+                        })}
+                        onClick={() => setCredentialServer(blockedMcpDependency.server)}
+                        disabled={toolBusy || credentialBusy}
+                      >
+                        {mcpStatusText}
+                      </Button>
+                    ) : (
+                      <Badge
+                        tone={mcpStatus === "missing" ? "danger" : "warning"}
+                        title={blockedMcpDependency.dependencyId}
+                      >
+                        {mcpStatusText}
+                      </Badge>
+                    )
+                  ) : null}
                 </div>
-              </div>
-              <div className="art-registry-card__body">
-                {tool.description ? (
-                  <p className="art-registry-card__description" title={tool.description}>
-                    {tool.description}
-                  </p>
-                ) : null}
-                {mcpStatusText && displayedMcpDependency ? (
-                  mcpStatus === "credentials_required" && displayedMcpDependency.server ? (
+
+                <div className="art-registry-row__actions">
+                  {localAuthored ? (
                     <Button
                       compact
-                      wrap
-                      type="button"
-                      title={displayedMcpDependency.dependencyId}
-                      aria-label={tf("art.registry.configureMcpCredentialsAria", {
-                        art: displayName,
-                        server: displayedMcpDependency.server.name || displayedMcpDependency.server.id,
-                      })}
-                      onClick={() => setCredentialServer(displayedMcpDependency.server)}
-                      disabled={toolBusy || credentialBusy}
+                      variant="quiet"
+                      loading={toolBusy && busyToolAction === "publish"}
+                      disabled={busyToolId !== null}
+                      onClick={() => void publishToolInline(tool)}
                     >
-                      {mcpStatusText}
+                      {t("art.action.publish")}
                     </Button>
-                  ) : (
-                    <Badge
-                      tone={mcpStatus === "ready" ? "success" : mcpStatus === "missing" ? "danger" : "warning"}
-                      title={displayedMcpDependency.dependencyId}
-                    >
-                      {mcpStatusText}
-                    </Badge>
-                  )
-                ) : null}
+                  ) : null}
+                  <Button
+                    compact
+                    variant="quiet"
+                    aria-label={tf("art.action.editFor", { name: displayName })}
+                    disabled={toolBusy}
+                    onClick={() => void openToolEditor(tool)}
+                  >
+                    {t("art.action.edit")}
+                  </Button>
+                  <Button
+                    compact
+                    variant="quiet"
+                    className="mcp-service-row__delete"
+                    aria-label={tf("art.action.deleteFor", { name: displayName })}
+                    loading={toolBusy && busyToolAction === "delete"}
+                    disabled={toolBusy}
+                    onClick={() => void removeTool(tool)}
+                  >
+                    {t("art.action.removeShort")}
+                  </Button>
+                  <Switch
+                    className="mcp-service-row__switch"
+                    aria-label={tf(enabled ? "art.action.disableFor" : "art.action.enableFor", { name: displayName })}
+                    checked={enabled}
+                    disabled={toolBusy}
+                    onChange={() => void toggleTool(tool)}
+                  />
+                </div>
               </div>
-              <div className="art-registry-card__actions">
-                <IconButton
-                  label={tf("art.action.editFor", { name: displayName })}
-                  compact
-                  variant="quiet"
-                  title={t("art.action.edit")}
-                  onClick={() => {
-                    void openToolEditor(tool);
-                  }}
-                  disabled={toolBusy}
-                >
-                  <ArtIcon kind="edit" />
-                </IconButton>
-                <IconButton
-                  label={tf(enabled ? "art.action.disableFor" : "art.action.enableFor", { name: displayName })}
-                  compact
-                  variant="quiet"
-                  aria-pressed={enabled}
-                  loading={toolBusy && busyToolAction === "toggle"}
-                  title={enabled ? t("art.action.disable") : t("art.action.enable")}
-                  onClick={() => void toggleTool(tool)}
-                  disabled={toolBusy}
-                >
-                  <ArtIcon kind="power" />
-                </IconButton>
-                <IconButton
-                  label={tf("art.action.deleteFor", { name: displayName })}
-                  compact
-                  variant="quiet"
-                  className="art-registry-card__delete"
-                  loading={toolBusy && busyToolAction === "delete"}
-                  title={t("art.action.delete")}
-                  onClick={() => void removeTool(tool)}
-                  disabled={toolBusy}
-                >
-                  <ArtIcon kind="trash" />
-                </IconButton>
-              </div>
-            </Panel>
-          );
-        })}
-      </div>
+            );
+          })}
+        </Panel>
+      )}
+
       <ArtEditDialog
+        baseUrl={baseUrl}
         tool={editingTool}
         management={artManagement}
         loading={artManagementLoading}
@@ -437,6 +461,7 @@ export function RegistryPanel({
         onUpdate={updateToolVersion}
       />
       <McpCredentialDialog
+        baseUrl={baseUrl}
         server={credentialServer}
         busy={credentialBusy}
         onClose={() => {

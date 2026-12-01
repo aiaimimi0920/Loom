@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decideOtterConnection, loadOtterConnections, saveOtterConnectionPolicy } from "./otterConnections.ts";
+import {
+  decideOtterConnection,
+  formatLanEndpointLabel,
+  isLoomLanDirty,
+  isPrivateIpv4,
+  loadLoomLanSettings,
+  loadOtterConnections,
+  resolveLoomLanPayload,
+  saveLoomLanSettings,
+  saveOtterConnectionPolicy,
+} from "./otterConnections.ts";
 
 test("connection policy preserves password unless explicitly changed or cleared", async (context) => {
   const sent: Record<string, unknown>[] = [];
@@ -50,4 +60,75 @@ test("LAN approval is a current policy and preserves the explicit password updat
     approval: "lan",
     password: "fixture-password",
   });
+});
+
+test("LAN validation enforces RFC1918 IPv4 when enabled and preserves loopback fallback when disabled", () => {
+  assert.equal(isPrivateIpv4("192.168.1.25"), true);
+  assert.equal(isPrivateIpv4("10.0.0.8"), true);
+  assert.equal(isPrivateIpv4("172.20.4.9"), true);
+  assert.equal(isPrivateIpv4("100.64.0.10"), true);
+  assert.equal(isPrivateIpv4("127.0.0.1"), false);
+  assert.equal(isPrivateIpv4("198.18.0.1"), false);
+  assert.equal(formatLanEndpointLabel("https://192.168.1.25:8766"), "192.168.1.25:8766");
+
+  assert.deepEqual(resolveLoomLanPayload({ enabled: true, host: " 192.168.1.25 ", port: "8766" }), {
+    ok: true,
+    value: { enabled: true, host: "192.168.1.25", port: 8766 },
+  });
+  assert.deepEqual(resolveLoomLanPayload({ enabled: true, host: "", port: "8766" }), {
+    ok: false,
+    error: "privateIpv4Required",
+  });
+  assert.deepEqual(resolveLoomLanPayload({ enabled: false, host: "", port: "8766" }, "127.0.0.1"), {
+    ok: true,
+    value: { enabled: false, host: "127.0.0.1", port: 8766 },
+  });
+  assert.deepEqual(resolveLoomLanPayload({ enabled: false, host: "", port: "8766" }, "192.168.1.25"), {
+    ok: true,
+    value: { enabled: false, host: "192.168.1.25", port: 8766 },
+  });
+  assert.deepEqual(resolveLoomLanPayload({ enabled: false, host: "", port: "80" }), {
+    ok: false,
+    error: "portRange",
+  });
+
+  const view = {
+    enabled: false,
+    listening: false,
+    host: "127.0.0.1",
+    port: 8766,
+    endpoint: null,
+    error: null,
+  };
+  assert.equal(isLoomLanDirty(view, { enabled: false, host: "", port: "8766" }), false);
+  assert.equal(isLoomLanDirty(view, { enabled: true, host: "", port: "8766" }), true);
+});
+
+test("LAN settings read and write hit the administrator LAN endpoint", async (context) => {
+  const calls: Array<{ method: string; path: string; body: unknown }> = [];
+  context.mock.method(globalThis, "fetch", async (url: string, options?: RequestInit) => {
+    calls.push({
+      method: options?.method ?? "GET",
+      path: new URL(url).pathname,
+      body: options?.body ? JSON.parse(String(options.body)) : null,
+    });
+    return Response.json({
+      enabled: true,
+      listening: true,
+      host: "192.168.1.25",
+      port: 8766,
+      endpoint: "https://192.168.1.25:8766",
+      error: null,
+    });
+  });
+  await loadLoomLanSettings("http://localhost:8765");
+  await saveLoomLanSettings("http://localhost:8765", { enabled: true, host: "192.168.1.25", port: 8766 });
+  assert.deepEqual(calls, [
+    { method: "GET", path: "/v1/otter/connections/lan", body: null },
+    {
+      method: "PUT",
+      path: "/v1/otter/connections/lan",
+      body: { enabled: true, host: "192.168.1.25", port: 8766 },
+    },
+  ]);
 });

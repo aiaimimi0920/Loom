@@ -13,6 +13,7 @@ export function ProjectionDeviceChecklist(props: {
   value: ProjectionDeviceRef[];
   onChange: (value: ProjectionDeviceRef[]) => void;
   disabled: boolean;
+  dropdown?: boolean;
 }) {
   const { t, tf } = useUiText();
   const [dismissed, setDismissed] = useState<ProjectionDeviceRef[]>([]);
@@ -22,7 +23,8 @@ export function ProjectionDeviceChecklist(props: {
   const available = new Set(options.keys());
   for (const device of [...props.value, ...dismissed]) {
     const key = projectionDeviceKey(device);
-    if (!options.has(key)) options.set(key, { ...device, name: tf("devices.projection.unavailableDevice", { id: device.deviceId }) });
+    if (!options.has(key))
+      options.set(key, { ...device, name: tf("devices.projection.unavailableDevice", { id: device.deviceId }) });
   }
   const checked = new Set(props.value.map(projectionDeviceKey));
   const change = (values: string[]) => {
@@ -50,6 +52,43 @@ export function ProjectionDeviceChecklist(props: {
     searchText: `${device.name} ${device.peerId ?? ""} ${device.deviceId}`,
     disabled: !checked.has(key) && (!available.has(key) || props.value.length >= 64),
   }));
+
+  const sep = t("devices.projectionRules.listSeparator");
+  const selectedNames = props.value.map((device) => options.get(projectionDeviceKey(device))?.name ?? device.deviceId);
+  const formatSummary = (count: number) => {
+    if (count === 0) return t("devices.projectionRules.noneSelected");
+    if (selectedNames.length <= 2) return selectedNames.join(sep);
+    return tf("devices.projectionRules.selectedCountSummary", {
+      count: selectedNames.length,
+      preview: selectedNames.slice(0, 2).join(sep),
+    });
+  };
+
+  if (props.dropdown) {
+    return (
+      <div className="projection-device-checklist" data-empty={props.value.length === 0 || undefined}>
+        <MultiSelect
+          compact
+          label={props.label}
+          disabled={props.disabled}
+          values={[...checked]}
+          options={choices}
+          onValuesChange={change}
+          empty={t("devices.projection.noSelectableDevices")}
+          formatSummary={formatSummary}
+          search={
+            choices.length > 6
+              ? {
+                  label: tf("devices.projection.searchLabel", { label: props.label }),
+                  emptyMessage: t("devices.common.noMatchingDevices"),
+                }
+              : undefined
+          }
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="projection-device-checklist">
       {!choices.length ? (

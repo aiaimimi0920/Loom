@@ -72,12 +72,17 @@ impl WallStore {
     ) -> WallResult<()> {
         let mut state = self.lock()?;
         ensure_owner(find_endpoint(&state.document, endpoint_id)?, Some(actor))?;
-        let layout = state.document.layouts.iter().find(|layout| {
-            layout
-                .tiles
-                .iter()
-                .any(|tile| tile.endpoint_id == endpoint_id)
-        });
+        let layout = state
+            .document
+            .layouts
+            .iter()
+            .filter(|layout| {
+                layout
+                    .tiles
+                    .iter()
+                    .any(|tile| tile.endpoint_id == endpoint_id)
+            })
+            .max_by_key(|layout| layout.revision);
         let current_revision = layout.map(|layout| layout.revision);
         state
             .timeline

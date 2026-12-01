@@ -6,6 +6,7 @@ import {
   extractConcreteDeviceHost,
   findManagedDeviceGroup,
   formatManagedDeviceAddress,
+  groupDevicesForWallWorkbench,
   groupManagedDevices,
   selectCanonicalOtterLocaleDevices,
 } from "./managedDeviceGroups.ts";
@@ -140,4 +141,29 @@ test("selectCanonicalOtterLocaleDevices removes synthetic local host and picks a
     formatManagedDeviceAddress("192.168.1.50:8766", { localOtter: "Local Otter", otterSession: "Otter connection" }),
     "192.168.1.50:8766",
   );
+});
+
+test("groupDevicesForWallWorkbench binds synthetic local host ID to local Otter group and falls back when unpaired", () => {
+  const pairedDevices: LoomManagedDevice[] = [
+    makeDevice({ id: "device-000-local", name: "DESKTOP-MVG82SN", address: "127.0.0.1:8765", isLocal: true, online: true }),
+    makeDevice({ id: "dev-local-otter", name: "DESKTOP-MVG82SN", address: "otter://connection", online: false }),
+    makeDevice({ id: "dev-remote-code", name: "CODE", address: "otter://connection", online: false }),
+  ];
+
+  const workbench = groupDevicesForWallWorkbench(pairedDevices);
+  assert.equal(workbench.length, 2);
+  const localEntry = workbench.find((group) => group.primary.id === "dev-local-otter");
+  assert.ok(localEntry);
+  assert.equal(localEntry.primary.online, true);
+  assert.deepEqual(localEntry.memberIds, ["dev-local-otter", "device-000-local"]);
+  const remoteEntry = workbench.find((group) => group.primary.id === "dev-remote-code");
+  assert.ok(remoteEntry);
+  assert.deepEqual(remoteEntry.memberIds, ["dev-remote-code"]);
+
+  const freshInstall = groupDevicesForWallWorkbench([
+    makeDevice({ id: "device-000-local", name: "DESKTOP-MVG82SN", address: "127.0.0.1:8765", isLocal: true, online: true }),
+  ]);
+  assert.equal(freshInstall.length, 1);
+  assert.equal(freshInstall[0].primary.id, "device-000-local");
+  assert.deepEqual(freshInstall[0].memberIds, ["device-000-local"]);
 });

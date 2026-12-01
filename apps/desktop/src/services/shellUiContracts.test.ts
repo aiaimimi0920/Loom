@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const app = read("../App.tsx");
+const app = `${read("../App.tsx")}\n${read("../components/app/AppLeftRail.tsx")}`;
 const shell = read("../components/app/appShell.tsx");
 const shellStyles = read("../styles/shell.css");
 const responsive = read("../styles/responsive.css");

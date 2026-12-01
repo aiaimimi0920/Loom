@@ -76,6 +76,7 @@ fn main() -> Result<()> {
         .with_tls_termination_from_env()
         .with_lan_management_from_env()
         .with_management_ui_from_env()
+        .with_local_display_discovery_from_env()
         .with_ai_gateway_from_env()?
         .with_request_executor_from_env()?
         .with_sqlite_run_store(default_run_store_path());

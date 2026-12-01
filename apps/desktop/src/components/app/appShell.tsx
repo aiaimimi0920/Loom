@@ -9,7 +9,7 @@ import { DEFAULT_LOOM_DAEMON_URL, LoomPythonPortDefinition, LoomSnapshot } from 
 import { type PythonArtPort } from "../../services/pythonArtSource";
 import { useEffect, useState } from "react";
 
-export type SectionId = "mcp" | "registry" | "otter-bridge" | "devices" | "settings";
+export type SectionId = "mcp" | "registry" | "otter-bridge" | "devices" | "settings" | "account";
 
 export interface RuntimeConfig {
   loomDaemonUrl: string;
@@ -25,6 +25,7 @@ export type ShellIconKind =
   | "otter-bridge"
   | "device"
   | "settings"
+  | "account"
   | "refresh"
   | "minimize"
   | "maximize"
@@ -54,6 +55,7 @@ export const navigationItems: NavigationItem[] = [
   createNavigationItem("otter-bridge", "shell.nav.otterSync", "otter-bridge"),
   createNavigationItem("devices", "shell.nav.devices", "device"),
   createNavigationItem("settings", "shell.nav.settings", "settings"),
+  createNavigationItem("account", "shell.nav.account", "account"),
 ];
 
 export function getNavigationItems(t: (id: string) => string = uiText): NavigationItem[] {
@@ -65,7 +67,9 @@ export function getNavigationItems(t: (id: string) => string = uiText): Navigati
   }));
 }
 
-export const primaryNavigationItems = navigationItems.filter((item) => item.id !== "settings" && item.id !== "devices");
+export const primaryNavigationItems = navigationItems.filter(
+  (item) => item.id !== "settings" && item.id !== "devices" && item.id !== "account",
+);
 export const utilityNavigationItems = navigationItems.filter((item) => item.id === "settings");
 
 export const fallbackSnapshot: LoomSnapshot = {
@@ -269,9 +273,10 @@ export function ShellIcon({ kind }: { kind: ShellIconKind }) {
     case "otter-bridge":
       return (
         <svg {...iconProps}>
-          <path d="M7 7h10a4 4 0 0 1 0 8h-1" />
-          <path d="m9 4-3 3 3 3M15 20l3-3-3-3" />
-          <path d="M17 17H7a4 4 0 0 1 0-8h1" />
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <rect x="6.5" y="7.5" width="4.5" height="4" rx="1" />
+          <rect x="13" y="12.5" width="4.5" height="4" rx="1" />
+          <path d="M11 9.5h2v3" />
         </svg>
       );
     case "device":
@@ -286,6 +291,13 @@ export function ShellIcon({ kind }: { kind: ShellIconKind }) {
         <svg {...iconProps}>
           <circle cx="12" cy="12" r="3" />
           <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z" />
+        </svg>
+      );
+    case "account":
+      return (
+        <svg {...iconProps}>
+          <circle cx="12" cy="8" r="3.5" />
+          <path d="M5 20a7 7 0 0 1 14 0" />
         </svg>
       );
     case "refresh":

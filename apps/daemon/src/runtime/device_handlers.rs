@@ -1,51 +1,4 @@
 // Device registry, public pairing receipts, and session issuance handlers.
-fn normalize_managed_device_name(name: &str) -> String {
-    name.trim().to_lowercase()
-}
-
-fn is_generic_otter_fallback_name(name: &str) -> bool {
-    matches!(
-        normalize_managed_device_name(name).as_str(),
-        "otter native" | "otter"
-    )
-}
-
-fn extract_concrete_device_host(address: &str) -> Option<String> {
-    let trimmed = address.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("otter://") || lower.starts_with("hook://") {
-        return None;
-    }
-    let without_scheme = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))
-        .or_else(|| lower.strip_prefix("wss://"))
-        .or_else(|| lower.strip_prefix("ws://"))
-        .unwrap_or(lower.as_str());
-    let authority = without_scheme.split('/').next().unwrap_or("").trim();
-    if authority.is_empty() {
-        return None;
-    }
-    let host = if let Some(rest) = authority.strip_prefix('[') {
-        rest.split(']').next().unwrap_or("")
-    } else if authority.matches(':').count() == 1 {
-        authority.split(':').next().unwrap_or("")
-    } else {
-        authority
-    };
-    match host.trim() {
-        "" => None,
-        "127.0.0.1" | "::1" | "localhost" => Some("loopback".to_owned()),
-        other => Some(other.to_owned()),
-    }
-}
-
-fn concrete_hosts_conflict(left: Option<&str>, right: Option<&str>) -> bool {
-    matches!((left, right), (Some(a), Some(b)) if a != b)
-}
 
 fn managed_device_activity_ms(
     store: &DeviceRegistryStore,
@@ -296,33 +249,6 @@ fn add_managed_device(
             inactive_local_ids
                 .sort_by(|left, right| (right.1, right.2, right.3).cmp(&(left.1, left.2, left.3)));
             if let Some((existing_id, true, _, _)) = inactive_local_ids.first().cloned() {
-                let referenced_ids: BTreeSet<String> = store
-                    .projection_settings
-                    .view()
-                    .ok()
-                    .into_iter()
-                    .flat_map(|doc| {
-                        doc.groups
-                            .iter()
-                            .flat_map(|g| {
-                                g.members
-                                    .iter()
-                                    .filter(|m| m.peer_id.is_none())
-                                    .map(|m| m.device_id.clone())
-                            })
-                            .chain(doc.rules.iter().flat_map(|r| {
-                                std::iter::once(r.device_id.clone()).chain(
-                                    r.whitelist
-                                        .devices
-                                        .iter()
-                                        .chain(r.blacklist.iter())
-                                        .filter(|m| m.peer_id.is_none())
-                                        .map(|m| m.device_id.clone()),
-                                )
-                            }))
-                            .collect::<Vec<_>>()
-                    })
-                    .collect();
                 let snapshot = store.devices.clone();
                 if let Some(existing) = store.devices.get_mut(&existing_id) {
                     existing.name = name.to_owned();
@@ -333,15 +259,7 @@ fn add_managed_device(
                     existing.last_seen_at = Some(created_at);
                     existing.session_epoch = existing.session_epoch.saturating_add(1).max(1);
                 }
-                let pruned_ids: Vec<String> = inactive_local_ids
-                    .into_iter()
-                    .skip(1)
-                    .map(|entry| entry.0)
-                    .filter(|dup_id| !referenced_ids.contains(dup_id))
-                    .collect();
-                for dup_id in &pruned_ids {
-                    store.devices.remove(dup_id);
-                }
+                let pruned_ids = store.prune_duplicate_devices(created_at);
                 if let Err(error) = store.persist() {
                     store.devices = snapshot;
                     return Err(error);
@@ -363,7 +281,8 @@ fn add_managed_device(
                 }),
             );
         }
-        let previous = store.devices.insert(
+        let snapshot = store.devices.clone();
+        store.devices.insert(
             id.clone(),
             ManagedDevice {
                 otter_connected: false,
@@ -373,7 +292,11 @@ fn add_managed_device(
                 address: address.to_owned(),
                 approval: approval.to_owned(),
                 created_at,
-                last_seen_at: None,
+                last_seen_at: if approval == "approved" {
+                    Some(created_at)
+                } else {
+                    None
+                },
                 is_local: false,
                 enabled: true,
                 public_key: public_key.clone(),
@@ -381,13 +304,11 @@ fn add_managed_device(
                 session_epoch: u64::from(approval == "approved"),
             },
         );
+        if approval == "approved" {
+            let _ = store.prune_duplicate_devices(created_at);
+        }
         if let Err(error) = store.persist() {
-            // Roll back this identity only, not other requests from the same millisecond.
-            if let Some(previous) = previous {
-                store.devices.insert(id, previous);
-            } else {
-                store.devices.remove(&id);
-            }
+            store.devices = snapshot;
             return Err(error);
         }
         if approval == "pending" {

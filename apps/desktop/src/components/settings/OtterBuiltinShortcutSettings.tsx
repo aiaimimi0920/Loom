@@ -21,6 +21,11 @@ export function OtterBuiltinShortcutSettings({ baseUrl, online }: { baseUrl: str
     setInvalid(false);
     state.edit(next);
   }
+  const duplicateNames = new Set(
+    state.devices
+      .map((d) => d.name)
+      .filter((n, idx, arr) => arr.indexOf(n) !== idx),
+  );
   const hasStatus = Boolean(
     view || !online || invalid || state.stale || state.tracked || state.error,
   );
@@ -33,7 +38,7 @@ export function OtterBuiltinShortcutSettings({ baseUrl, online }: { baseUrl: str
       <div className="settings-network-row__label"><label htmlFor="builtin-device">{t("settings.otterLanguage.targetDeviceTitle")}</label></div>
       <Select id="builtin-device" className="settings-network-row__control" value={state.selected} disabled={!online || state.pending} onChange={e => { state.choose(e.target.value); setInvalid(false); }}>
         <option value="">{t("settings.otterLanguage.selectApprovedDevice")}</option>
-        {state.devices.map(d => <option key={d.id} value={d.id}>{d.name} · {d.id}</option>)}
+        {state.devices.map(d => <option key={d.id} value={d.id}>{duplicateNames.has(d.name) ? `${d.name} (${d.id.slice(0, 8)})` : d.name}</option>)}
       </Select>
     </div>
     {p && <>
@@ -62,13 +67,15 @@ export function OtterBuiltinShortcutSettings({ baseUrl, online }: { baseUrl: str
           </Select>
         </div>
       </fieldset>
-      <div className="settings-network-row">
-        <span />
-        <div className="settings-network-row__actions">
-          <Button compact variant={state.dirty ? "primary" : "secondary"} disabled={!state.editable || !state.dirty} onClick={() => void state.send()}>{t("settings.builtin.apply")}</Button>
-          <Button compact variant="quiet" disabled={state.pending || !state.dirty} onClick={state.reset}>{t("settings.builtin.discard")}</Button>
+      {state.dirty ? (
+        <div className="settings-network-row">
+          <span />
+          <div className="settings-network-row__actions">
+            <Button compact variant="primary" disabled={!state.editable} onClick={() => void state.send()}>{t("settings.builtin.apply")}</Button>
+            <Button compact variant="quiet" disabled={state.pending} onClick={state.reset}>{t("settings.builtin.discard")}</Button>
+          </div>
         </div>
-      </div>
+      ) : null}
     </>}
     <div className="settings-network-row__label" role="status" aria-live="polite" hidden={!hasStatus}>
       {view && <span>{tf("settings.builtin.registered", { state: t(`settings.builtin.${!view.enabled ? "off" : view.suppressed ? "suspended" : "on"}`),

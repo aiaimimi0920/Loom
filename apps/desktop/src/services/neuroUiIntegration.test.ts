@@ -21,46 +21,47 @@ test("consumes the independent local UI package without a second React instance"
   }
 });
 
-test("MCP panels and navigation use standard components, retaining domain layout and native package input", () => {
+test("MCP panels and navigation use standard components, single-line rows, and unified package input", () => {
   const source = (file: string) => readFileSync(new URL(`../components/mcp/${file}.tsx`, import.meta.url), "utf8");
   const toolbar = source("McpHubToolbar");
   const services = source("McpServicesPanel");
   const store = source("McpStorePanel");
+  const serverDialog = source("McpServerDialog");
   for (const text of [toolbar, services, store]) {
     assert.match(text, /from "@neuro\/ui"/);
     assert.doesNotMatch(text, /<(?:button|select|textarea)\b|className="(?:studio-input|ghost-button|signal-button|art-card-action)/);
   }
-  assert.match(toolbar, /hidden\s+type="file"/);
-  assert.match(toolbar, /event\.currentTarget\.value = ""/);
-  assert.match(services, /disabled=\{\s*operationBusy \|\| !enabled \|\| Boolean\(server\.credentialRequired && !server\.credentialBound\)\s*\}/);
+  assert.match(serverDialog, /hidden[\s\S]*?type="file"/);
+  assert.match(serverDialog, /event\.currentTarget\.value = ""/);
+  assert.match(services, /disabled=\{operationBusy \|\| !enabled \|\| missingCred\}/);
   assert.match(services, /role=\{snapshot\.status === "error" \? "alert" : "status"\}/);
   assert.match(services, /className="mcp-card__status-text"/);
+  assert.match(services, /<Switch\b/);
   for (const text of [services, store]) {
     assert.match(text, /<Panel\b/);
     assert.doesNotMatch(text, /glass-card|art-(?:registry|store)-card|<article\b/);
   }
-  assert.match(services, /<Badge tone=\{enabled \? "success" : "neutral"\}>/);
   const layout = readFileSync(new URL("../styles/mcp-hub.css", import.meta.url), "utf8");
   assert.match(layout, /\.mcp-card__status > \.n-badge \{[^}]*max-width: 100%/);
   assert.match(layout, /\.mcp-card__status-text \{[^}]*overflow: hidden;\s*text-overflow: ellipsis/);
-  assert.match(store, /aria-current=\{item === resolvedMarketPage \? "page" : undefined\}/);
+  assert.match(store, /aria-current=\{item === currentPage \? "page" : undefined\}/);
 });
 
-test("MCP editors delegate modal lifecycle while retaining validation and secret mutation ownership", () => {
+test("MCP editors delegate modal lifecycle while retaining validation and unified secret ownership", () => {
   const server = readFileSync(new URL("../components/mcp/McpServerDialog.tsx", import.meta.url), "utf8");
   const credentials = readFileSync(new URL("../components/mcp/McpCredentialDialog.tsx", import.meta.url), "utf8");
   for (const source of [server, credentials]) {
     assert.match(source, /from "@neuro\/ui"/);
     assert.match(source, /<Dialog\s+open/);
-    assert.match(source, /busy=\{busy\}\s+initialFocusRef=/);
+    assert.match(source, /busy=\{[\w]+\}\s+initialFocusRef=/);
     assert.doesNotMatch(source, /createPortal|document\.body\.style\.overflow|addEventListener\("keydown"/);
     assert.doesNotMatch(source, /className="(?:studio-input|studio-textarea|ghost-button|signal-button)"/);
   }
   assert.match(server, /if \(!canSave \|\| busy\) return/);
-  assert.match(server, /id: normalizedServerId\(id\)/);
-  assert.match(server, /invalidEnvironmentLines.length === 0\s*&&\s*invalidHeaderLines.length === 0/);
-  assert.match(credentials, /void onSave\(enteredValues, \[\.\.\.clear\]\)/);
-  assert.match(credentials, /type="password"/);
+  assert.match(server, /normalizedServerId\(/);
+  assert.match(server, /invalidEnvironmentLines\.length === 0\s*&&\s*invalidHeaderLines\.length === 0/);
+  assert.match(credentials, /UnifiedSecretField/);
+  assert.match(credentials, /resolveHostedSecret/);
 });
 
 test("bootstraps the real theme provider and package CSS while retaining application feedback ownership", () => {

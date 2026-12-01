@@ -1,157 +1,18 @@
-/* Owns Art card content, identity, and action layout; standard components own controls. */
+/* Owns compact Art store card footer alignment and Art icon sizing. */
 
 .art-store-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
 }
 
-.art-store-card__head,
-.art-store-card__badges,
-.art-store-card__actions {
+.art-store-card__bottom {
   display: flex;
   align-items: center;
-}
-
-.art-store-card__head {
-  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-}
-
-.art-store-card__head h3 {
-  display: -webkit-box;
-  min-width: 0;
-  padding-top: 1px;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.art-store-card__badges {
-  flex: 0 0 auto;
-  gap: 6px;
-}
-
-.art-store-card__body {
-  display: grid;
-  min-height: 0;
-  align-content: start;
   gap: 8px;
-}
-
-.art-store-card__description {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  color: var(--loom-theme-muted);
-  font-size: 0.78125rem;
-  line-height: 1.48;
-}
-
-.art-store-card__identity {
-  margin: 0;
-  overflow: hidden;
-  color: var(--loom-theme-muted);
-  font-size: 0.7rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.art-store-card__actions {
-  grid-row: 3;
-  justify-content: flex-end;
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, var(--loom-theme-line) 65%, transparent);
-}
-
-.art-registry-card__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.art-registry-card__head h3 {
-  display: -webkit-box;
   min-width: 0;
-  padding-top: 1px;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.art-registry-card__framework-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: 0;
-  background: transparent;
-  color: var(--loom-theme-muted);
-  pointer-events: auto;
 }
 
 .art-icon {
-  width: 17px;
-  height: 17px;
-}
-
-.art-registry-card__description {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  color: var(--loom-theme-muted);
-  font-size: 0.78125rem;
-  line-height: 1.48;
-}
-
-.art-registry-card__body {
-  display: grid;
-  min-height: 0;
-  align-content: start;
-  gap: 8px;
-}
-
-.art-registry-card__actions {
-  display: flex;
-  grid-row: 3;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, var(--loom-theme-line) 65%, transparent);
-}
-
-.art-registry-card__actions .n-icon-button {
-  color: var(--loom-theme-muted);
-}
-
-.art-registry-card__actions .n-icon-button[aria-pressed="true"] {
-  border-color: transparent;
-  background: transparent;
-  color: var(--loom-theme-muted);
-}
-
-.art-registry-card__actions .n-icon-button:hover:not(:disabled) {
-  border-color: transparent;
-  background: var(--loom-theme-hover);
-  color: var(--loom-theme-text);
-}
-
-.art-registry-card__actions .n-icon-button.art-registry-card__delete:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--loom-theme-danger) 12%, transparent);
-  color: var(--loom-theme-danger);
+  width: 16px;
+  height: 16px;
 }

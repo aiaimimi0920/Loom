@@ -20,7 +20,10 @@ fn allowed(method: &str, path: &str) -> bool {
         return true;
     }
     if method == "POST"
-        && (shared_projection(path) || offline_projection(path) || peer_projection(path))
+        && (shared_projection(path)
+            || offline_projection(path)
+            || peer_projection(path)
+            || otter_sync_canvas(path))
     {
         return true;
     }
@@ -113,13 +116,29 @@ fn peer_projection(path: &str) -> bool {
     // These routes authenticate pinned signed challenges, never administrator credentials.
     matches!(
         path.strip_prefix("/v1/projection-peer/"),
-        Some("handshake" | "catalog" | "raster-check" | "transfer")
+        Some("handshake" | "catalog" | "raster-check" | "transfer" | "pair-request")
     )
+}
+
+fn otter_sync_canvas(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("/v1/otter-sync/devices/") else {
+        return false;
+    };
+    let Some(device_id) = rest.strip_suffix("/canvas") else {
+        return false;
+    };
+    !device_id.is_empty()
+        && device_id.len() <= 160
+        && device_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._:-".contains(&byte))
 }
 
 fn body_limit(path: &str) -> usize {
     if path == "/v1/otter/locale-report" {
         8 * 1024
+    } else if path == "/v1/projection-peer/pair-request" {
+        16 * 1024
     } else if path == "/v1/otter/shortcut-report" {
         16 * 1024
     } else if super::lan_http_wall::matches(path) {
@@ -166,6 +185,7 @@ fn body_limit(path: &str) -> usize {
         path,
         "/v1/projections/v2/create" | "/v1/projections/v2/update"
     ) || shared_projection(path)
+        || otter_sync_canvas(path)
         || matches!(
             path,
             "/v1/offline-projections/create"

@@ -226,7 +226,8 @@ pub(super) fn snapshot(
                 .filter(|lease| lease.deadline > now);
             EndpointStatus {
                 endpoint: endpoint.clone(),
-                online: lease.is_some(),
+                online: lease.is_some()
+                    || state.local_online_endpoints.contains(&endpoint.endpoint_id),
                 applied_revision: lease.and_then(|lease| lease.applied_revision),
                 scene: lease.and_then(|lease| lease.scene),
                 presentation: lease.and_then(|lease| lease.presentation),

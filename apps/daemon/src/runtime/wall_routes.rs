@@ -129,6 +129,9 @@ fn route_walls(
                 read_wall_image(&request.body, walls, resources, actor)
             }
             ("GET", "/v1/walls/state") => {
+                if actor.is_none() {
+                    walls.refresh_local_displays_if_due();
+                }
                 let mut snapshot = walls.snapshot(actor)?;
                 let registry = devices.lock().map_err(|_| wall_route_unavailable())?;
                 for status in &mut snapshot.endpoints {
@@ -144,6 +147,9 @@ fn route_walls(
                         status.identification = None;
                     }
                 }
+                if actor.is_some() {
+                    sanitize_device_wall_snapshot(&mut snapshot);
+                }
                 wall_json(&snapshot)
             }
             ("POST", "/v1/walls/endpoints/register") => {
@@ -156,11 +162,20 @@ fn route_walls(
                     ));
                 }
                 authorize_wall_registration(devices, &input.endpoint.device_id)?;
-                wall_json(&walls.register(input.base_revision, input.endpoint, actor)?)
+                let mut snapshot = walls.register(input.base_revision, input.endpoint, actor)?;
+                if actor.is_some() {
+                    sanitize_device_wall_snapshot(&mut snapshot);
+                }
+                wall_json(&snapshot)
             }
             ("POST", "/v1/walls/endpoints/remove") => {
                 let input: WallEndpointRemoval = parse_wall_body(&request.body)?;
-                wall_json(&walls.remove_endpoint(input.base_revision, &input.endpoint_id, actor)?)
+                let mut snapshot =
+                    walls.remove_endpoint(input.base_revision, &input.endpoint_id, actor)?;
+                if actor.is_some() {
+                    sanitize_device_wall_snapshot(&mut snapshot);
+                }
+                wall_json(&snapshot)
             }
             ("POST", "/v1/walls/endpoints/identify") => {
                 let input: WallEndpointConnect = parse_wall_body(&request.body)?;
@@ -306,6 +321,15 @@ fn wall_accepted() -> std::result::Result<(u16, String), WallStoreError> {
     wall_json(
         &json!({"protocolVersion": loom_protocol::wall::WALL_PROTOCOL_VERSION, "accepted": true}),
     )
+}
+
+fn sanitize_device_wall_snapshot(snapshot: &mut crate::wall_store::WallStateSnapshot) {
+    // Strip administrator UI labels/palette metadata on device-authenticated reads so
+    // strict terminal wire parsers (`deny_unknown_fields`) stay backward-compatible.
+    for layout in &mut snapshot.layouts {
+        layout.name = None;
+        layout.color = None;
+    }
 }
 
 fn wall_route_unavailable() -> WallStoreError {

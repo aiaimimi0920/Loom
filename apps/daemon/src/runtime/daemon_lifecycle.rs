@@ -169,6 +169,9 @@ impl LoomDaemon {
         let walls = Arc::new(
             WallStore::open(&control_plane_root.join("walls")).context("open wall store")?,
         );
+        if config.discover_local_displays {
+            walls.enable_local_display_discovery();
+        }
         collect_surface_resource_garbage_logged(
             &surface_instances,
             &surface_resources,

@@ -2,8 +2,8 @@
 .n-dialog.loom-art-create-dialog {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  width: min(1120px, calc(100vw - 32px));
-  height: min(820px, calc(100dvh - 32px));
+  width: min(680px, calc(100vw - 32px));
+  height: min(600px, calc(100dvh - 32px));
   overflow: hidden;
 }
 
@@ -15,7 +15,7 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  gap: 14px;
+  gap: 12px;
   overflow: hidden;
 }
 
@@ -24,10 +24,6 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   flex-shrink: 0;
-}
-
-.neuro-root .n-tab-list.loom-art-mode-tabs {
-  padding-right: max(0px, calc(100% - 480px));
 }
 
 .n-tab-list.loom-art-mode-tabs > .n-tab {
@@ -39,20 +35,20 @@
   display: grid;
   align-content: start;
   grid-auto-rows: max-content;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  padding: 3px;
+  padding: 2px;
 }
 
 .art-creator-identity,
 .art-creator-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 10px;
   min-width: 0;
 }
 
@@ -60,10 +56,16 @@
 .art-script-creator,
 .advanced-port-editor,
 .port-editor-section,
-.art-workflow-preview-policy {
+.art-workflow-preview-policy,
+.art-creator-curl-box {
   display: grid;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
+}
+
+.art-creator-curl-box__actions {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .art-creator-field--wide,
@@ -78,19 +80,19 @@
 
 .art-creator-cloud-bar {
   display: grid;
-  grid-template-columns: 150px minmax(0, 1fr) auto;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
   align-items: end;
-  gap: 12px;
+  gap: 10px;
 }
 
 .art-creator-cloud-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .art-creator-cloud-pair textarea.n-input {
-  min-height: 76px;
+  min-height: 68px;
   font-family: var(--n-mono);
 }
 
@@ -101,34 +103,22 @@
   gap: 8px;
 }
 
-.art-creator-inline-action {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.art-creator-inline-action .n-select {
-  flex: 1;
-  min-width: min(230px, 100%);
-}
-
 .art-script-source {
-  min-height: 220px;
-  max-height: 320px;
+  min-height: 150px;
+  max-height: 240px;
   resize: vertical;
   font-family: var(--n-mono);
 }
 
 .art-creator-fields--additional {
   border-top: 1px solid var(--n-line);
-  padding-top: 12px;
+  padding-top: 10px;
 }
 
 .art-creator-ports__title {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
 }
 
 .art-creator-ports__title small {
@@ -141,7 +131,7 @@
 
 .port-editor-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -154,7 +144,7 @@
 }
 
 .art-creator-panel__footer .n-button {
-  min-width: min(180px, 100%);
+  min-width: min(120px, 100%);
 }
 
 @media (max-width: 680px) {

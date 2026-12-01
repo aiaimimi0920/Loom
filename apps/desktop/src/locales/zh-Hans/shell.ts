@@ -1,9 +1,11 @@
 export const zhHansShell = {
   "shell.nav.mcp": "MCP",
   "shell.nav.art": "Art",
-  "shell.nav.otterSync": "Otter 同步",
+  "shell.nav.otterSync": "画布",
   "shell.nav.devices": "设备",
   "shell.nav.settings": "设置",
+  "shell.nav.account": "账户",
+  "shell.account.signedOut": "未登录",
   "shell.titlebar.backToMcp": "返回 MCP",
   "shell.window.minimize": "最小化",
   "shell.window.toggleMaximize": "最大化或还原",

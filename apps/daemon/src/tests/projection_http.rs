@@ -12,6 +12,7 @@ mod projection_http {
     include!("projection_native_joint.rs");
     include!("projection_offline_native_joint.rs");
     include!("offline_peers_http.rs");
+    include!("offline_peer_pairing_http.rs");
     include!("offline_catalog_http.rs");
     include!("offline_raster_http.rs");
     include!("offline_transfer_http.rs");

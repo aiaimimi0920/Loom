@@ -19,6 +19,7 @@ export interface WallTile {
   tileId: string;
   endpointId: string;
   rect: WallRect;
+  crop?: WallRect;
   rotation: WallRotation;
 }
 export interface WallSource { kind: "live" | "image" | "surface"; id: string }
@@ -33,6 +34,8 @@ export interface WallPlacement {
 export interface WallLayout {
   protocolVersion: typeof WALL_PROTOCOL_VERSION;
   wallId: string;
+  name?: string;
+  color?: string;
   revision: number;
   bounds: WallRect;
   tiles: WallTile[];

@@ -142,6 +142,8 @@ mod tests {
         let layout = WallLayout {
             protocol_version: WALL_PROTOCOL_VERSION.into(),
             wall_id: "wall:a".into(),
+            name: None,
+            color: None,
             revision: 1,
             bounds: loom_protocol::wall::WallRect {
                 x: 0.0,

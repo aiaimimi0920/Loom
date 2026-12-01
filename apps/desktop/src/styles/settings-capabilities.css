@@ -1,20 +1,21 @@
-/* Owns Capability Plugin settings, evidence cards, lifecycle actions, and permission review. */
+/* Owns compact auto-fill Capability small cards, modal settings, and permission review layout. */
 .capability-settings {
   display: grid;
   min-width: 0;
-  gap: 16px;
-  padding: 4px 0;
+  gap: 0;
+  padding: 0;
   color: var(--loom-theme-text);
 }
 
 .capability-settings__toolbar {
   display: flex;
+  min-height: 40px;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
+  padding: 6px 14px;
   border-bottom: 1px solid var(--loom-theme-line);
-  padding-bottom: 6px;
 }
 
 .capability-settings > .n-notice > div {
@@ -26,32 +27,30 @@
   gap: 8px 12px;
 }
 
-.capability-settings__toolbar > .n-tab-list {
-  display: grid;
-  grid-template-columns: repeat(2, 120px);
-  flex: 0 0 auto;
-  gap: 6px;
+.neuro-root .capability-settings__tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border-bottom: 0;
-  padding-bottom: 0;
 }
 
-.capability-settings__toolbar > .n-tab-list > .n-tab {
-  width: 100%;
-  justify-content: center;
-  text-align: center;
+.neuro-root .capability-settings__tabs > .n-tab {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  box-shadow: none;
 }
 
-.capability-card h3,
-.capability-permission-list h3 {
-  margin: 0;
-}
-
-.capability-card__header p,
-.capability-permission-dialog__body p {
-  margin: 5px 0 0;
-  color: var(--loom-theme-muted);
-  line-height: 1.55;
-  overflow-wrap: anywhere;
+.neuro-root .capability-settings__tabs > .n-tab[data-state="active"] {
+  background: color-mix(in srgb, var(--loom-theme-accent) 14%, var(--loom-theme-panel));
+  border-color: color-mix(in srgb, var(--loom-theme-accent) 48%, var(--loom-theme-line));
+  color: var(--loom-theme-text);
+  font-weight: 500;
+  box-shadow: none;
 }
 
 .capability-settings__header-actions,
@@ -59,71 +58,28 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px;
 }
 
-.capability-publisher {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--loom-theme-muted);
-  font-size: 0.75rem;
-  overflow-wrap: anywhere;
-}
-
+/* auto-fill preserves empty column tracks so 1-3 small cards never stretch wide across the viewport. */
 .capability-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
-  gap: 12px;
-}
-
-.capability-ocr-quickstart {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(210px, auto);
-  gap: 18px;
-}
-
-.capability-ocr-quickstart h3,
-.capability-ocr-quickstart p {
-  margin: 0;
-}
-
-.capability-ocr-quickstart p,
-.capability-ocr-quickstart small {
-  color: var(--loom-theme-muted);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.capability-ocr-quickstart__copy,
-.capability-ocr-quickstart__action {
-  display: grid;
-  min-width: 0;
-  align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr));
   gap: 10px;
+  padding: 12px 14px;
 }
 
-.capability-ocr-quickstart__action {
-  justify-items: end;
-  text-align: right;
-}
-
-.capability-ocr-quickstart__action small {
-  max-width: 280px;
-}
-
-.capability-ocr-quickstart__signals {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.capability-settings > .n-tab-panel > .n-empty {
+  margin: 12px 14px;
 }
 
 .capability-card {
-  display: grid;
-  align-content: start;
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 11px 13px;
   box-shadow: none;
   transition: border-color 140ms ease;
 }
@@ -132,121 +88,52 @@
   border-color: color-mix(in srgb, var(--loom-theme-text) 22%, var(--loom-theme-line));
 }
 
-.capability-card__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.capability-card__header > div {
-  min-width: 0;
-}
-
-.capability-card__header h3 {
-  overflow-wrap: anywhere;
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
-.capability-evidence-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px 14px;
-  margin: 0;
-  padding: 10px 0;
-  border-top: 1px solid var(--loom-theme-line);
-  border-bottom: 1px solid var(--loom-theme-line);
-}
-
-.capability-evidence-grid > div {
-  min-width: 0;
-}
-
-.capability-evidence-grid dt {
+.capability-card[data-active="false"] .capability-card__title {
   color: var(--loom-theme-muted);
-  font-size: 11px;
 }
 
-.capability-evidence-grid dd {
-  overflow: hidden;
-  margin: 3px 0 0;
-  color: var(--loom-theme-text);
-  font-family: var(--n-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.capability-host-requirements {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  margin: 0;
-  color: var(--loom-theme-muted);
-  font-size: 11px;
-}
-
-.capability-host-requirements > div {
-  display: flex;
-  min-width: 0;
-  gap: 5px;
-}
-
-.capability-host-requirements dd {
-  margin: 0;
-  color: var(--loom-theme-text);
-  overflow-wrap: anywhere;
-}
-
-.capability-permission-summary {
+.capability-card__top,
+.capability-card__bottom {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  color: var(--loom-theme-muted);
-  font-size: 12px;
-}
-
-.capability-permission-summary > strong {
-  color: var(--loom-theme-muted);
-  font-size: 12px;
-  font-weight: 550;
-}
-
-.capability-permission-summary ul,
-.capability-permission-list ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.capability-permission-summary li {
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
-  max-width: 100%;
 }
 
-.capability-permission-summary .n-badge {
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
+.capability-card__title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.capability-supply-chain {
+.capability-card__summary {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--loom-theme-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.capability-card__meta {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+  min-width: 0;
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
-.capability-card__actions {
-  align-self: end;
-  padding-top: 2px;
+.capability-card__meta > code {
+  font-family: var(--n-mono);
+  font-size: 0.72rem;
+  color: var(--loom-theme-muted);
 }
 
 .capability-card__actions .n-button.capability-card__uninstall {
@@ -258,16 +145,85 @@
   color: var(--loom-theme-danger);
 }
 
+.neuro-root .capability-ocr-quickstart {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 9px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--loom-theme-line);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--loom-theme-panel-subtle) 65%, var(--loom-theme-panel));
+  box-shadow: none;
+}
+
+.capability-ocr-quickstart h3,
+.capability-ocr-quickstart p {
+  margin: 0;
+}
+
+.capability-ocr-quickstart h3 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.capability-ocr-quickstart p,
+.capability-ocr-quickstart small {
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.capability-ocr-quickstart__copy {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 8px;
+}
+
+.capability-ocr-quickstart__action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.n-dialog.capability-settings-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(560px, calc(100dvh - 32px));
+  overflow: hidden;
+}
+
 .capability-plugin-settings__body {
   display: grid;
   gap: 10px;
-  padding-bottom: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.capability-settings-dialog__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.capability-settings-dialog__actions-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .n-dialog.capability-permission-dialog {
   display: flex;
   flex-direction: column;
-  width: min(620px, calc(100vw - 32px));
+  width: min(540px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   overflow: hidden;
 }
@@ -278,57 +234,72 @@
 
 .capability-permission-dialog__body {
   display: grid;
-  gap: 16px;
+  gap: 14px;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
+.capability-evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--loom-theme-line);
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
+.capability-evidence-grid > div {
+  min-width: 0;
+}
+
+.capability-evidence-grid dt {
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+}
+
+.capability-evidence-grid dd {
+  overflow: hidden;
+  margin: 2px 0 0;
+  color: var(--loom-theme-text);
+  font-family: var(--n-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .capability-permission-list {
   display: grid;
-  gap: 10px;
+  gap: 8px;
+}
+
+.capability-permission-list h3 {
+  margin: 0;
+  font-size: 0.8125rem;
 }
 
 .capability-permission-list ul {
   display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .capability-permission-list li {
   display: grid;
-  gap: 3px;
-  padding: 10px 12px;
+  gap: 2px;
+  padding: 8px 10px;
   border: 1px solid var(--loom-theme-line);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--loom-theme-control);
 }
 
 .capability-permission-list code {
   color: var(--loom-theme-muted);
-  font-size: 11px;
+  font-size: 0.72rem;
   overflow-wrap: anywhere;
-}
-
-@media (max-width: 720px) {
-  .capability-settings__toolbar,
-  .capability-card__header {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .capability-ocr-quickstart {
-    grid-template-columns: 1fr;
-  }
-
-  .capability-ocr-quickstart__action {
-    justify-items: start;
-    text-align: left;
-  }
-
-  .capability-settings__header-actions {
-    justify-content: flex-start;
-  }
-
-  .capability-evidence-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }

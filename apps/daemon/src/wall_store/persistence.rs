@@ -37,11 +37,14 @@ impl WallStore {
         };
         Ok(Self {
             path,
+            discover_local_displays: AtomicBool::new(false),
             surface_links: Mutex::new(BTreeMap::new()),
             state: Mutex::new(WallState {
                 timeline: timing::WallTimeline::new(&document.layouts),
                 document,
                 leases: BTreeMap::new(),
+                local_online_endpoints: BTreeSet::new(),
+                last_local_probe: None,
                 write_failed: false,
             }),
             _writer_lock: writer_lock,
@@ -106,7 +109,6 @@ fn validate_document(document: &WallDocument) -> WallResult<()> {
         }
     }
     let mut walls = BTreeSet::new();
-    let mut assigned = BTreeSet::new();
     for layout in &document.layouts {
         validate_wall_layout(layout).map_err(|error| WallStoreError::invalid(error.0))?;
         if layout.revision > document.revision || !walls.insert(&layout.wall_id) {
@@ -118,11 +120,6 @@ fn validate_document(document: &WallDocument) -> WallResult<()> {
             if !endpoints.contains(tile.endpoint_id.as_str()) {
                 return Err(WallStoreError::invalid(
                     "wall references an unregistered endpoint",
-                ));
-            }
-            if !assigned.insert(&tile.endpoint_id) {
-                return Err(WallStoreError::conflict(
-                    "endpoint already belongs to another wall",
                 ));
             }
         }

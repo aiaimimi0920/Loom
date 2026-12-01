@@ -1,12 +1,29 @@
-/* Owns canvas domain layout, fixed graph surfaces and passive node properties; standard controls own their skins. */
+/* Owns full-bleed canvas workspace layout, single-line studio toolbar, floating HUD, and parameter modal. */
+
+.workspace-scroll--canvas {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
 
 .otter-canvas-thumbnail {
   display: grid;
-  gap: 10px;
   min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  height: 100%;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
+}
+
+.otter-canvas-thumbnail--with-notice {
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
 
 .otter-canvas-thumbnail > .n-notice {
+  margin: 8px 14px 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -14,259 +31,128 @@
 .otter-canvas-toolbar {
   display: flex;
   min-width: 0;
-  align-items: flex-end;
+  min-height: 40px;
+  align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding-bottom: 8px;
+  flex-wrap: nowrap;
+  gap: 8px 12px;
+  padding: 6px 14px;
   border-bottom: 1px solid var(--loom-theme-line);
+  background: var(--loom-theme-surface);
 }
 
-.neuro-root .otter-canvas-toolbar .n-field {
-  gap: 4px;
-}
-
-.neuro-root .otter-canvas-toolbar .n-field > label {
-  color: var(--loom-theme-muted);
-  font-size: 0.7rem;
-  font-weight: 550;
+.otter-canvas-toolbar__source {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
 }
 
 .neuro-root .otter-canvas-toolbar select.n-input {
-  height: 30px;
-  min-height: 30px;
-  padding-block: 4px;
+  flex: none;
+  width: 100%;
+  height: 28px;
+  min-height: 28px;
+  padding-block: 3px;
   font-size: 0.78125rem;
   line-height: 20px;
-}
-
-.neuro-root .otter-canvas-toolbar .n-button {
-  min-height: 30px;
-  height: 30px;
-  padding-inline: 10px;
-  font-size: 0.78125rem;
 }
 
 .otter-canvas-toolbar__controls {
   position: relative;
   display: flex;
+  flex: 0 0 auto;
   min-width: 0;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 10px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
 }
 
 .otter-canvas-workflow-select {
-  flex: 0 1 320px;
-  min-width: 0;
-  max-width: 320px;
+  flex: 0 1 180px;
+  width: 180px;
+  min-width: 120px;
+}
+
+.otter-canvas-target-select {
+  flex: 0 1 220px;
+  width: 220px;
+  min-width: 140px;
+}
+
+@media (max-width: 640px) {
+  .otter-canvas-toolbar,
+  .otter-canvas-toolbar__source {
+    flex-wrap: wrap;
+  }
 }
 
 .otter-canvas-workflow-actions {
-  position: relative;
   display: flex;
   min-width: 0;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
+}
+
+.otter-canvas-toolbar .n-button.otter-canvas-toolbar__delete {
+  color: var(--loom-theme-muted);
+}
+
+.otter-canvas-toolbar .n-button.otter-canvas-toolbar__delete:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--loom-theme-danger) 12%, transparent);
+  color: var(--loom-theme-danger);
 }
 
 .otter-canvas-save-workflow {
   min-width: 96px;
 }
-.otter-canvas-toolbar > .n-notice {
-  flex-basis: 100%;
-  overflow-wrap: anywhere;
-}
-.otter-canvas-zoom {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr) 5ch;
-  align-items: end;
-  gap: 10px;
-  flex: 1 1 220px;
-}
-.otter-canvas-zoom__value {
-  color: var(--loom-theme-text);
-  font-family: var(--n-mono);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
+
 .n-dialog.loom-canvas-rename-dialog {
-  width: min(420px, calc(100vw - 32px));
+  width: min(400px, calc(100vw - 32px));
 }
+
 .loom-canvas-rename-dialog form {
   display: grid;
   gap: 12px;
   min-width: 0;
 }
 
-/* Selected-node properties panel shown below the canvas. */
-.otter-canvas-node-props {
-  min-width: 0;
-}
-
-.otter-canvas-node-props__title {
-  margin: 0 0 10px;
-  font-size: 0.82rem;
-  font-weight: 650;
-}
-
-.otter-canvas-node-props__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 20px;
-  margin: 0;
-}
-
-.otter-canvas-node-props__row {
+.n-dialog.otter-canvas-params-dialog {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
-}
-
-.otter-canvas-node-props__row--wide {
-  grid-column: 1 / -1;
-}
-
-.otter-canvas-node-props__row dt {
-  flex: 0 0 auto;
-  font-size: 0.74rem;
-  font-weight: 550;
-  color: var(--loom-theme-muted);
-}
-
-.otter-canvas-node-props__row dd {
-  margin: 0;
-  min-width: 0;
-  font-size: 0.82rem;
-  font-weight: 600;
+  flex-direction: column;
+  width: min(480px, calc(100vw - 32px));
+  max-height: min(560px, calc(100dvh - 32px));
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.otter-canvas-node-props__mono {
-  font-family: var(--n-mono);
-  font-size: 0.76rem !important;
-}
-
-/* Pipeline-level input/output panel for a saved workflow. */
-.otter-canvas-workflow-io {
-  display: grid;
-  min-width: 0;
-  gap: 14px;
-}
-
-.otter-canvas-workflow-io__head {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.otter-canvas-workflow-io__title {
-  margin: 0;
-  font-size: calc(14rem / 16);
-  font-weight: 650;
-}
-
-.otter-canvas-workflow-io__action {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.otter-canvas-workflow-io__groups {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-}
-
-/* Exposing a parameter changes this summary, not the position of its editor below. */
-.otter-canvas-workflow-io__group {
-  display: grid;
-  min-width: 0;
-  block-size: 9rem;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 8px;
-}
-
-.otter-canvas-workflow-io__label {
-  margin: 0;
-  font-size: 0.74rem;
-  font-weight: 550;
-  color: var(--loom-theme-muted);
-}
-
-.otter-canvas-workflow-io__list {
+.otter-canvas-params-dialog__body {
   min-height: 0;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-auto-rows: max-content;
-  align-content: start;
-  overflow: auto;
-  scrollbar-gutter: stable;
-  gap: 6px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
-.otter-canvas-workflow-io__port {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-  padding: 4px 0;
-}
-
-.otter-canvas-workflow-io__port-name {
-  min-width: 0;
-  font-size: 0.8rem;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.otter-canvas-workflow-io__port > .n-badge {
-  flex: 0 0 auto;
-}
-
-.otter-canvas-workflow-io__empty {
-  align-self: start;
-  margin: 0;
-  font-size: 0.78rem;
-  color: var(--loom-theme-muted);
-}
-
-/* Per-node parameter exposure controls inside the workflow interface panel. */
 .otter-canvas-param-expose {
   min-width: 0;
   margin: 0;
-  padding: 12px 0 0;
+  padding: 0;
   border: 0;
-  border-top: 1px solid var(--loom-theme-line);
   display: grid;
   gap: 12px;
 }
 
 .otter-canvas-param-expose legend {
+  margin-bottom: 6px;
   color: var(--loom-theme-muted);
-  font-size: calc(12rem / 16);
+  font-size: 0.74rem;
 }
+
 .otter-canvas-param-expose__node {
   margin: 0;
-  font-size: calc(13rem / 16);
-  font-weight: 650;
+  font-size: 0.8rem;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -287,15 +173,16 @@
 .otter-canvas-param-expose__row > .n-check {
   min-width: 0;
 }
+
 .otter-canvas-param-expose__row > .n-check span {
   overflow-wrap: anywhere;
 }
+
 .otter-canvas-param-expose__value {
   min-width: 0;
 }
+
 @media (max-width: 700px) {
-  .otter-canvas-node-props__grid,
-  .otter-canvas-workflow-io__groups,
   .otter-canvas-param-expose__row {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -304,14 +191,11 @@
 .otter-canvas-surface {
   position: relative;
   width: 100%;
-  max-width: min(100%, calc((100dvh - 168px) * 1000 / 620));
+  height: 100%;
+  min-height: 320px;
   overflow: hidden;
-  border: 1px solid var(--loom-theme-line);
-  border-radius: 8px;
   background: linear-gradient(180deg, #080b10, #0b0f16);
   isolation: isolate;
-  /* The canvas is a browser surface, so a drag would otherwise text/image-select
-     nodes and flash them blue. Disable selection across the whole canvas. */
   user-select: none;
   -webkit-user-select: none;
   -webkit-user-drag: none;
@@ -333,14 +217,69 @@
   cursor: grabbing;
 }
 
+.otter-canvas-placeholder {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: rgba(247, 248, 239, 0.34);
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+}
+
+.otter-canvas-hud {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: rgba(11, 15, 22, 0.82);
+  backdrop-filter: blur(8px);
+}
+
+.otter-canvas-hud .n-button {
+  min-height: 24px;
+  height: 24px;
+  padding-inline: 7px;
+  color: rgba(247, 248, 239, 0.86);
+  font-size: 0.72rem;
+}
+
+.otter-canvas-hud .n-button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--loom-theme-accent) 18%, transparent);
+  color: var(--loom-theme-accent);
+}
+
+.otter-canvas-zoom__value {
+  min-width: 5.2ch;
+  color: var(--loom-theme-text);
+  font-family: var(--n-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.otter-canvas-hud__divider {
+  width: 1px;
+  height: 14px;
+  margin-inline: 2px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
 .otter-canvas-minimap {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 12px;
+  right: 12px;
   z-index: 6;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-radius: 8px;
-  background: rgba(8, 12, 16, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 7px;
+  background: rgba(8, 12, 16, 0.68);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
   cursor: pointer;
   overflow: hidden;

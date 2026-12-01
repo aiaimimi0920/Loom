@@ -50,6 +50,22 @@ pub fn validate_wall_layout(layout: &WallLayout) -> Result<(), WallValidationErr
         "protocolVersion",
     )?;
     require(valid_id(&layout.wall_id), "wallId")?;
+    if let Some(name) = &layout.name {
+        require(
+            !name.trim().is_empty()
+                && name.chars().count() <= 128
+                && !name.chars().any(|c| c <= '\u{1f}' || c == '\u{7f}'),
+            "wall name",
+        )?;
+    }
+    if let Some(color) = &layout.color {
+        require(
+            color.len() == 7
+                && color.starts_with('#')
+                && color.bytes().skip(1).all(|b| b.is_ascii_hexdigit()),
+            "wall color",
+        )?;
+    }
     require(
         (1..=WALL_MAX_REVISION).contains(&layout.revision),
         "revision",
@@ -60,22 +76,34 @@ pub fn validate_wall_layout(layout: &WallLayout) -> Result<(), WallValidationErr
         layout.placements.len() <= WALL_MAX_PLACEMENTS,
         "placements limit",
     )?;
+    let unit_rect = WallRect {
+        x: 0.0,
+        y: 0.0,
+        width: 1.0,
+        height: 1.0,
+    };
     let mut tiles = HashSet::new();
-    let mut endpoints = HashSet::new();
     for (index, tile) in layout.tiles.iter().enumerate() {
         require(
             valid_id(&tile.tile_id) && valid_id(&tile.endpoint_id),
             "tile identity",
         )?;
         require(tiles.insert(&tile.tile_id), "duplicate tileId")?;
-        require(endpoints.insert(&tile.endpoint_id), "duplicate endpointId")?;
         validate_rect(tile.rect)?;
-        require(contains_rect(layout.bounds, tile.rect), "tile outside wall")?;
+        let crop = tile.normalized_crop();
+        validate_rect(crop)?;
+        require(contains_rect(unit_rect, crop), "tile crop")?;
         require(
             !layout.tiles[..index]
                 .iter()
                 .any(|prior| intersects(prior.rect, tile.rect)),
             "overlapping tiles",
+        )?;
+        require(
+            !layout.tiles[..index].iter().any(|prior| {
+                prior.endpoint_id == tile.endpoint_id && intersects(prior.normalized_crop(), crop)
+            }),
+            "overlapping endpoint crops",
         )?;
     }
     let mut placements = HashSet::new();

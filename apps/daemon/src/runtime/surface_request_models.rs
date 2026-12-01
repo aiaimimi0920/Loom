@@ -8,7 +8,9 @@ fn approve_managed_device(
         let mut store = device_registry
             .lock()
             .map_err(|_| anyhow::anyhow!("device registry is unavailable"))?;
-        store.expire_pending_pairings(unix_time_millis())?;
+        let now = unix_time_millis();
+        store.expire_pending_pairings(now)?;
+        let snapshot = store.devices.clone();
         let Some(device) = store.devices.get_mut(device_id) else {
             return structured_error(
                 404,
@@ -16,24 +18,22 @@ fn approve_managed_device(
             );
         };
         let previous = device.approval.clone();
-        let previous_epoch = device.session_epoch;
         device.approval = "approved".to_owned();
+        device.last_seen_at = Some(now);
         if previous != "approved" {
             device.session_epoch = device.session_epoch.saturating_add(1);
         }
         let epoch = device.session_epoch;
+        let _ = store.prune_duplicate_devices(now);
         if let Err(error) = store.persist() {
-            if let Some(device) = store.devices.get_mut(device_id) {
-                device.approval = previous;
-                device.session_epoch = previous_epoch;
-            }
+            store.devices = snapshot;
             return Err(error);
         }
         // Device approval is the only approval. Existing connection receipts inherit it.
         for request in store.connection_requests.values_mut().filter(|request| {
             request.device_id == device_id
                 && request.phase == "pending"
-                && request.expires_at_ms > unix_time_millis()
+                && request.expires_at_ms > now
         }) {
             request.phase = "approved".into();
             request.device_epoch = epoch;

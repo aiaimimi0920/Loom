@@ -65,6 +65,7 @@
       "properties": {
         "tileId": { "$ref": "#/$defs/id" }, "endpointId": { "$ref": "#/$defs/id" },
         "rect": { "$ref": "#/$defs/rect" },
+        "crop": { "$ref": "#/$defs/crop" },
         "rotation": { "enum": ["deg0", "deg90", "deg180", "deg270"] }
       }
     },
@@ -91,6 +92,8 @@
       "required": ["protocolVersion", "wallId", "revision", "bounds", "tiles", "placements"],
       "properties": {
         "protocolVersion": { "const": "loom.wall.v1" }, "wallId": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\u0000-\\u001f\\u007f]+$" },
+        "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
         "revision": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
         "bounds": { "$ref": "#/$defs/rect" },
         "tiles": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/tile" } },

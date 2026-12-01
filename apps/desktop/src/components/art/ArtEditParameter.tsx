@@ -1,9 +1,9 @@
-// Typed parameter and credential editors; values and bindings remain controlled by Loom.
-import { Badge, Checkbox, Input, Panel, Select, Switch, Textarea } from "@neuro/ui";
+// Streamlined parameter and unified hosted-secret controls for Art editing without nested Panel boxes.
+import { Input, Select, Switch, Textarea } from "@neuro/ui";
 import { useId } from "react";
 import { useUiText } from "../../i18n/index.ts";
 import type { LoomArtManagementParameter } from "../../services/loomApi";
-import { credentialMatchesArtParameter } from "./artEditModel";
+import { UnifiedSecretField } from "../account/UnifiedSecretField";
 import type { useArtEditDialogController } from "./useArtEditDialogController";
 
 type EditorController = ReturnType<typeof useArtEditDialogController>;
@@ -120,160 +120,66 @@ function ArtEditLiteralInput({
 }
 
 export function ArtEditParameter({ parameter, controller }: ParameterProps) {
-  const { t, tf } = useUiText();
-  const {
-    parameterValues,
-    setParameterValues,
-    globalCredentials,
-    useGlobalValues,
-    setUseGlobalValues,
-    valueBindings,
-    setValueBindings,
-    busy,
-  } = controller;
-  const id = useId(),
-    globalId = `${id}-global`;
+  const { parameterValues, setParameterValues, useGlobalValues, setUseGlobalValues, busy } = controller;
+  const id = useId();
   const value = parameterValues[parameter.id];
-  const setValue = (next: unknown) => setParameterValues((current) => ({ ...current, [parameter.id]: next }));
-  const compatibleCredentials = globalCredentials.filter((credential) =>
-    credentialMatchesArtParameter(parameter, credential),
-  );
-  const usingGlobal = Boolean(useGlobalValues[parameter.id]);
-  const selectedBinding = valueBindings[parameter.id] || "";
-  const selectedBindingAvailable = compatibleCredentials.some((credential) => credential.name === selectedBinding);
+  const usingLegacyGlobal = Boolean(useGlobalValues[parameter.id]);
+  const setValue = (next: unknown) => {
+    if (usingLegacyGlobal) {
+      setUseGlobalValues((current) => ({ ...current, [parameter.id]: false }));
+    }
+    setParameterValues((current) => ({ ...current, [parameter.id]: next }));
+  };
+
   return (
     <div className="art-edit-dialog__parameter" data-parameter-id={parameter.id}>
-      <div className="art-edit-dialog__parameter-head">
-        <label htmlFor={usingGlobal ? globalId : id}>
-          {parameter.label}
-          {parameter.required ? " *" : ""}
-        </label>
-        <Checkbox
-          checked={usingGlobal}
-          disabled={busy}
-          label={t("art.edit.param.reference")}
-          aria-label={tf("art.edit.param.referenceGlobalValueAria", { label: parameter.label })}
-          onChange={(event) => {
-            const checked = event.target.checked;
-            setUseGlobalValues((current) => ({ ...current, [parameter.id]: checked }));
-            if (checked && !selectedBindingAvailable)
-              setValueBindings((current) => ({ ...current, [parameter.id]: compatibleCredentials[0]?.name ?? "" }));
-          }}
-        />
-      </div>
-      <div className="art-edit-dialog__value-slot">
-        <div data-active={!usingGlobal} aria-hidden={usingGlobal} inert={usingGlobal}>
-          <ArtEditLiteralInput
-            id={id}
-            parameter={parameter}
-            value={value}
-            setValue={setValue}
-            disabled={busy || usingGlobal}
-          />
-        </div>
-        <div data-active={usingGlobal} aria-hidden={!usingGlobal} inert={!usingGlobal}>
-          <Select
-            id={globalId}
-            aria-label={tf("art.edit.param.selectedGlobalValueAria", { label: parameter.label })}
-            value={selectedBindingAvailable ? selectedBinding : ""}
-            onChange={(event) => setValueBindings((current) => ({ ...current, [parameter.id]: event.target.value }))}
-            disabled={busy || !usingGlobal}
-          >
-            <option value="">
-              {compatibleCredentials.length
-                ? t("art.edit.param.selectGlobalValue")
-                : t("art.edit.param.noMatchingGlobalValue")}
-            </option>
-            {compatibleCredentials.map((credential) => (
-              <option key={credential.name} value={credential.name}>
-                {credential.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <label className="art-edit-dialog__param-label" htmlFor={id}>
+        {parameter.label}
+      </label>
+      <ArtEditLiteralInput id={id} parameter={parameter} value={value} setValue={setValue} disabled={busy} />
     </div>
   );
 }
 
 export function ArtEditSecretParameter({ parameter, controller }: ParameterProps) {
-  const { t, tf } = useUiText();
-  const { secretDrafts, setSecretDrafts, globalCredentials, busy } = controller;
-  const id = useId(),
-    globalId = `${id}-global`;
+  const { tf } = useUiText();
+  const { secretDrafts, setSecretDrafts, hostedSelections, setHostedSelections, hostedAccounts, busy } = controller;
+  const id = useId();
   const draft = secretDrafts[parameter.id] ?? { useGlobal: false, credential: "", storedCredential: "", value: "" };
-  const compatibleCredentials = globalCredentials.filter((credential) =>
-    credentialMatchesArtParameter(parameter, credential),
-  );
-  const globalCredentialExists = compatibleCredentials.some((credential) => credential.name === draft.credential);
-  const showStoredStatus = !draft.useGlobal && Boolean(draft.storedCredential) && !draft.value;
-  const setDraft = (next: Partial<typeof draft>) =>
-    setSecretDrafts((current) => ({ ...current, [parameter.id]: { ...(current[parameter.id] ?? draft), ...next } }));
+  const selection = hostedSelections[parameter.id] ?? { mode: "direct", hostedKey: "" };
+  const saved = Boolean(draft.storedCredential || draft.credential);
+
   return (
-    <Panel className="art-edit-dialog__secret" data-parameter-id={parameter.id} aria-label={parameter.label}>
-      <div className="art-edit-dialog__parameter-head">
-        <label htmlFor={draft.useGlobal ? globalId : id}>
-          {parameter.label}
-          {parameter.required ? " *" : ""}
-        </label>
-        <Checkbox
-          checked={draft.useGlobal}
-          disabled={busy}
-          label={t("art.edit.param.reference")}
-          aria-label={tf("art.edit.param.referenceGlobalSecretAria", { label: parameter.label })}
-          onChange={(event) =>
-            setDraft({
-              useGlobal: event.target.checked,
-              credential: event.target.checked
-                ? globalCredentialExists
-                  ? draft.credential
-                  : (compatibleCredentials[0]?.name ?? "")
-                : draft.credential,
-            })
-          }
-        />
-      </div>
-      <div className="art-edit-dialog__value-slot">
-        <div data-active={!draft.useGlobal} aria-hidden={draft.useGlobal} inert={draft.useGlobal}>
-          <Input
-            id={id}
-            type="password"
-            autoComplete="new-password"
-            aria-label={tf("art.edit.param.defaultSecretAria", { label: parameter.label })}
-            placeholder={
-              draft.storedCredential
-                ? t("art.edit.param.secretSavedPlaceholder")
-                : t("art.edit.param.secretEnterPlaceholder")
-            }
-            value={draft.value}
-            onChange={(event) => setDraft({ value: event.target.value })}
-            disabled={busy || draft.useGlobal}
-          />
-        </div>
-        <div data-active={draft.useGlobal} aria-hidden={!draft.useGlobal} inert={!draft.useGlobal}>
-          <Select
-            id={globalId}
-            aria-label={tf("art.edit.param.selectedGlobalSecretAria", { label: parameter.label })}
-            value={globalCredentialExists ? draft.credential : ""}
-            onChange={(event) => setDraft({ credential: event.target.value })}
-            disabled={busy || !draft.useGlobal}
-          >
-            <option value="">
-              {compatibleCredentials.length
-                ? t("art.edit.param.selectGlobalSecret")
-                : t("art.edit.param.noMatchingGlobalSecret")}
-            </option>
-            {compatibleCredentials.map((credential) => (
-              <option key={credential.name} value={credential.name}>
-                {credential.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
-      <div className="art-edit-dialog__secret-status" data-active={showStoredStatus} aria-hidden={!showStoredStatus}>
-        <Badge tone="success">{t("art.edit.param.savedToArt")}</Badge>
-      </div>
-    </Panel>
+    <div className="art-edit-dialog__secret-item" data-parameter-id={parameter.id}>
+      <UnifiedSecretField
+        id={id}
+        label={parameter.label}
+        ariaLabel={tf("art.edit.param.defaultSecretAria", { label: parameter.label })}
+        mode={selection.mode}
+        value={draft.value}
+        selectedHostedKey={selection.hostedKey}
+        hostedAccounts={hostedAccounts}
+        saved={saved}
+        disabled={busy}
+        onModeChange={(mode) =>
+          setHostedSelections((current) => ({
+            ...current,
+            [parameter.id]: { mode, hostedKey: current[parameter.id]?.hostedKey ?? "" },
+          }))
+        }
+        onValueChange={(value) =>
+          setSecretDrafts((current) => ({
+            ...current,
+            [parameter.id]: { ...(current[parameter.id] ?? draft), useGlobal: false, value },
+          }))
+        }
+        onHostedKeyChange={(hostedKey) =>
+          setHostedSelections((current) => ({
+            ...current,
+            [parameter.id]: { mode: "hosted", hostedKey },
+          }))
+        }
+      />
+    </div>
   );
 }

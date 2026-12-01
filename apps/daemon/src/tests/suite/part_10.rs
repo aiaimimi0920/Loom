@@ -166,14 +166,48 @@ fn expect_binary_route_response(
 
 #[test]
 fn resolve_otter_session_path_uses_canonical_default_when_no_session_exists() {
-    let appdata = unique_temp_dir("otter-session-missing");
+    let profile_root = unique_temp_dir("otter-session-missing");
+    let appdata = profile_root.join("Roaming");
+    let local_appdata = profile_root.join("Local");
 
     let resolved = resolve_otter_session_path(&appdata);
-
     assert_eq!(
         resolved,
         appdata.join("com.yamiyu.hook").join("session.json")
     );
+
+    let unrelated_local = unique_temp_dir("otter-unrelated-local");
+    assert_eq!(
+        resolve_otter_session_path_with_local(&appdata, Some(&unrelated_local), None),
+        appdata.join("com.yamiyu.hook").join("session.json")
+    );
+
+    let native_default =
+        resolve_otter_session_path_with_local(&appdata, Some(&local_appdata), None);
+    assert_eq!(
+        native_default,
+        local_appdata.join("OtterNative").join("workspace.json")
+    );
+
+    let legacy_file = appdata.join("com.yamiyu.hook").join("session.json");
+    fs::create_dir_all(legacy_file.parent().unwrap()).unwrap();
+    fs::write(&legacy_file, "{}").unwrap();
+    assert_eq!(
+        resolve_otter_session_path_with_local(&appdata, Some(&local_appdata), None),
+        legacy_file
+    );
+
+    thread::sleep(Duration::from_millis(20));
+    let native_file = local_appdata.join("OtterNative").join("workspace.json");
+    fs::create_dir_all(native_file.parent().unwrap()).unwrap();
+    fs::write(&native_file, "{}").unwrap();
+    assert_eq!(
+        resolve_otter_session_path_with_local(&appdata, Some(&local_appdata), None),
+        native_file
+    );
+
+    let _ = fs::remove_dir_all(&profile_root);
+    let _ = fs::remove_dir_all(&unrelated_local);
 }
 
 fn start_daemon_with_store(

@@ -209,6 +209,38 @@ fn handle_outbound_mcp_tool_call(
                 serde_json::to_value(view).unwrap_or(Value::Null),
             ))
         }
+        "loom_hosted_accounts_list" => {
+            if !grant.allows(McpShareScope::ArtsExecute)
+                && !grant.allows(McpShareScope::CapabilitiesInvoke)
+            {
+                return Err((
+                    -32003,
+                    "MCP token lacks tool execution scope (`arts:execute` or `capabilities:invoke`)"
+                        .to_owned(),
+                ));
+            }
+            let platform = args.get("platform").and_then(Value::as_str);
+            let query = args.get("query").and_then(Value::as_str);
+            let listed =
+                hosted_accounts::mcp_list_accounts(&runtime.control_plane_root, platform, query)?;
+            Ok(mcp_text_result(listed))
+        }
+        "loom_hosted_account_credentials" => {
+            if !grant.allows(McpShareScope::ArtsExecute)
+                && !grant.allows(McpShareScope::CapabilitiesInvoke)
+            {
+                return Err((
+                    -32003,
+                    "MCP token lacks tool execution scope (`arts:execute` or `capabilities:invoke`)"
+                        .to_owned(),
+                ));
+            }
+            let id = args.get("id").and_then(Value::as_str);
+            let platform = args.get("platform").and_then(Value::as_str);
+            let resolved =
+                hosted_accounts::mcp_resolve_credentials(&runtime.control_plane_root, id, platform)?;
+            Ok(mcp_text_result(resolved))
+        }
         _ => Err((-32601, format!("unknown MCP tool `{name}`"))),
     }
 }

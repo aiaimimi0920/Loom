@@ -1,4 +1,4 @@
-// Renders the projected node graph and its decorative minimap.
+// Renders the full-bleed projected node graph, floating zoom HUD, and optional minimap.
 
 import type {
   KeyboardEvent,
@@ -6,21 +6,20 @@ import type {
   RefObject,
   WheelEvent,
 } from "react";
+import { Button } from "@neuro/ui";
 
 import {
-  edgeEndpoints,
   edgeWorldEndpoints,
   isEdgeHighlighted,
   type OtterCanvasLayout,
   type OtterCanvasSnapshot,
 } from "../../services/otterCanvas.ts";
 import { useUiText } from "../../i18n/index.ts";
+import { OtterCanvasGraphOverlay } from "./OtterCanvasGraphOverlay.tsx";
 import { OtterCanvasNode } from "./OtterCanvasNode.tsx";
 import {
   MINIMAP_HEIGHT,
   MINIMAP_WIDTH,
-  SURFACE_HEIGHT,
-  SURFACE_WIDTH,
   type MinimapProjection,
 } from "./useOtterCanvasViewport.ts";
 
@@ -28,6 +27,9 @@ interface OtterCanvasSurfaceProps {
   snapshot: OtterCanvasSnapshot;
   layout: OtterCanvasLayout;
   baseUrl: string;
+  surfaceWidth: number;
+  surfaceHeight: number;
+  scale: number;
   hasNodes: boolean;
   isPanning: boolean;
   selectedNodeId: string | null;
@@ -41,12 +43,19 @@ interface OtterCanvasSurfaceProps {
   onMinimapPointerDown: (event: PointerEvent<HTMLDivElement>) => void;
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   onSelect: (nodeId: string) => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onResetZoom: () => void;
+  onToggleMinimap: () => void;
 }
 
 export function OtterCanvasSurface({
   snapshot,
   layout,
   baseUrl,
+  surfaceWidth,
+  surfaceHeight,
+  scale,
   hasNodes,
   isPanning,
   selectedNodeId,
@@ -60,13 +69,16 @@ export function OtterCanvasSurface({
   onMinimapPointerDown,
   onKeyDown,
   onSelect,
+  onZoomIn,
+  onZoomOut,
+  onResetZoom,
+  onToggleMinimap,
 }: OtterCanvasSurfaceProps) {
   const { t } = useUiText();
   return (
     <div
       ref={surfaceRef}
       className={`otter-canvas-surface${hasNodes ? " otter-canvas-surface--interactive" : ""}${isPanning ? " otter-canvas-surface--panning" : ""}`}
-      style={{ aspectRatio: `${SURFACE_WIDTH} / ${SURFACE_HEIGHT}` }}
       onWheel={onWheel}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
@@ -76,65 +88,38 @@ export function OtterCanvasSurface({
       tabIndex={hasNodes ? 0 : undefined}
     >
       <div className="otter-canvas-grid" aria-hidden="true" />
-      <svg
-        className="otter-canvas-edges"
-        viewBox={`0 0 ${SURFACE_WIDTH} ${SURFACE_HEIGHT}`}
-        role="presentation"
-      >
-        <defs>
-          <marker id="otter-canvas-arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" className="otter-canvas-arrow" />
-          </marker>
-          <marker
-            id="otter-canvas-arrow-active"
-            markerWidth="10"
-            markerHeight="7"
-            refX="9"
-            refY="3.5"
-            orient="auto"
-          >
-            <polygon points="0 0, 10 3.5, 0 7" className="otter-canvas-arrow--active" />
-          </marker>
-        </defs>
-        {layout.nodes.length ? snapshot.edges.map((edge) => {
-          const endpoints = edgeEndpoints(layout, edge);
-          if (!endpoints) return null;
-          const active = selectedNodeId !== null && isEdgeHighlighted(edge, highlighted);
-          const dx = Math.max(30, Math.abs(endpoints.target.x - endpoints.source.x) / 2);
-          const d = `M ${endpoints.source.x} ${endpoints.source.y} `
-            + `C ${endpoints.source.x + dx} ${endpoints.source.y}, `
-            + `${endpoints.target.x - dx} ${endpoints.target.y}, `
-            + `${endpoints.target.x} ${endpoints.target.y}`;
-          return (
-            <path
-              key={edge.id}
-              className={active ? "otter-canvas-edge--active" : undefined}
-              d={d}
-              fill="none"
-              markerEnd={active ? "url(#otter-canvas-arrow-active)" : "url(#otter-canvas-arrow)"}
-            />
-          );
-        }) : null}
-      </svg>
+      <OtterCanvasGraphOverlay
+        layout={layout}
+        edges={snapshot.edges}
+        surfaceWidth={surfaceWidth}
+        surfaceHeight={surfaceHeight}
+        selectedNodeId={selectedNodeId}
+        highlighted={highlighted}
+      />
       <div className="otter-canvas-node-layer">
         {layout.nodes.map((node) => (
           <OtterCanvasNode
             key={node.id}
             node={node}
             baseUrl={baseUrl}
-            viewportWidth={SURFACE_WIDTH}
-            viewportHeight={SURFACE_HEIGHT}
+            viewportWidth={surfaceWidth}
+            viewportHeight={surfaceHeight}
             selected={selectedNodeId !== null && highlighted.has(node.id)}
             interactive={hasNodes}
             onSelect={onSelect}
           />
         ))}
       </div>
+      {!hasNodes ? (
+        <div className="otter-canvas-placeholder" aria-live="polite">
+          {t("otter.canvas.empty")}
+        </div>
+      ) : null}
       {hasNodes && showMinimap ? (
         <div
           ref={minimapRef}
           className="otter-canvas-minimap"
-          style={{ width: `${MINIMAP_WIDTH}px`, height: `${MINIMAP_HEIGHT}px` }}
+          style={{ width: "168px", height: "109px" }}
           onPointerDown={onMinimapPointerDown}
           role="presentation"
         >
@@ -142,12 +127,17 @@ export function OtterCanvasSurface({
             {snapshot.edges.map((edge) => {
               const endpoints = edgeWorldEndpoints(snapshot, edge);
               if (!endpoints) return null;
+              const active = selectedNodeId !== null && isEdgeHighlighted(edge, highlighted);
               const source = minimap.toMap(endpoints.source.x, endpoints.source.y);
               const target = minimap.toMap(endpoints.target.x, endpoints.target.y);
               return (
                 <line
                   key={edge.id}
-                  className="otter-canvas-minimap__edge"
+                  className={
+                    active
+                      ? "otter-canvas-minimap__edge otter-canvas-minimap__edge--active"
+                      : "otter-canvas-minimap__edge"
+                  }
                   x1={source.x}
                   y1={source.y}
                   x2={target.x}
@@ -182,6 +172,49 @@ export function OtterCanvasSurface({
               height={minimap.viewRect.h}
             />
           </svg>
+        </div>
+      ) : null}
+      {hasNodes ? (
+        <div
+          className="otter-canvas-hud"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <Button
+            compact
+            variant="quiet"
+            onClick={onZoomOut}
+            aria-label={t("otter.toolbar.zoomOut")}
+            title={t("otter.toolbar.zoomOut")}
+          >
+            -
+          </Button>
+          <Button
+            compact
+            variant="quiet"
+            className="otter-canvas-zoom__value"
+            onClick={onResetZoom}
+            title={t("otter.toolbar.resetZoom")}
+          >
+            {Math.round(scale * 100)}%
+          </Button>
+          <Button
+            compact
+            variant="quiet"
+            onClick={onZoomIn}
+            aria-label={t("otter.toolbar.zoomIn")}
+            title={t("otter.toolbar.zoomIn")}
+          >
+            +
+          </Button>
+          <span className="otter-canvas-hud__divider" aria-hidden="true" />
+          <Button
+            compact
+            variant="quiet"
+            onClick={onToggleMinimap}
+            aria-pressed={showMinimap}
+          >
+            {t("otter.toolbar.minimap")}
+          </Button>
         </div>
       ) : null}
     </div>

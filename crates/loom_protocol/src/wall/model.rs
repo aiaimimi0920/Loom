@@ -98,9 +98,23 @@ pub struct TileEndpoint {
 pub struct WallTile {
     pub tile_id: String,
     pub endpoint_id: String,
-    /// Final axis-aligned footprint, after clockwise rotation of the endpoint.
+    /// Final axis-aligned footprint, after clockwise rotation of the endpoint slice.
     pub rect: WallRect,
+    /// Normalized [0, 1] physical endpoint sub-rectangle in native unrotated coordinates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<WallRect>,
     pub rotation: TileRotation,
+}
+
+impl WallTile {
+    pub fn normalized_crop(&self) -> WallRect {
+        self.crop.unwrap_or(WallRect {
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -133,6 +147,10 @@ pub struct WallPlacement {
 pub struct WallLayout {
     pub protocol_version: String,
     pub wall_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     pub revision: u64,
     pub bounds: WallRect,
     pub tiles: Vec<WallTile>,

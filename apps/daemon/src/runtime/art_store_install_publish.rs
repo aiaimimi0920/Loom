@@ -315,12 +315,6 @@ fn publish_art_to_store(
             }),
         );
     }
-    let Some(store) = resolve_art_store_url() else {
-        return structured_error(
-            400,
-            json!({ "code": "art_store_not_configured", "message": "Official Loom Art service is temporarily unavailable" }),
-        );
-    };
     let (identity, signing_key) = match ensure_local_publisher_identity(control_plane_root) {
         Ok(identity) => identity,
         Err(error) => {
@@ -330,13 +324,24 @@ fn publish_art_to_store(
             )
         }
     };
+    let art_dir = installed_art_package_dir(&tool, control_plane_root);
+    let Some(store) = resolve_art_store_url() else {
+        return crate::asset_library::publish::publish_art_to_trove(
+            &mut tool,
+            &request.art_id,
+            &art_dir,
+            &identity.user_id,
+            &signing_key,
+            tool_registry,
+            control_plane_root,
+        );
+    };
     if let Err(error) = ensure_remote_publisher_registered(&store, &identity, &signing_key) {
         return structured_error(
             502,
             json!({ "code": "publisher_registration_failed", "message": error }),
         );
     }
-    let art_dir = installed_art_package_dir(&tool, control_plane_root);
     let zip = match loom_tool_registry::install::package_signed_art_to_zip(
         &tool,
         &art_dir,

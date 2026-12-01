@@ -1,36 +1,45 @@
-import { useEffect, useRef, useState } from "react";
-import { Badge, Button, EmptyState, Notice } from "@neuro/ui";
+// Compact Sticker Receive Policy modal with top-right circular refresh icon and unified footer actions.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, EmptyState, IconButton, Notice } from "@neuro/ui";
 import { useUiText } from "../../i18n/index.ts";
 import {
   loadProjectionSettings,
-  saveProjectionSettings,
+  projectionDeviceKey,
   projectionGroupNameError,
+  saveProjectionSettings,
+  type ProjectionDeviceChoice,
   type ProjectionSettings,
   type ProjectionSettingsView,
 } from "../../services/loomApi/projectionSettings.ts";
 import { errorMessage } from "../../services/loomApi/transport.ts";
-import { requestAppConfirmation } from "../feedback/AppFeedback";
-import { ProjectionGroupsEditor } from "./ProjectionGroupsEditor";
+import { ShellIcon } from "../app/appShell";
+import { pushAppToast, requestAppConfirmation } from "../feedback/AppFeedback";
 import { ProjectionRulesEditor } from "./ProjectionRulesEditor";
 import "./ProjectionSettingsPanel.css";
-import "./DeviceConnectionLayout.css";
 
-export function ProjectionSettingsPanel({ baseUrl, online }: { baseUrl: string; online: boolean }) {
+export function ProjectionSettingsPanel({
+  baseUrl,
+  online,
+  extraDevices = [],
+}: {
+  baseUrl: string;
+  online: boolean;
+  extraDevices?: readonly ProjectionDeviceChoice[];
+}) {
   const { t, tf } = useUiText();
   const [view, setView] = useState<ProjectionSettingsView | null>(null);
+  const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [operation, setOperation] = useState<"save" | "refresh" | null>(null);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const generation = useRef(0);
   const running = useRef(false);
+
   useEffect(() => {
     const current = ++generation.current;
     setView(null);
+    setSelectedDeviceId("");
     setDirty(false);
-    setError("");
-    setNotice("");
     setBusy(online);
     running.current = online;
     setOperation(online ? "refresh" : null);
@@ -40,7 +49,7 @@ export function ProjectionSettingsPanel({ baseUrl, online }: { baseUrl: string; 
           if (generation.current === current) setView(next);
         })
         .catch((reason: unknown) => {
-          if (generation.current === current) setError(errorMessage(reason));
+          if (generation.current === current) pushAppToast({ level: "error", text: errorMessage(reason) });
         })
         .finally(() => {
           if (generation.current === current) {
@@ -64,8 +73,6 @@ export function ProjectionSettingsPanel({ baseUrl, online }: { baseUrl: string; 
     const current = generation.current;
     running.current = true;
     setBusy(true);
-    setError("");
-    setNotice("");
     setOperation(save ? "save" : "refresh");
     try {
       if (
@@ -84,7 +91,7 @@ export function ProjectionSettingsPanel({ baseUrl, online }: { baseUrl: string; 
         if (generation.current === current) {
           setView({ ...view, settings });
           setDirty(false);
-          setNotice(t("devices.projectionSettings.notice.saved"));
+          pushAppToast({ level: "info", text: t("devices.projectionSettings.notice.saved") });
         }
       } else {
         const next = await loadProjectionSettings(baseUrl);
@@ -95,7 +102,10 @@ export function ProjectionSettingsPanel({ baseUrl, online }: { baseUrl: string; 
       }
     } catch (reason) {
       if (generation.current === current)
-        setError(tf("devices.projectionSettings.error.unconfirmedDraftKept", { reason: errorMessage(reason) }));
+        pushAppToast({
+          level: "error",
+          text: tf("devices.projectionSettings.error.unconfirmedDraftKept", { reason: errorMessage(reason) }),
+        });
     } finally {
       if (generation.current === current) {
         running.current = false;
@@ -104,101 +114,98 @@ export function ProjectionSettingsPanel({ baseUrl, online }: { baseUrl: string; 
       }
     }
   }
+
   function change(settings: ProjectionSettings) {
     if (!view || busy || !online) return;
     setView({ ...view, settings });
     setDirty(true);
-    setNotice("");
   }
+
+  const mergedDevices = useMemo(() => {
+    if (!view) return [];
+    const seen = new Set(view.devices.map(projectionDeviceKey));
+    const merged = [...view.devices];
+    for (const item of extraDevices) {
+      const key = projectionDeviceKey(item);
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }, [extraDevices, view]);
+
   const disabled = busy || !online;
+  const firstTargetId = view?.devices.find((d) => !d.peerId)?.deviceId ?? view?.settings.rules[0]?.deviceId ?? "";
+  const activeDeviceId = selectedDeviceId || firstTargetId;
+  const hasCustomRule = Boolean(view?.settings.rules.some((item) => item.deviceId === activeDeviceId));
+
   return (
     <section
-      className="loom-device-settings projection-settings"
+      className="projection-settings"
       aria-label={t("devices.projectionSettings.ariaLabel")}
       aria-busy={busy || undefined}
     >
-      <header className="settings-group-band">
-        <span className="settings-group-band__title">
-          <h3>{t("devices.projectionRules.heading")}</h3>
-          {dirty ? <Badge tone="warning">{t("devices.common.unsaved")}</Badge> : null}
-        </span>
-        <div className="loom-device-settings__actions">
-          <Button
-            compact
-            variant="quiet"
-            loading={operation === "refresh"}
-            disabled={disabled}
-            onClick={() => void perform(false)}
-          >
-            {t("devices.projectionSettings.refreshAction")}
-          </Button>
-          <Button
-            compact
-            variant="primary"
-            loading={operation === "save"}
-            disabled={
-              disabled || !dirty || !view || view.settings.groups.some((group) => !!projectionGroupNameError(group.name))
-            }
-            onClick={() => void perform(true)}
-          >
-            {t("devices.projectionSettings.saveAction")}
-          </Button>
-        </div>
-      </header>
-      {error && (
-        <div className="loom-device-sheet__message">
-          <Notice tone="danger">{error}</Notice>
-        </div>
-      )}
-      {notice && (
-        <div className="loom-device-sheet__message">
-          <Notice tone="success">{notice}</Notice>
-        </div>
-      )}
-      {busy && !view ? (
-        <div className="loom-device-sheet__message">
-          <Notice role="status">{t("devices.managed.loading")}</Notice>
-        </div>
-      ) : null}
-      {!busy && !error && !view ? (
-        <div className="loom-device-sheet__empty">
-          <EmptyState title={t("devices.managed.empty")} compact />
-        </div>
-      ) : null}
-      {view && (
+      <IconButton
+        className="projection-settings__refresh-icon"
+        variant="quiet"
+        compact
+        loading={operation === "refresh"}
+        disabled={disabled}
+        label={t("devices.projectionSettings.refreshAction")}
+        onClick={() => void perform(false)}
+      >
+        <ShellIcon kind="refresh" />
+      </IconButton>
+
+      {busy && !view ? <Notice role="status">{t("devices.managed.loading")}</Notice> : null}
+      {!busy && !view ? <EmptyState title={t("devices.managed.empty")} compact /> : null}
+
+      {view ? (
         <>
-          {view.directoryStatus !== "complete" && (
-            <div className="loom-device-sheet__message">
-              <Notice tone="warning">{t("devices.projectionSettings.partialDirectoryWarning")}</Notice>
-            </div>
-          )}
+          {view.directoryStatus !== "complete" ? (
+            <Notice tone="warning">{t("devices.projectionSettings.partialDirectoryWarning")}</Notice>
+          ) : null}
           <ProjectionRulesEditor
-            devices={view.devices}
+            devices={mergedDevices}
             groups={view.settings.groups}
             rules={view.settings.rules}
+            selectedDeviceId={activeDeviceId}
+            onSelectDeviceId={setSelectedDeviceId}
             disabled={disabled}
             onChange={(rules) => change({ ...view.settings, rules })}
           />
-          <ProjectionGroupsEditor
-            devices={view.devices}
-            groups={view.settings.groups}
-            disabled={disabled}
-            onChange={(groups) =>
-              change({
-                ...view.settings,
-                groups,
-                rules: view.settings.rules.map((rule) => ({
-                  ...rule,
-                  whitelist: {
-                    ...rule.whitelist,
-                    groups: rule.whitelist.groups.filter((id) => groups.some((group) => group.groupId === id)),
-                  },
-                })),
-              })
-            }
-          />
+          <div className="loom-device-dialog__actions loom-device-dialog__actions--split projection-settings__footer">
+            <Button
+              compact
+              variant="quiet"
+              disabled={disabled || !hasCustomRule}
+              onClick={() =>
+                change({
+                  ...view.settings,
+                  rules: view.settings.rules.filter((item) => item.deviceId !== activeDeviceId),
+                })
+              }
+            >
+              {t("devices.projectionRules.resetDeviceAction")}
+            </Button>
+            <Button
+              compact
+              variant={dirty ? "primary" : "secondary"}
+              loading={operation === "save"}
+              disabled={
+                disabled ||
+                !dirty ||
+                !view ||
+                view.settings.groups.some((group) => !!projectionGroupNameError(group.name))
+              }
+              onClick={() => void perform(true)}
+            >
+              {t("devices.projectionSettings.saveAction")}
+            </Button>
+          </div>
         </>
-      )}
+      ) : null}
     </section>
   );
 }

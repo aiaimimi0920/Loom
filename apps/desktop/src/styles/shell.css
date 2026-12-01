@@ -1,7 +1,9 @@
 /* Owns the desktop shell, title bar, rail navigation, window controls, and collapsed-shell transitions. */
 
 .loom-settings-navigation-root,
-.loom-settings-app-root {
+.loom-settings-app-root,
+.loom-account-tabs-root,
+.otter-shortcut-filter-root {
   display: contents;
 }
 
@@ -129,9 +131,15 @@
   padding-right: 8px;
 }
 
+.app-titlebar__app-switcher {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
 .neuro-root .settings-app-tabs {
   display: inline-grid;
-  grid-template-columns: repeat(2, 56px);
+  grid-template-columns: repeat(2, 68px);
   height: 28px;
   align-items: center;
   gap: 2px;
@@ -142,23 +150,27 @@
 }
 
 .neuro-root .settings-app-tabs > .n-tab {
-  width: 100%;
+  width: 68px;
+  min-width: 68px;
+  max-width: 68px;
   min-height: 22px;
   height: 22px;
   padding: 0 8px;
+  border: 1px solid transparent;
   border-radius: 4px;
   justify-content: center;
   text-align: center;
   font-size: 0.75rem;
-  font-weight: 450;
+  font-weight: 500;
   box-shadow: none;
 }
 
 .neuro-root .settings-app-tabs > .n-tab[data-state="active"] {
   background: var(--loom-theme-panel);
+  border-color: color-mix(in srgb, var(--loom-theme-accent) 48%, var(--loom-theme-line));
   color: var(--loom-theme-text);
-  font-weight: 600;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--loom-theme-bg) 45%, transparent);
+  font-weight: 500;
+  box-shadow: none;
 }
 
 .loom-settings-search {
@@ -362,92 +374,103 @@
 }
 
 .n-navigation-item.rail-item[aria-current="page"] .rail-item__label {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .n-navigation-item.rail-item[aria-current="page"] .rail-item__icon {
   color: var(--loom-theme-accent-text);
 }
 
-/* Expanded settings rail treats Settings as the open parent group and highlights only the active child category. */
-.neuro-root .desktop-shell--settings:not(.desktop-shell--rail-collapsed) .rail-utility-nav .n-navigation-item.rail-item[aria-current="page"] {
-  color: var(--loom-theme-text);
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
+.rail-account-divider {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--loom-theme-line);
 }
 
-.desktop-shell--settings:not(.desktop-shell--rail-collapsed) .rail-utility-nav .n-navigation-item.rail-item[aria-current="page"] .rail-item__icon {
-  color: var(--loom-theme-muted);
-}
-
-.neuro-root .left-rail .loom-settings-tabs {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  margin: 2px 0 2px 18px;
-  padding: 0 0 0 10px;
-  border-bottom: 0;
-  border-left: 1px solid var(--loom-theme-line);
-  max-height: 224px;
-  overflow: auto;
-}
-
-.neuro-root .left-rail .loom-settings-tabs > .n-tab {
-  flex: 0 0 auto;
-  width: 100%;
-  justify-content: flex-start;
-  text-align: left;
-  min-height: 27px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  font-size: 0.78125rem;
-  font-weight: 400;
-  box-shadow: none;
-}
-
-.neuro-root .left-rail .loom-settings-tabs > .n-tab:hover:not(:disabled) {
-  background: var(--loom-theme-hover);
-}
-
-.neuro-root .left-rail .loom-settings-tabs > .n-tab[data-state="active"] {
-  color: var(--loom-theme-text);
-  font-weight: 600;
-  background: var(--loom-theme-control);
-  border-color: var(--loom-theme-line);
-  box-shadow: inset 2px 0 var(--loom-theme-accent-text);
-}
-
-.neuro-root .app-titlebar .loom-settings-tabs {
-  display: flex;
-  min-width: 0;
-  flex: 0 1 auto;
+.rail-account-avatar {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
   align-items: center;
-  gap: 2px;
-  border-bottom: 0;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--loom-theme-accent) 45%, var(--loom-theme-line));
+  background: color-mix(in srgb, var(--loom-theme-accent) 16%, var(--loom-theme-panel));
+  color: var(--loom-theme-accent-text);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.settings-subheader-bar {
+  display: flex;
+  min-height: 38px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--loom-theme-line);
+  background: color-mix(in srgb, var(--loom-theme-rail) 78%, var(--loom-theme-surface));
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.neuro-root .app-titlebar .loom-settings-tabs::-webkit-scrollbar {
+.settings-subheader-bar::-webkit-scrollbar {
   display: none;
 }
 
-.neuro-root .app-titlebar .loom-settings-tabs > .n-tab {
+.settings-subheader-bar__hint {
+  color: var(--loom-theme-muted);
+  font-size: 0.75rem;
+}
+
+.settings-subheader-bar__target {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.neuro-root .settings-subheader-bar select.n-input.settings-otter-target-select {
+  width: 168px;
+  min-width: 168px;
+  height: 26px;
   min-height: 26px;
-  padding: 0 8px;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+}
+
+.neuro-root .loom-settings-tabs {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 0;
+}
+
+.neuro-root .loom-settings-tabs > .n-tab {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid transparent;
   border-radius: 5px;
   font-size: 0.75rem;
+  font-weight: 500;
   white-space: nowrap;
   box-shadow: none;
 }
 
-.neuro-root .app-titlebar .loom-settings-tabs > .n-tab[data-state="active"] {
-  background: var(--loom-theme-control);
+.neuro-root .loom-settings-tabs > .n-tab:hover:not(:disabled) {
+  background: var(--loom-theme-hover);
+}
+
+.neuro-root .loom-settings-tabs > .n-tab[data-state="active"] {
+  background: color-mix(in srgb, var(--loom-theme-accent) 14%, var(--loom-theme-panel));
+  border-color: color-mix(in srgb, var(--loom-theme-accent) 48%, var(--loom-theme-line));
   color: var(--loom-theme-text);
-  font-weight: 550;
+  font-weight: 500;
   box-shadow: none;
 }
 

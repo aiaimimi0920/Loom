@@ -108,14 +108,17 @@ export async function saveOtterCanvasWorkflow(
     workflowId: string;
     selectedNodeId: string;
     workflowName?: string;
+    target?: string;
   },
 ): Promise<void> {
+  const trimmedTarget = request.target?.trim();
   await putJson(
     baseUrl,
     `/v1/hook-bridge/canvas/workflows/${encodeURIComponent(request.workflowId)}`,
     {
       selectedNodeId: request.selectedNodeId,
       workflowName: request.workflowName ?? request.workflowId,
+      ...(trimmedTarget ? { target: trimmedTarget } : {}),
     },
   );
 }
