@@ -217,6 +217,28 @@ nodes:
 }
 
 #[test]
+fn output_references_with_dotted_ids_and_ports_use_declared_dependencies() {
+    let yaml = r#"
+nodes:
+  - id: prep.outputs.stage
+    uses: local/prep
+  - id: out
+    uses: local/out
+    needs: [prep.outputs.stage]
+    with:
+      input: ${{ nodes.prep.outputs.stage.outputs.port.with.dots }}
+"#;
+    let graph = workflow_yaml_to_graph_json(yaml).unwrap();
+    assert_eq!(graph["edges"][0]["source"], "prep.outputs.stage");
+    assert_eq!(graph["edges"][0]["sourceHandle"], "port.with.dots");
+    let legacy = "${{ nodes.prep.outputs.stage.outputs.text }}";
+    assert_eq!(
+        crate::parse_workflow_output_reference(legacy, ["prep"].into_iter()),
+        Some(("prep", "stage.outputs.text"))
+    );
+}
+
+#[test]
 fn graph_json_roundtrips_to_yaml_and_back() {
     let graph = serde_json::json!({
         "nodes": [

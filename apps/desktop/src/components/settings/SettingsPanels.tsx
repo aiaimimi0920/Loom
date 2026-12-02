@@ -2,7 +2,6 @@
 import { Button, Input, Select, Switch } from "@neuro/ui";
 import { DISPLAY_LANGUAGES, displayLanguageName, parsePersistedDisplayLanguage, useUiText } from "../../i18n/index.ts";
 import {
-  DEFAULT_LOOM_SETTINGS,
   OtterCacheSettings,
   LoomArtStoreSettings,
   LoomCacheSettings,
@@ -255,21 +254,8 @@ export function formatCacheBytes(bytes: number): string {
   return `${value >= 10 || unitIndex === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`;
 }
 
-export function loomCacheSettingsForUi(value?: Partial<LoomCacheSettings>): LoomCacheSettings {
-  const merged = { ...DEFAULT_LOOM_SETTINGS.loom_cache, ...value };
-  return {
-    art_cache_max_bytes: [0, 256 * 1024 * 1024, 1024 * 1024 * 1024, 4 * 1024 * 1024 * 1024]
-      .includes(merged.art_cache_max_bytes)
-      ? merged.art_cache_max_bytes
-      : 1024 * 1024 * 1024,
-    art_cache_retention_days: [0, 7, 30].includes(merged.art_cache_retention_days)
-      ? merged.art_cache_retention_days
-      : 30,
-    framework_temp_retention_days: [0, 1, 3, 7, 30]
-      .includes(merged.framework_temp_retention_days)
-      ? merged.framework_temp_retention_days
-      : 3,
-  };
+function withCurrent(presets: number[], value: number) {
+  return presets.includes(value) ? presets : [...presets, value];
 }
 
 export function loomCachePreferencesForRuntime(settings: LoomCacheSettings) {
@@ -297,9 +283,6 @@ export function LoomCacheSettingsPanel({
 }) {
   const { t, tf } = useUiText();
   const totalBytes = snapshot ? snapshot.artRuntime.bytes + snapshot.frameworkTemporary.bytes : 0;
-  const normalizedRetention = [0, 7, 30].includes(settings.art_cache_retention_days)
-    ? settings.art_cache_retention_days
-    : 30;
   const retentionLabel = (days: number) =>
     days === 0 ? t("settings.cache.neverClean") : tf("settings.cache.retentionDays", { days });
 
@@ -318,12 +301,8 @@ export function LoomCacheSettingsPanel({
               value={settings.art_cache_max_bytes}
               onChange={(event) => onSettingsChange({ art_cache_max_bytes: Number(event.target.value) })}
             >
-              {[
-                { value: 256 * 1024 * 1024, label: "256 MB" },
-                { value: 1024 * 1024 * 1024, label: "1 GB" },
-                { value: 4 * 1024 * 1024 * 1024, label: "4 GB" },
-                { value: 0, label: t("settings.cache.unlimitedShort") },
-              ].map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              {withCurrent([256 * 1024 ** 2, 1024 ** 3, 4 * 1024 ** 3, 0], settings.art_cache_max_bytes)
+                .map(bytes => <option key={bytes} value={bytes}>{bytes ? formatCacheBytes(bytes) : t("settings.cache.unlimitedShort")}</option>)}
             </Select>
             <Button
               compact
@@ -340,7 +319,7 @@ export function LoomCacheSettingsPanel({
           <Select
             className="otter-cache-row__compact-select"
             aria-label={t("settings.cache.autoCleanLabel")}
-            value={normalizedRetention}
+            value={settings.art_cache_retention_days}
             onChange={(event) => {
               const days = Number(event.target.value);
               onSettingsChange({
@@ -349,30 +328,13 @@ export function LoomCacheSettingsPanel({
               });
             }}
           >
-            {[7, 30, 0].map((value) => <option key={value} value={value}>{retentionLabel(value)}</option>)}
+            {withCurrent([7, 30, 0], settings.art_cache_retention_days)
+              .map(value => <option key={value} value={value}>{retentionLabel(value)}</option>)}
           </Select>
         </div>
       </section>
     </div>
   );
-}
-
-export function otterCacheSettingsForUi(value?: Partial<OtterCacheSettings>): OtterCacheSettings {
-  const merged = { ...DEFAULT_LOOM_SETTINGS.hook_cache, ...value };
-  return {
-    recycle_bin_max_entries: [0, 15, 50].includes(merged.recycle_bin_max_entries)
-      ? merged.recycle_bin_max_entries
-      : 15,
-    recycle_bin_retention_days: [0, 7, 30].includes(merged.recycle_bin_retention_days)
-      ? merged.recycle_bin_retention_days
-      : 7,
-    temp_cache_max_bytes: [0, 256 * 1024 * 1024, 1024 * 1024 * 1024].includes(merged.temp_cache_max_bytes)
-      ? merged.temp_cache_max_bytes
-      : 256 * 1024 * 1024,
-    temp_cache_retention_days: [0, 3, 7, 30].includes(merged.temp_cache_retention_days)
-      ? merged.temp_cache_retention_days
-      : 7,
-  };
 }
 
 export function otterCachePreferencesForRuntime(settings: OtterCacheSettings) {
@@ -400,12 +362,6 @@ export function OtterCacheSettingsPanel({
   onClear: (kind: "recycleBin" | "temporary" | "referenceLibrary") => void;
 }) {
   const { t, tf } = useUiText();
-  const normalizedTempBytes = [0, 256 * 1024 * 1024, 1024 * 1024 * 1024].includes(settings.temp_cache_max_bytes)
-    ? settings.temp_cache_max_bytes
-    : 256 * 1024 * 1024;
-  const normalizedTrashDays = [0, 7, 30].includes(settings.recycle_bin_retention_days)
-    ? settings.recycle_bin_retention_days
-    : 7;
   const retentionLabel = (days: number) =>
     days === 0 ? t("settings.cache.neverClean") : tf("settings.cache.retentionDays", { days });
 
@@ -421,14 +377,11 @@ export function OtterCacheSettingsPanel({
             <Select
               className="otter-cache-row__compact-select"
               aria-label={t("settings.cache.tempMaxTitle")}
-              value={normalizedTempBytes}
+              value={settings.temp_cache_max_bytes}
               onChange={(event) => onSettingsChange({ temp_cache_max_bytes: Number(event.target.value) })}
             >
-              {[
-                { value: 256 * 1024 * 1024, label: "256 MB" },
-                { value: 1024 * 1024 * 1024, label: "1 GB" },
-                { value: 0, label: t("settings.cache.unlimitedShort") },
-              ].map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              {withCurrent([256 * 1024 ** 2, 1024 ** 3, 0], settings.temp_cache_max_bytes)
+                .map(bytes => <option key={bytes} value={bytes}>{bytes ? formatCacheBytes(bytes) : t("settings.cache.unlimitedShort")}</option>)}
             </Select>
             <Button
               compact
@@ -449,7 +402,7 @@ export function OtterCacheSettingsPanel({
             <Select
               className="otter-cache-row__compact-select"
               aria-label={t("settings.cache.recycleBinRetentionTitle")}
-              value={normalizedTrashDays}
+              value={settings.recycle_bin_retention_days}
               onChange={(event) => {
                 const days = Number(event.target.value);
                 onSettingsChange({
@@ -458,7 +411,8 @@ export function OtterCacheSettingsPanel({
                 });
               }}
             >
-              {[7, 30, 0].map((value) => <option key={value} value={value}>{retentionLabel(value)}</option>)}
+              {withCurrent([7, 30, 0], settings.recycle_bin_retention_days)
+                .map(value => <option key={value} value={value}>{retentionLabel(value)}</option>)}
             </Select>
             <Button
               compact

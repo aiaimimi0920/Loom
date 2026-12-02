@@ -96,12 +96,12 @@ pub fn validate_wall_layout(layout: &WallLayout) -> Result<(), WallValidationErr
         require(
             !layout.tiles[..index]
                 .iter()
-                .any(|prior| intersects(prior.rect, tile.rect)),
+                .any(|prior| prior.rect.intersects(tile.rect)),
             "overlapping tiles",
         )?;
         require(
             !layout.tiles[..index].iter().any(|prior| {
-                prior.endpoint_id == tile.endpoint_id && intersects(prior.normalized_crop(), crop)
+                prior.endpoint_id == tile.endpoint_id && prior.normalized_crop().intersects(crop)
             }),
             "overlapping endpoint crops",
         )?;
@@ -190,8 +190,4 @@ fn contains_rect(outer: WallRect, inner: WallRect) -> bool {
         && inner.y >= outer.y
         && inner.x + inner.width <= outer.x + outer.width
         && inner.y + inner.height <= outer.y + outer.height
-}
-
-fn intersects(a: WallRect, b: WallRect) -> bool {
-    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }

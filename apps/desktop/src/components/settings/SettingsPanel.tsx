@@ -1,10 +1,11 @@
 // Coordinates single-panel Settings workspace across Loom and Otter without nested accordions.
 import { useEffect } from "react";
-import { TabPanel } from "@neuro/ui";
+import { Button, TabPanel } from "@neuro/ui";
 import { LOOM_TRAY_LANGUAGE_DOM_EVENT } from "../../hooks/useDesktopTrayEvents";
 import { parsePersistedDisplayLanguage, useUiText } from "../../i18n/index.ts";
 import { LoomSnapshot } from "../../services/loomApi";
 import { AboutPanel } from "./AboutPanel";
+import { ConnectionModeSettingsPanel } from "./ConnectionModeSettingsPanel";
 import { LoomSettingsSections } from "./LoomSettingsSections";
 import { OtterGeneralSettingsPanel } from "./OtterGeneralSettingsPanel";
 import { OtterShortcutSettings } from "./OtterShortcutSettings";
@@ -17,7 +18,7 @@ import { useOtterTargetSettings } from "./useOtterTargetSettings";
 import { useSettingsPanelController } from "./useSettingsPanelController";
 
 export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
-  const { t } = useUiText();
+  const { t, tf } = useUiText();
   const navigation = useSettingsNavigation();
   const controller = useSettingsPanelController({ snapshot });
   const {
@@ -33,7 +34,9 @@ export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
     otterCacheBusyKind,
     otterCacheLoading,
     otterCacheSnapshot,
-    settingsLoading,
+    settingsReady,
+    settingsLoadError,
+    retrySettingsLoad,
     setDraft,
     updateNetworkDraft,
     updateOtterCacheDraft,
@@ -44,7 +47,7 @@ export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
   const otterTargetState = useOtterTargetSettings({
     baseUrl: snapshot.baseUrl,
     online,
-    active: activeSettingsApp === "hook",
+    active: settingsReady && activeSettingsApp === "hook",
     fallbackLanguage: draft.general.language,
     hookTheme: draft.hook_general.theme,
     hookCloseToTray: draft.hook_general.close_to_tray,
@@ -54,7 +57,7 @@ export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
   // Sync any edited shortcutPolicy-backed action to the targeted Otter device(s) as well.
   const prevShortcutsRef = draft.shortcuts;
   useEffect(() => {
-    if (!online || activeSettingsApp !== "hook") return;
+    if (!online || !settingsReady || activeSettingsApp !== "hook") return;
     for (const item of OTTER_UNIFIED_SHORTCUTS) {
       if (!item.sourceId || !item.policyAction) continue;
       const entry = prevShortcutsRef[item.sourceId];
@@ -64,15 +67,16 @@ export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
         void otterTargetState.syncPolicyActionChord(item.policyAction, parseChordFromKeyString(entry.keys));
       }
     }
-  }, [activeSettingsApp, online, otterTargetState.syncPolicyActionChord, prevShortcutsRef]);
+  }, [activeSettingsApp, online, settingsReady, otterTargetState.syncPolicyActionChord, prevShortcutsRef]);
 
-  const locked = connectionSwitching || settingsLoading;
+  const locked = connectionSwitching || !settingsReady;
+  const navigationLocked = connectionSwitching || (!settingsReady && settingsLoadError === null);
   const setNavigationLocked = navigation?.setLocked;
 
   useEffect(() => {
-    setNavigationLocked?.(locked);
+    setNavigationLocked?.(navigationLocked);
     return () => setNavigationLocked?.(false);
-  }, [locked, setNavigationLocked]);
+  }, [navigationLocked, setNavigationLocked]);
 
   useEffect(() => {
     const onTrayLanguage = (event: Event) => {
@@ -111,12 +115,24 @@ export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
           </header>
         ) : null}
         <TabPanel value={activeCategory} className={contentClassName}>
+          {!settingsReady && settingsLoadError === null && <p role="status">{t("common.loading")}</p>}
+          {settingsLoadError !== null && (
+            <div role="alert">
+              <p>{tf("settings.load.failed", { error: settingsLoadError })}</p>
+              <Button onClick={retrySettingsLoad}>{t("common.retry")}</Button>
+            </div>
+          )}
+          {settingsLoadError !== null && activeSettingsApp === "loom" && activeCategory === "network" && (
+            <ConnectionModeSettingsPanel baseUrl={snapshot.baseUrl}
+              beforeSave={controller.prepareConnectionSwitch} afterSave={controller.finishConnectionSwitch} />
+          )}
           <fieldset
             className="settings-category-fieldset"
             disabled={locked}
+            hidden={!settingsReady}
             style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
           >
-            {activeSettingsApp === "loom" ? (
+            {!settingsReady ? null : activeSettingsApp === "loom" ? (
               <LoomSettingsSections
                 baseUrl={snapshot.baseUrl}
                 online={online}

@@ -1,4 +1,4 @@
-// Headless Chromium gates. All daemon replies are synthetic and local.
+// Headless Chromium gates, using synthetic responses or a disposable loopback daemon.
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { access, mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
@@ -6,14 +6,17 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRsbuild } from "@rsbuild/core";
 import { pluginReact } from "@rsbuild/plugin-react";
+import { startSettingsDaemon } from "./managed-settings-daemon.mjs";
 
 const desktop = await realpath(fileURLToPath(new URL("..", import.meta.url)));
 const suite = process.argv[2] ?? "account";
 const entry = new Map([
   ["account", "./tests/account-session.browser.tsx"],
   ["canvas", "./tests/canvas-ownership.browser.tsx"],
+  ["settings", "./tests/settings-persistence.browser.tsx"],
+  ["managed-settings", "./tests/managed-settings.browser.tsx"],
 ]).get(suite);
-if (!entry) throw new Error("Expected browser suite: account or canvas");
+if (!entry) throw new Error("Expected browser suite: account, canvas, settings or managed-settings");
 const candidates = [process.env.CHROME_BIN, process.env.ProgramFiles && join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe"),
   process.env["ProgramFiles(x86)"] && join(process.env["ProgramFiles(x86)"], "Microsoft/Edge/Application/msedge.exe")].filter(Boolean);
 let executable;
@@ -24,13 +27,14 @@ await mkdir(tmpRoot, { recursive: true });
 if (await realpath(tmpRoot) !== tmpRoot) throw new Error("Browser stage is outside the expected repository path");
 const stage = await mkdtemp(join(tmpRoot, "run-"));
 const out = join(stage, "web");
-let browser, server, timer;
+let browser, server, timer, daemon;
 try {
   const builder = await createRsbuild({ cwd: desktop, rsbuildConfig: {
     plugins: [pluginReact()], source: { entry: { index: entry } },
     html: { mountId: "root" }, output: { cleanDistPath: false, distPath: { root: out } },
   } });
   await builder.build();
+  if (suite === "managed-settings") daemon = await startSettingsDaemon(desktop, stage);
   const result = Promise.withResolvers();
   server = createServer(async (req, res) => {
     try {
@@ -39,6 +43,7 @@ try {
         for await (const chunk of req) { text += chunk; if (text.length > 1024) throw Error("Oversized result"); }
         res.writeHead(204).end(); result.resolve(text); return;
       }
+      if (daemon && await daemon.route(req, res)) return;
       const path = resolve(out, "." + (req.url === "/" ? "/index.html" : new URL(req.url, "http://localhost").pathname));
       if (!path.startsWith(out + sep)) { res.writeHead(404).end(); return; }
       const bytes = await readFile(path);
@@ -54,7 +59,7 @@ try {
   browser.once("exit", (code) => result.reject(Error(`Browser exited before reporting: ${code}`)));
   const outcome = await result.promise;
   if (outcome !== "PASS") throw Error(outcome);
-  console.log(`${suite} browser regression passed (synthetic daemon responses).`);
+  console.log(`${suite} browser regression passed (${daemon ? "isolated Rust daemon" : "synthetic daemon responses"}).`);
 } finally {
   clearTimeout(timer);
   if (browser && browser.exitCode === null && browser.signalCode === null) {
@@ -63,6 +68,7 @@ try {
   }
   server?.closeAllConnections();
   if (server?.listening) await new Promise(resolve => server.close(resolve));
+  if (daemon) await daemon.close();
   if (dirname(await realpath(stage)) === await realpath(tmpRoot) && relative(tmpRoot, stage).startsWith("run-")) {
     await rm(stage, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 });
   }

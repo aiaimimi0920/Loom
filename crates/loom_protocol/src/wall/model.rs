@@ -30,6 +30,16 @@ pub struct WallRect {
     pub height: f64,
 }
 
+impl WallRect {
+    /// Half-open wall rectangles must share area, not just an edge.
+    pub fn intersects(self, other: Self) -> bool {
+        self.x < other.x + other.width
+            && other.x < self.x + self.width
+            && self.y < other.y + other.height
+            && other.y < self.y + self.height
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TileRotation {

@@ -16,16 +16,15 @@ impl WallStore {
         super::leases::lease_mut(&mut state, endpoint_id, lease_id)?;
         let endpoint = find_endpoint(&state.document, endpoint_id)?;
         ensure_owner(endpoint, Some(actor))?;
-        let (layout, tile) = state
+        let layout = state
             .document
             .layouts
             .iter()
-            .find_map(|layout| {
+            .find(|layout| {
                 layout
                     .tiles
                     .iter()
-                    .find(|tile| tile.endpoint_id == endpoint_id)
-                    .map(|tile| (layout, tile))
+                    .any(|tile| tile.endpoint_id == endpoint_id)
             })
             .ok_or_else(|| WallStoreError::conflict("endpoint has no assigned wall"))?;
         if layout.revision != revision {
@@ -34,13 +33,10 @@ impl WallStore {
             ));
         }
         if !layout.placements.iter().any(|placement| {
-            let a = tile.rect;
-            let b = placement.rect;
             matches!(&placement.source, WallContentSource::Live(id) if id == session_id)
-                && a.x < b.x + b.width
-                && b.x < a.x + a.width
-                && a.y < b.y + b.height
-                && b.y < a.y + a.height
+                && layout.tiles.iter().any(|tile| {
+                    tile.endpoint_id == endpoint_id && tile.rect.intersects(placement.rect)
+                })
         }) {
             return Err(WallStoreError::new(
                 403,

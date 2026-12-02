@@ -117,13 +117,13 @@ fn composite_workflow_relays_subgraph_from_loom_to_otter_terminal_and_back_to_lo
             "composite_hybrid",
             concat!(
                 "nodes:\n",
-                "  - id: step1_loom\n",
+                "  - id: step1.loom\n",
                 "    uses: neuro.official/loom-prep\n",
                 "  - id: step2_terminal_gpu\n",
                 "    uses: neuro.official/gpu-bloom\n",
-                "    needs: [step1_loom]\n",
+                "    needs: [step1.loom]\n",
                 "    with:\n",
-                "      prompt: ${{ nodes.step1_loom.outputs.text }}\n",
+                "      prompt: ${{ nodes.step1.loom.outputs.text }}\n",
                 "  - id: step3_loom_finalize\n",
                 "    uses: neuro.official/post-finalize\n",
                 "    placement: loom_central\n",
@@ -172,6 +172,10 @@ fn composite_workflow_relays_subgraph_from_loom_to_otter_terminal_and_back_to_lo
 
     assert_eq!(relay.calls.len(), 1);
     assert_eq!(relay.calls[0].0, "step2_terminal_gpu");
+    assert_eq!(
+        relay.calls[0].2["prompt"],
+        "workflow `prep_wf` completed with no nodes"
+    );
     assert!(output["content"][0]["text"]
         .as_str()
         .unwrap_or_default()
@@ -179,7 +183,7 @@ fn composite_workflow_relays_subgraph_from_loom_to_otter_terminal_and_back_to_lo
     let trace = output["loomMetadata"]["placementTrace"]
         .as_array()
         .expect("placement trace recorded");
-    assert_eq!(trace[0]["nodeId"], "step1_loom");
+    assert_eq!(trace[0]["nodeId"], "step1.loom");
     assert_eq!(trace[0]["target"], "loom_central");
     assert_eq!(trace[1]["nodeId"], "step2_terminal_gpu");
     assert_eq!(trace[1]["target"], "otter_terminal");

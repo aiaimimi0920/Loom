@@ -80,14 +80,31 @@ pub(super) fn clone_param_map(
     params.cloned().unwrap_or_default()
 }
 
-pub(super) fn parse_workflow_output_reference(value: &str) -> Option<(String, String)> {
+/// Node and port names may contain dots. If both contain the delimiter, prefer
+/// the first split backed by a declared dependency, otherwise keep the codec's first split.
+pub fn parse_workflow_output_reference<'a, 'b>(
+    value: &'a str,
+    needs: impl Iterator<Item = &'b str>,
+) -> Option<(&'a str, &'a str)> {
+    const MARKER: &str = ".outputs.";
     let inner = value.trim().strip_prefix("${{")?.strip_suffix("}}")?.trim();
     let rest = inner.strip_prefix("nodes.")?;
-    let (source, handle) = rest.split_once(".outputs.")?;
-
-    if source.is_empty() || handle.is_empty() {
-        return None;
-    }
-
-    Some((source.to_owned(), handle.to_owned()))
+    let first = rest.find(MARKER)?;
+    let split = if rest[first + 1..].contains(MARKER) {
+        needs
+            .filter(|id| {
+                !id.is_empty()
+                    && rest
+                        .strip_prefix(*id)
+                        .and_then(|tail| tail.strip_prefix(MARKER))
+                        .is_some_and(|port| !port.is_empty())
+            })
+            .map(str::len)
+            .min()
+            .unwrap_or(first)
+    } else {
+        first
+    };
+    let (source, handle) = (&rest[..split], &rest[split + MARKER.len()..]);
+    (!source.is_empty() && !handle.is_empty()).then_some((source, handle))
 }

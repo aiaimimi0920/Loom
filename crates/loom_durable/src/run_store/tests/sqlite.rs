@@ -292,6 +292,34 @@ fn sqlite_immediate_transactions_preserve_concurrent_writers() {
 }
 
 #[test]
+fn sqlite_open_integrity_uses_one_snapshot_while_a_writer_commits() {
+    use crate::run_store::sqlite::integrity::OpenIntegrityScan;
+
+    let path = unique_sqlite_path("integrity-snapshot");
+    {
+        let mut writer = SqliteRunEvidenceStore::open(&path).unwrap();
+        let mut reader = rusqlite::Connection::open(&path).unwrap();
+        let scan = OpenIntegrityScan::begin(&mut reader).expect("validate initial run index");
+        writer
+            .insert_run(sample_run("new", "succeeded"), vec![started_event()])
+            .unwrap();
+        scan.finish()
+            .expect("concurrent commit must not create an orphan");
+        let reopened = SqliteRunEvidenceStore::open(&path).unwrap();
+        assert_eq!(reopened.get_events("new").unwrap().unwrap().len(), 1);
+        reader.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        reader
+            .execute("DELETE FROM runs WHERE run_id = 'new'", [])
+            .unwrap();
+        assert!(matches!(
+            SqliteRunEvidenceStore::open(&path),
+            Err(RunStoreError::Integrity(_))
+        ));
+    }
+    remove_sqlite_files(&path);
+}
+
+#[test]
 fn sqlite_open_without_interrupted_runs_does_not_require_a_write_lock() {
     let path = unique_sqlite_path("open-reader");
     drop(SqliteRunEvidenceStore::open(&path).expect("initialize store"));

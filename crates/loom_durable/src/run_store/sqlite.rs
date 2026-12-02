@@ -1,10 +1,12 @@
-use std::{collections::HashSet, path::Path, sync::Mutex, thread, time::Duration};
+use std::{path::Path, sync::Mutex, thread, time::Duration};
 
 use chrono::Utc;
 use rusqlite::{
     params, Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
 use serde_json::{Map, Value};
+
+pub(super) mod integrity;
 
 use super::sqlite_path::{prepare_database_path, restrict_database_file};
 use super::{
@@ -261,8 +263,7 @@ impl SqliteRunEvidenceStore {
             }
         }
 
-        Self::quick_check(&connection)?;
-        Self::validate_existing_records(&connection)?;
+        integrity::OpenIntegrityScan::begin(&mut connection)?.finish()?;
 
         let mut store = Self { connection };
         if store.has_running_runs()? {
@@ -279,91 +280,6 @@ impl SqliteRunEvidenceStore {
                 |row| row.get(0),
             )
             .map_err(sqlite_error)
-    }
-
-    fn quick_check(connection: &Connection) -> RunStoreResult<()> {
-        let mut results = Vec::new();
-        connection
-            .pragma_query(None, "quick_check", |row| {
-                results.push(row.get::<_, String>(0)?);
-                Ok(())
-            })
-            .map_err(sqlite_error)?;
-        if results.len() != 1 || results[0] != "ok" {
-            return Err(RunStoreError::Integrity(format!(
-                "PRAGMA quick_check returned {}",
-                results.join("; ")
-            )));
-        }
-        Ok(())
-    }
-
-    fn validate_existing_records(connection: &Connection) -> RunStoreResult<()> {
-        let mut run_ids = HashSet::new();
-        {
-            let mut statement = connection
-                .prepare("SELECT run_id, status, run_json FROM runs ORDER BY run_id")
-                .map_err(sqlite_error)?;
-            let rows = statement
-                .query_map([], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                    ))
-                })
-                .map_err(sqlite_error)?;
-            for row in rows {
-                let (run_id, status, run_json) = row.map_err(sqlite_error)?;
-                validated_stored_run(&run_id, &status, &run_json)?;
-                if !run_ids.insert(run_id.clone()) {
-                    return Err(RunStoreError::Integrity(format!(
-                        "duplicate indexed run id `{run_id}`"
-                    )));
-                }
-            }
-        }
-
-        {
-            let mut statement = connection
-                .prepare(
-                    "SELECT sequence, run_id, kind, fields_json FROM run_events ORDER BY sequence",
-                )
-                .map_err(sqlite_error)?;
-            let rows = statement
-                .query_map([], |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, String>(3)?,
-                    ))
-                })
-                .map_err(sqlite_error)?;
-            for row in rows {
-                let (sequence, run_id, kind, fields_json) = row.map_err(sqlite_error)?;
-                if !run_ids.contains(&run_id) {
-                    return Err(RunStoreError::Integrity(format!(
-                        "run event sequence `{sequence}` references missing run `{run_id}`"
-                    )));
-                }
-                validated_stored_event_fields(sequence, &run_id, &kind, &fields_json)?;
-            }
-        }
-
-        let mut foreign_key_violations = 0_u64;
-        connection
-            .pragma_query(None, "foreign_key_check", |_| {
-                foreign_key_violations += 1;
-                Ok(())
-            })
-            .map_err(sqlite_error)?;
-        if foreign_key_violations != 0 {
-            return Err(RunStoreError::Integrity(format!(
-                "SQLite foreign key check reported {foreign_key_violations} violation(s)"
-            )));
-        }
-        Ok(())
     }
 
     fn read_run_row(&self, run_id: &str) -> RunStoreResult<Option<(String, String)>> {
