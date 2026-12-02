@@ -347,6 +347,9 @@ try {
 
     $startupTools = Invoke-JsonGet -Uri "$daemonUrl/v1/tools"
     $startupServers = Invoke-JsonGet -Uri "$daemonUrl/v1/mcp/servers"
+    $startupFrameworks = Invoke-JsonGet -Uri "$daemonUrl/v1/frameworks"
+    Write-JsonFile -Path (Join-Path $runDir "frameworks-initial.json") -Value $startupFrameworks
+    Assert-Equal 0 @($startupFrameworks.frameworks | Where-Object { $_.installed -or $_.ready }).Count "Fresh desktop must not preinstall runtime frameworks."
     Assert-Equal 0 @($startupTools.tools).Count "Fresh desktop must not preinstall optional Arts."
     Assert-Equal 0 @($startupServers.servers).Count "Fresh desktop must not preinstall MCP servers."
 

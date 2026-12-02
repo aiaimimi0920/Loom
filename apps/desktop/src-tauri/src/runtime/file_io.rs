@@ -4,7 +4,6 @@ use super::*;
 use std::fs::{File, OpenOptions};
 
 pub(super) const MAX_SETTINGS_FILE_BYTES: u64 = 1024 * 1024;
-pub(super) const MAX_PACKAGE_CATALOG_BYTES: u64 = 4 * 1024 * 1024;
 
 pub(super) fn read_bounded_regular_file(
     path: &Path,

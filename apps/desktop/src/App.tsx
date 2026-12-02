@@ -13,7 +13,7 @@ import { useUnifiedAccountSession } from "./components/account/useUnifiedAccount
 import { ArtPanel } from "./components/art/ArtPanel";
 import { ArtCreationRequest } from "./components/art/artWizardModel";
 import { DeviceManagementPanel } from "./components/devices/DeviceManagementPanel";
-import { AppConfirmViewport, AppToastViewport, pushAppToast } from "./components/feedback/AppFeedback";
+import { AppConfirmViewport, AppToastViewport } from "./components/feedback/AppFeedback";
 import { OtterBridgePanel } from "./components/otter/OtterBridgePanel";
 import { type WorkflowArtCreationRequest } from "./components/otter/OtterCanvasThumbnail";
 import { McpPanel } from "./components/mcp/McpPanel";
@@ -37,7 +37,6 @@ import { createLatestRequestGate, createSingleFlightGate } from "./services/late
 import { refreshSharedSnapshot } from "./services/snapshotRefresh";
 import { startDisplayPolling } from "./services/displayPolling";
 import {
-  bootstrapPackagedFrameworks,
   DEFAULT_LOOM_DAEMON_URL,
   getLoomSettings,
   LoomSnapshot,
@@ -62,7 +61,6 @@ export default function App() {
   const otterCanvasRequestGate = useRef(createLatestRequestGate());
   const otterCanvasSingleFlight = useRef(createSingleFlightGate());
   const otterCanvasFlightBaseUrl = useRef<string | null>(null);
-  const packagedFrameworksBootstrapBaseUrl = useRef<string | null>(null);
   const accountRefreshRef = useRef<(() => void) | null>(null);
   const appMountedRef = useRef(true);
   const [activeSection, setActiveSection] = useState<SectionId>("mcp");
@@ -244,48 +242,6 @@ export default function App() {
     setAutoStartAttempted(true);
     void startLocalService();
   }, [autoStartAttempted, loading, snapshot.connectionState, snapshot.checkedAt]);
-
-  useEffect(() => {
-    if (
-      !isDesktopTauriShell() ||
-      snapshot.connectionState !== "online" ||
-      packagedFrameworksBootstrapBaseUrl.current === snapshot.baseUrl
-    ) {
-      return;
-    }
-    packagedFrameworksBootstrapBaseUrl.current = snapshot.baseUrl;
-    let cancelled = false;
-    void (async () => {
-      let lastError: unknown = null;
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        if (cancelled) return;
-        try {
-          const result = await bootstrapPackagedFrameworks(snapshot.baseUrl);
-          if (!cancelled && result.applied) {
-            await refresh();
-          }
-          return;
-        } catch (error) {
-          lastError = error;
-          if (attempt < 2) {
-            await new Promise((resolve) => window.setTimeout(resolve, 1000 * (attempt + 1)));
-          }
-        }
-      }
-      if (!cancelled) {
-        pushAppToast({
-          level: "error",
-          text: lastError instanceof Error ? lastError.message : uiText("shell.packagedFrameworksBootstrapFailed"),
-        });
-      }
-    })();
-    return () => {
-      cancelled = true;
-      if (packagedFrameworksBootstrapBaseUrl.current === snapshot.baseUrl) {
-        packagedFrameworksBootstrapBaseUrl.current = null;
-      }
-    };
-  }, [refresh, snapshot.baseUrl, snapshot.connectionState]);
 
   // Keep the daemon-owned bridge alive; WebSocket retries alone cannot recover
   // when a transient startup failure leaves the listener stopped.

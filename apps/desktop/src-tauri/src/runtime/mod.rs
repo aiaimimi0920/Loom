@@ -1,9 +1,7 @@
-//! Desktop bootstrap, daemon ownership, command, cache, transport, and package internals.
+//! Desktop bootstrap, daemon ownership, command, cache, and transport internals.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
@@ -23,8 +21,6 @@ mod daemon;
 mod daemon_auth;
 mod diagnostics;
 mod file_io;
-mod framework_bootstrap;
-mod framework_packages;
 mod http_response;
 mod loom_cache;
 mod otter_bridge_subscription;
@@ -46,8 +42,6 @@ use daemon_auth::*;
 #[cfg(test)]
 use diagnostics::*;
 use file_io::*;
-use framework_bootstrap::*;
-use framework_packages::*;
 use http_response::*;
 use transport::*;
 

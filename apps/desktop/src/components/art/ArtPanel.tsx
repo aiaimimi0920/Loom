@@ -7,10 +7,12 @@ import {
   artWorkspaceItems,
   frameworkFilterLabel,
   frameworkIdentity,
+  isCatalogFrameworkSlot,
 } from "../../services/artHubUi";
 import {
   getLoomSettings,
-  installFramework,
+  installCatalogFramework,
+  installFrameworkPackage,
   listFrameworks,
   type LoomFramework,
   LoomMcpServer,
@@ -140,22 +142,22 @@ export function ArtPanel({
   }, [loadFrameworks, refresh]);
 
   const toggleFramework = async (framework: LoomFramework) => {
+    if (!framework.installed && !isCatalogFrameworkSlot(framework)) return;
     const identity = frameworkIdentity(framework);
-    const wasInstalled = framework.installed;
     setFrameworkBusyId(identity);
     setFrameworkBusyAction("toggle");
     setFrameworkError(null);
     setFrameworkManagementMessage(null);
     try {
-      if (wasInstalled) {
+      if (framework.installed) {
         await uninstallFramework(baseUrl, identity);
       } else {
-        await installFramework(baseUrl, identity);
+        await installCatalogFramework(baseUrl, framework.id);
       }
       await synchronizeArtState();
       setFrameworkManagementMessage({
         kind: "info",
-        text: tf(wasInstalled ? "art.framework.uninstalledMessage" : "art.framework.installedMessage", {
+        text: tf(framework.installed ? "art.framework.uninstalledMessage" : "art.framework.installedMessage", {
           framework: frameworkFilterLabel(framework),
         }),
       });
@@ -168,23 +170,31 @@ export function ArtPanel({
     }
   };
 
-  const upgradeFramework = async (framework: LoomFramework, file: File) => {
-    if (!framework.installed) return;
-    const identity = frameworkIdentity(framework);
+  const applyFrameworkPackage = async (file: File, framework?: LoomFramework) => {
+    if (framework && !framework.installed) return;
+    const identity = framework ? frameworkIdentity(framework) : null;
     setFrameworkBusyId(identity);
-    setFrameworkBusyAction("upgrade");
+    setFrameworkBusyAction(framework ? "upgrade" : "install");
     setFrameworkError(null);
     setFrameworkManagementMessage(null);
     try {
       const zipBase64 = await readFrameworkPackageBase64(file);
-      await upgradeFrameworkPackage(baseUrl, identity, zipBase64);
+      let installed: LoomFramework;
+      if (framework) {
+        await upgradeFrameworkPackage(baseUrl, frameworkIdentity(framework), zipBase64);
+        installed = framework;
+      } else {
+        installed = await installFrameworkPackage(baseUrl, zipBase64);
+      }
       await synchronizeArtState();
       setFrameworkManagementMessage({
         kind: "info",
-        text: tf("art.framework.upgradedMessage", { framework: frameworkFilterLabel(framework) }),
+        text: tf(framework ? "art.framework.upgradedMessage" : "art.framework.installedMessage", {
+          framework: frameworkFilterLabel(installed),
+        }),
       });
     } catch (error) {
-      const detail = error instanceof Error ? error.message : t("art.framework.upgradeFailed");
+      const detail = error instanceof Error ? error.message : t("art.framework.actionFailed");
       setFrameworkError(detail);
     } finally {
       setFrameworkBusyId(null);
@@ -364,6 +374,7 @@ export function ArtPanel({
       </TabPanel>
       <FrameworkManagementDialog
         open={frameworkDialogOpen}
+        online={online}
         frameworks={frameworks}
         loading={frameworksLoading}
         busyId={frameworkBusyId}
@@ -372,7 +383,7 @@ export function ArtPanel({
         message={frameworkManagementMessage}
         onClose={closeFrameworkDialog}
         onToggle={toggleFramework}
-        onUpgrade={upgradeFramework}
+        onPackage={applyFrameworkPackage}
       />
     </TabsRoot>
   );

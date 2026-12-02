@@ -79,7 +79,7 @@ test("opens an accessible framework management dialog with version and package u
     dialog,
     /<DataTable\s+label=\{t\("art\.framework\.tableLabel"\)\}\s+rows=\{frameworks\}\s+getRowKey=\{frameworkIdentity\}/,
   );
-  assert.match(appSource, /upgradeFrameworkPackage\(baseUrl, identity, zipBase64\)/);
+  assert.match(appSource, /upgradeFrameworkPackage\(baseUrl, frameworkIdentity\(framework\), zipBase64\)/);
   assert.match(styleSource, /\.n-dialog\.loom-framework-dialog \{[\s\S]*?overflow: hidden;/);
 });
 

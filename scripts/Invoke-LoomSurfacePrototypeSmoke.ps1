@@ -3,6 +3,7 @@ param(
     [string]$PackageDir = "",
     [string]$EvidenceRoot = ".\target\surface-prototype-smoke",
     [ValidateSet("Debug", "Release")][string]$Configuration = "Debug",
+    [string]$FrameworkArtifactRoot = "",
     [switch]$SkipBuild
 )
 
@@ -312,15 +313,17 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw "cargo build failed: $LASTEXITCODE" }
             } finally { Pop-Location }
         }
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\Build-LoomArtFrameworkPackages.ps1") -OutputRoot $frameworkBuildRoot
-        if ($LASTEXITCODE -ne 0) { throw "framework package build failed: $LASTEXITCODE" }
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\build-surface-prototypes.ps1") -OutputDir $artBuildRoot
+        if (-not $FrameworkArtifactRoot) {
+            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\Build-LoomArtFrameworkPackages.ps1") -OutputRoot $frameworkBuildRoot
+            if ($LASTEXITCODE -ne 0) { throw "framework package build failed: $LASTEXITCODE" }
+        }
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\build-surface-prototypes.ps1") -OutputDir $artBuildRoot -IncludeSmokeFixtures
         if ($LASTEXITCODE -ne 0) { throw "Surface prototype package build failed: $LASTEXITCODE" }
     }
     Assert-True (Test-Path -LiteralPath $daemonExe -PathType Leaf) "Missing daemon executable: $daemonExe"
     Assert-True (Test-Path -LiteralPath $artStoreExe -PathType Leaf) "Missing Art store executable: $artStoreExe"
 
-    $frameworkSourceRoot = if (Test-Path -LiteralPath (Join-Path $frameworkBuildRoot "process.zip") -PathType Leaf) { $frameworkBuildRoot } else { Join-Path $repoRoot "target\surface-smoke-frameworks" }
+    $frameworkSourceRoot = if ($FrameworkArtifactRoot) { $FrameworkArtifactRoot } elseif ($SkipBuild) { Join-Path $repoRoot "target\surface-smoke-frameworks" } else { $frameworkBuildRoot }
     $artSourceRoot = if (Test-Path -LiteralPath (Join-Path $artBuildRoot "surface-prototype-stock-card.zip") -PathType Leaf) { $artBuildRoot } else { Join-Path $repoRoot "target\surface-smoke-arts" }
     Copy-Item -LiteralPath (Join-Path $frameworkSourceRoot "process.zip") -Destination (Join-Path $storeRoot "frameworks\process.zip") -Force
     $artNames = @{

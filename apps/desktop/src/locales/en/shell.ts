@@ -14,7 +14,6 @@ export const enShell = {
   "shell.rail.sectionsAria": "Loom sections",
   "shell.rail.utilitiesAria": "Loom utilities",
   "shell.snapshotNotLoaded": "Status snapshot not loaded yet",
-  "shell.packagedFrameworksBootstrapFailed": "Unable to load bundled frameworks.",
   "shell.feedback.dismissToast": "Click to close",
   "shell.artMode.cloudApi.title": "Cloud",
   "shell.artMode.cloudApi.subtitle": "Wrap a REST or cloud API as an Art.",

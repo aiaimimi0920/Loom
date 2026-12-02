@@ -15,8 +15,9 @@ const entry = new Map([
   ["canvas", "./tests/canvas-ownership.browser.tsx"],
   ["settings", "./tests/settings-persistence.browser.tsx"],
   ["managed-settings", "./tests/managed-settings.browser.tsx"],
+  ["frameworks", "./tests/framework-install.browser.tsx"],
 ]).get(suite);
-if (!entry) throw new Error("Expected browser suite: account, canvas, settings or managed-settings");
+if (!entry) throw new Error("Expected browser suite: account, canvas, settings, managed-settings or frameworks");
 const candidates = [process.env.CHROME_BIN, process.env.ProgramFiles && join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe"),
   process.env["ProgramFiles(x86)"] && join(process.env["ProgramFiles(x86)"], "Microsoft/Edge/Application/msedge.exe")].filter(Boolean);
 let executable;

@@ -1,9 +1,7 @@
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
-. (Join-Path $PSScriptRoot "..\LoomPluginSource.ps1")
-$artRoot = Join-Path (Get-LoomPluginSourceRoot) "art"
 foreach ($name in @("surface-stock-card", "surface-device-dashboard", "surface-project-form")) {
-    $package = Join-Path $artRoot $name
+    $package = Join-Path $PSScriptRoot "fixtures\surface-smoke\$name"
     $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $package "manifest.json") | ConvertFrom-Json
     $runtime = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $package "art.runtime.json") | ConvertFrom-Json
     $actions = @($manifest.metadata.capabilities.surface.actions)

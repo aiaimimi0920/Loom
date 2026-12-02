@@ -87,9 +87,9 @@ test("framework and permission dialogs share presentation without moving lifecyc
     assert.doesNotMatch(source, /createPortal|querySelectorAll|addEventListener|document\.body/);
   }
   assert.match(framework, /if \(!open\) setPendingUninstallId\(null\)/);
-  assert.match(framework, /if \(!confirmingUninstall\) \{\s*setPendingUninstallId\(identity\)/);
+  assert.match(framework, /if \(framework\.installed && !confirmingUninstall\) \{\s*setPendingUninstallId\(identity\)/);
   assert.match(framework, /event\.currentTarget\.value = ""/);
-  assert.match(framework, /if \(file\) void onUpgrade\(framework, file\)/);
+  assert.match(framework, /if \(file && !disabled\) void onPackage\(file, upgradeTarget\.current\)/);
   assert.match(permission, /title=\{review\.digest\}/);
   assert.match(permission, /onClick=\{onConfirm\}/);
   assert.doesNotMatch(permission, /approveCapabilityPermissions|enableCapability|upgradeCapability|rollbackCapability/);

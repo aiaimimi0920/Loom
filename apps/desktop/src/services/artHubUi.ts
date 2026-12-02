@@ -43,6 +43,13 @@ export const artWorkspaceItems: ArtWorkspaceItem[] = [
 
 const officialFrameworkExecutionTypes = new Set(["process", "cloud_api", "mcp", "workflow"]);
 
+// The daemon lists known store slots by bare ID; installed publisher-qualified
+// identities are not keys in the configured store's <id>.zip namespace.
+export function isCatalogFrameworkSlot(framework: LoomFramework): boolean {
+  return !framework.installed && !framework.publisher
+    && framework.qualifiedId === framework.id && officialFrameworkExecutionTypes.has(framework.id);
+}
+
 const officialFrameworkMessageIds: Readonly<Record<string, string>> = {
   cloud_api: "art.framework.official.cloudApi",
   mcp: "art.framework.official.mcp",

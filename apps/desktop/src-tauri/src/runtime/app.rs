@@ -111,8 +111,6 @@ pub fn run() {
             account_login::open_loom_account_login,
             account_login::open_loom_naccount_login,
             account_login::open_loom_naccount_center,
-            commands::install_packaged_framework,
-            commands::bootstrap_packaged_frameworks,
             commands::read_otter_canvas_preview
         ])
         .run(context);

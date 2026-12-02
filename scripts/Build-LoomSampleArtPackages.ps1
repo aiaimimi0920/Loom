@@ -89,7 +89,7 @@ if (-not [string]::IsNullOrWhiteSpace($appDataRoot)) {
 
 $packageNames = @(
     if ($Selection -ne "Stock") {
-        "image-compress", "remove-bg", "image-search", "color-transfer", "image-blend", "image-blend-compress"
+        "image-compress", "remove-bg", "image-search", "color-transfer"
     }
     if ($Selection -ne "Desktop") { "stock-monitor" }
 )

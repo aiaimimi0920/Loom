@@ -12,6 +12,10 @@ on:
       - "scripts/Build-Loom*Packages.ps1"
       - "framework-packages/**"
       - "scripts/smoke-release.ps1"
+      - "scripts/verify-release.ps1"
+      - "scripts/Invoke-LoomFrameworkArtStoreOtterSmoke.ps1"
+      - "scripts/Invoke-LoomOtterCanvasUiSmoke.ps1"
+      - "scripts/Invoke-LoomSurfacePrototypeSmoke.ps1"
       - "scripts/smoke-release/**"
       - "scripts/framework-art-store-otter-smoke/**"
       - "scripts/tests/Test-FrameworkArtStoreOtterSmokeModules.ps1"
@@ -161,6 +165,10 @@ jobs:
         shell: powershell
         run: cargo build --locked -p loom_local_channel --example bridge_probe
 
+      - name: Build optional runtime framework fixtures outside the desktop package
+        shell: powershell
+        run: .\scripts\Build-LoomArtFrameworkPackages.ps1 -OutputRoot .\target\optional-framework-artifacts
+
       - name: Verify standalone Loom release
         shell: powershell
         run: |
@@ -170,7 +178,8 @@ jobs:
             -Executable "powershell" `
             -CommandArguments @(
               "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\scripts\verify-release.ps1",
-              "-PackageDir", ".\release\Loom\$env:LOOM_VERSION", "-RunSmoke", "-RunOptionalPluginSmoke", "-RequireCleanSource"
+              "-PackageDir", ".\release\Loom\$env:LOOM_VERSION", "-RunSmoke", "-RunOptionalPluginSmoke", "-RequireCleanSource",
+              "-FrameworkArtifactRoot", ".\target\optional-framework-artifacts"
             )
 
       - name: Upload bounded smoke phase diagnostics

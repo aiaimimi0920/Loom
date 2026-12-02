@@ -2,7 +2,6 @@
 
 function Get-LoomCatalog {
     param(
-        [string]$FrameworkPackageOutputRoot,
         [switch]$DevelopmentOnly
     )
 
@@ -67,16 +66,6 @@ function Get-LoomCatalog {
         )
     }
 
-    $frameworkPackageCatalog = [ordered]@{
-        outputRoot = [System.IO.Path]::GetFullPath($FrameworkPackageOutputRoot)
-        expectedIds = @(
-            "process",
-            "cloud_api",
-            "mcp",
-            "workflow"
-        )
-    }
-
     $desktopDir = Join-Path $repoRoot "apps\desktop"
     $desktopDepsCommand = if ($DevelopmentOnly) {
         New-CommandSpec -Executable "node" `
@@ -101,7 +90,6 @@ function Get-LoomCatalog {
         supportFiles = $support
         cliArtifact = $cliArtifact
         pluginSdkArtifact = $pluginSdkArtifact
-        frameworkPackageCatalog = $frameworkPackageCatalog
         commands = @(
             New-CommandSpec -Executable "cargo" `
                 -Arguments @("build", "--locked", "--release", "-p", "loom-daemon", "-p", "loom-cli", "-p", "loom-plugin-cli") `
@@ -114,17 +102,6 @@ function Get-LoomCatalog {
                 -WorkingDirectory $desktopDir `
                 -Display "npm run tauri build -- --no-bundle" `
                 -LogName "build-03.log"
-            New-CommandSpec -Executable "powershell.exe" `
-                -Arguments @(
-                    "-NoProfile",
-                    "-ExecutionPolicy", "Bypass",
-                    "-File", (Join-Path $repoRoot "scripts\Build-LoomArtFrameworkPackages.ps1"),
-                    "-OutputRoot", $frameworkPackageCatalog.outputRoot,
-                    "-Configuration", "Release"
-                ) `
-                -WorkingDirectory $repoRoot `
-                -Display "Build-LoomArtFrameworkPackages.ps1 -OutputRoot packages\frameworks -Configuration Release" `
-                -LogName "build-04.log"
         )
     }
 }

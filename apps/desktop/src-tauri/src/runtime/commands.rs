@@ -1,4 +1,4 @@
-//! Tauri command adapters around daemon, package, and preview operations.
+//! Tauri command adapters around daemon and preview operations.
 
 use super::*;
 
@@ -17,33 +17,6 @@ pub(super) async fn post_loom_daemon_json(
         let resolved_base_url = resolve_command_base_url(base_url);
         let path = normalize_daemon_path(path)?;
         http_post_json(&resolved_base_url, &path, &body)
-    })
-    .await
-}
-
-#[tauri::command]
-pub(super) async fn install_packaged_framework(
-    base_url: String,
-    id: String,
-) -> Result<Value, String> {
-    run_blocking_command(move || {
-        let resolved_base_url = resolve_command_base_url(base_url);
-        let current_exe = std::env::current_exe()
-            .map_err(|error| format!("Failed to locate Loom.exe: {error}"))?;
-        install_packaged_framework_from_exe(&resolved_base_url, &id, &current_exe)
-    })
-    .await
-}
-
-#[tauri::command]
-pub(super) async fn bootstrap_packaged_frameworks(
-    base_url: String,
-) -> Result<PackagedFrameworkBootstrapResult, String> {
-    run_blocking_command(move || {
-        let resolved_base_url = resolve_command_base_url(base_url);
-        let current_exe = std::env::current_exe()
-            .map_err(|error| format!("Failed to locate Loom.exe: {error}"))?;
-        bootstrap_packaged_frameworks_from_exe(&resolved_base_url, &current_exe)
     })
     .await
 }

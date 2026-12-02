@@ -138,6 +138,13 @@ jobs:
         shell: powershell
         run: cargo build --locked -p loom_local_channel --example bridge_probe
 
+      - name: Build optional runtime frameworks outside the desktop candidate
+        shell: powershell
+        run: |
+          $root = ".\release\Loom\optional-frameworks-$env:LOOM_TAG"
+          & .\scripts\Build-LoomArtFrameworkPackages.ps1 -OutputRoot $root
+          & .\scripts\tests\Test-ArtFrameworkPackageContract.ps1 -ArtifactRoot $root
+
       - name: Verify and smoke standalone Loom release
         shell: powershell
         run: |
@@ -147,8 +154,16 @@ jobs:
             -Executable "powershell" `
             -CommandArguments @(
               "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\scripts\verify-release.ps1",
-              "-PackageDir", ".\release\Loom\$env:LOOM_TAG", "-RunSmoke", "-RunOptionalPluginSmoke", "-RequireCleanSource"
+              "-PackageDir", ".\release\Loom\$env:LOOM_TAG", "-RunSmoke", "-RunOptionalPluginSmoke",
+              "-FrameworkArtifactRoot", ".\release\Loom\optional-frameworks-$env:LOOM_TAG", "-RequireCleanSource"
             )
+
+      - name: Retain optional framework packages for separate store distribution
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: optional-frameworks-${{ env.LOOM_TAG }}-windows-x64
+          path: Project/Loom/release/Loom/optional-frameworks-${{ env.LOOM_TAG }}/
+          if-no-files-found: error
 
       - name: Attest release build provenance
         uses: actions/attest-build-provenance@v2

@@ -142,6 +142,7 @@ function New-IntegrityFixture {
     param(
         [string]$Name,
         [switch]$ExtraRootExecutable,
+        [switch]$FrameworkInDesktopZip,
         [switch]$ExtraCliEntry,
         [switch]$CliMetadataMismatch,
         [switch]$CliEntryCaseMismatch,
@@ -173,10 +174,12 @@ function New-IntegrityFixture {
         $desktopZipRelative = "packages/Loom-wrong-version-windows-x64.zip"
         $cliZipRelative = "packages/Loom-CLI-wrong-version-windows-x64.zip"
     }
-    New-FixtureZip -PackageDir $packageDir -RelativeZipPath $desktopZipRelative -Entries @(
+    $desktopEntries = @(
         @{ path = "Loom.exe"; content = "desktop-fixture" },
         @{ path = "runtime/loom-daemon.exe"; content = "daemon-fixture" }
     )
+    if ($FrameworkInDesktopZip) { $desktopEntries += @{ path = "packages/frameworks/mcp.zip"; content = "stale" } }
+    New-FixtureZip -PackageDir $packageDir -RelativeZipPath $desktopZipRelative -Entries $desktopEntries
     $cliEntries = @(@{ path = "loom.exe"; content = "cli-fixture" })
     if ($ExtraCliEntry) { $cliEntries += @{ path = "extra.txt"; content = "unexpected-entry" } }
     New-FixtureZip -PackageDir $packageDir -RelativeZipPath $cliZipRelative -Entries $cliEntries
@@ -291,7 +294,7 @@ function New-IntegrityFixture {
     }
 
     $manifest = [ordered]@{
-        schemaVersion = 1
+        schemaVersion = 2
         app = "Loom"
         sourceProject = "Loom"
         versionId = "integrity-fixture"
@@ -358,10 +361,21 @@ try {
     $valid = New-IntegrityFixture -Name "valid"
     Invoke-VerifierSuccess -PackageDir $valid
 
-    $legacy = New-IntegrityFixture -Name "stale-plugin"
-    Write-FixtureFile -PackageDir $legacy -RelativePath "packages\arts\legacy.zip" -Content "stale"
-    Write-PackageChecksums -PackageDir $legacy
-    Invoke-VerifierFailure -PackageDir $legacy -ExpectedMessage "Default Loom release must not contain optional plugin payload"
+    foreach ($optional in @("arts", "frameworks")) {
+        $legacy = New-IntegrityFixture -Name "stale-$optional"
+        Write-FixtureFile -PackageDir $legacy -RelativePath "packages\$optional\legacy.zip" -Content "stale"
+        Write-PackageChecksums -PackageDir $legacy
+        Invoke-VerifierFailure -PackageDir $legacy -ExpectedMessage "Default Loom release must not contain optional plugin payload"
+    }
+    $embedded = New-IntegrityFixture -Name "embedded-framework" -FrameworkInDesktopZip
+    Invoke-VerifierFailure -PackageDir $embedded -ExpectedMessage "Payload ZIP contents do not match executable/support files."
+    $stale = New-IntegrityFixture -Name "framework-metadata"
+    $manifestPath = Join-Path $stale "manifest.json"
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $manifest | Add-Member -NotePropertyName frameworkCatalog -NotePropertyValue @{}
+    Write-Utf8NoBom -Path $manifestPath -Value ($manifest | ConvertTo-Json -Depth 20)
+    Write-PackageChecksums -PackageDir $stale
+    Invoke-VerifierFailure -PackageDir $stale -ExpectedMessage "must not declare optional plugin catalog field"
 
     $noNewline = New-IntegrityFixture -Name "sidecar-no-newline" -SidecarMode no-newline
     Invoke-VerifierSuccess -PackageDir $noNewline

@@ -17,7 +17,7 @@ Loom builds from one codebase into three explicit editions (`scripts/build-relea
 
 | Edition | Binaries & UI Assets | Typical Deployment |
 | --- | --- | --- |
-| `desktop` | `Loom.exe` (Tauri shell) + `runtime/loom-daemon.exe` + bundled Framework/MCP/Art ZIP catalogs | Windows single-machine desktop or remote client workbench |
+| `desktop` | `Loom.exe` (Tauri shell) + `runtime/loom-daemon.exe`; no bundled framework or business plugin packages | Windows single-machine desktop or remote client workbench |
 | `web` | `loom-daemon` (compiled with `management-ui` embedding `loom_embedded_ui` at `/ui/`) + `loom` CLI | Home/Linux/Docker server or NAS with browser-accessible management console |
 | `api` | Headless `loom-daemon` (`runtime-defaults` only, `/ui/*` disabled) + `loom` CLI | Minimal headless server, container, or appliance deployment |
 

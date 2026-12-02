@@ -13,25 +13,6 @@ pub struct LoomDaemonStartResult {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PackagedFrameworkBootstrapResult {
-    pub applied: bool,
-    pub framework_ids: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(super) struct PackagedFrameworkCatalog {
-    #[serde(default)]
-    pub(super) frameworks: Vec<PackagedFrameworkCatalogEntry>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(super) struct PackagedFrameworkCatalogEntry {
-    pub(super) id: String,
-    pub(super) version: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct LoomSnapshot {
     pub base_url: String,
     pub connection_state: String,

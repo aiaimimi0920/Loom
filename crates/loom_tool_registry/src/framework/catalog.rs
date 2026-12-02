@@ -25,25 +25,6 @@ pub(super) fn configured_framework_package_path(id: &str) -> Option<PathBuf> {
     (!root.as_os_str().is_empty()).then(|| root.join(format!("{id}.zip")))
 }
 
-pub(super) fn packaged_framework_catalog_roots(executable: &Path) -> Vec<PathBuf> {
-    let Some(executable_dir) = executable.parent() else {
-        return Vec::new();
-    };
-    let mut roots = vec![executable_dir.join("packages").join("frameworks")];
-    if let Some(release_root) = executable_dir.parent() {
-        roots.push(release_root.join("packages").join("frameworks"));
-    }
-    roots
-}
-
-pub(super) fn packaged_framework_package_path(id: &str) -> Option<PathBuf> {
-    let executable = std::env::current_exe().ok()?;
-    packaged_framework_catalog_roots(&executable)
-        .into_iter()
-        .map(|root| root.join(format!("{id}.zip")))
-        .find(|path| path.is_file())
-}
-
 pub(super) fn read_framework_package_from_catalog(
     id: &str,
     package_path: &Path,
@@ -128,16 +109,12 @@ pub(super) fn read_framework_package_from_catalog(
     Ok(bytes)
 }
 
-/// Load a framework package from an explicit local catalog, a configured
-/// network store, or the package catalog next to a formal Loom release.
+/// Only operator-configured sources participate in an explicit install.
 pub(super) fn default_runtime_fetcher(id: &str) -> Result<Vec<u8>, FrameworkError> {
     if let Some(package_path) = configured_framework_package_path(id) {
         return read_framework_package_from_catalog(id, &package_path);
     }
     let Some(url) = framework_runtime_url(id) else {
-        if let Some(package_path) = packaged_framework_package_path(id) {
-            return read_framework_package_from_catalog(id, &package_path);
-        }
         return Err(FrameworkError::RuntimeSourceMissing { id: id.to_owned() });
     };
     let policy = crate::network_policy::OutboundPolicy {

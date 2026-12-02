@@ -24,9 +24,7 @@ fn owned_daemon_sleep_fixture() {
 mod cloud_timeout;
 mod commands_cache;
 mod fixtures;
-mod framework_bootstrap;
 mod lifecycle;
-mod package_checks;
 mod transport_paths;
 
 use fixtures::*;
