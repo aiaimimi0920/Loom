@@ -240,6 +240,11 @@ through 2027-02-20 with maintainer approval. Headless Linux `api`/`web` server
 editions do not link Tauri GTK/D-Bus crates; Linux Tauri desktop publication
 remains blocked until upstream replaces `glib` 0.18.
 
+On 2026-12-02 the root and detached runtime-host lockfiles converged on
+`ed25519-dalek` 3.0.0 and `curve25519-dalek` 5.1.0 to remove RUSTSEC-2026-0620.
+The existing Ed25519 wire and key formats are unchanged; the signing regression
+checks the RFC 8032 reference bytes rather than only verifying a newly generated signature.
+
 This scheme does not prove source code safety, runtime reachability, absence of
 zero-days, or safety of untracked/vendored inputs. It also does not replace Rust
 tests, frontend tests, plugin trust enforcement, secret scanning, container

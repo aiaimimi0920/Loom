@@ -9,9 +9,10 @@
     "dev": "rsbuild dev --port 1423",
     "dev:web": "rsbuild dev --port 1423",
     "test": "node --test \"src/**/*.test.ts\" \"src/**/*.test.tsx\"",
+    "test:account-browser": "node tests/run-account-browser.mjs",
     "build": "rsbuild build",
     "build:tauri": "rsbuild build",
-    "build:web": "node -e \"process.env.LOOM_UI_TARGET='web';import('@rsbuild/core').then(async m=>{const c=(await import('./rsbuild.config.ts')).default;const r=await m.createRsbuild({rsbuildConfig:c});await r.build();})\"",
+    "build:web": "node web-bundle/build.mjs",
     "preview": "rsbuild preview",
     "tauri": "tauri",
     "typecheck": "tsc --noEmit -p tsconfig.json"

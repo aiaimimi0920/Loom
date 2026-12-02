@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$Full,
+    [string]$GitRange,
     [switch]$DryRun
 )
 
@@ -17,7 +18,8 @@ try {
     $tmpDir = Join-Path $repoRoot ".tmp"
     New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
     $tierJsonPath = Join-Path $tmpDir "ci-test-tier.json"
-    & $pythonCmd .\scripts\ci_test_tier.py --local-diff --force-full $forceFlag --output-file $tierJsonPath
+    $selection = if ($GitRange) { @("--git-range", $GitRange) } else { @("--local-diff") }
+    & $pythonCmd .\scripts\ci_test_tier.py @selection --force-full $forceFlag --output-file $tierJsonPath
     if ($LASTEXITCODE -ne 0) {
         throw "ci_test_tier.py failed with exit code $LASTEXITCODE"
     }

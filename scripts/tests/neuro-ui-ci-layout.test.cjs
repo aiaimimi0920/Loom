@@ -61,7 +61,30 @@ function validateLayout(source, jobName, manifest, lock) {
   assert.equal(scalar(dependency, 'path', 10), design);
   assert.equal(scalar(dependency, 'persist-credentials', 10), 'false');
   assert.equal(scalar(step('Setup Node.js'), 'node-version', 10), '22.22.2');
-  assert.equal(scalar(step('Setup npm'), 'run', 8), 'npm install --global npm@11.21.1 --no-audit --no-fund');
+  if (['windows', 'build'].includes(jobName)) {
+    const cache = step('Cache Neuro UI dependencies');
+    assert.equal(scalar(dependency, 'id', 8), 'neuro-ui-source');
+    assert.equal(scalar(step('Setup Node.js'), 'id', 8), 'node');
+    assert.equal(scalar(job, 'NEURO_NPM_VERSION', 6), '11.21.1');
+    assert.equal(scalar(step('Setup npm'), 'run', 8), 'npm install --global "npm@$env:NEURO_NPM_VERSION" --no-audit --no-fund');
+    assert.match(cache, /uses: actions\/cache@[a-f0-9]{40}\b/);
+    assert.equal(scalar(cache, 'path', 10), `${design}/node_modules`);
+    const key = scalar(cache, 'key', 10);
+    for (const input of ['runner.os', 'runner.arch', 'steps.neuro-ui-source.outputs.commit', 'steps.node.outputs.node-version', 'env.NEURO_NPM_VERSION']) {
+      assert.ok(key.includes(`\${{ ${input} }}`), `cache key missing ${input}`);
+    }
+    assert.ok(key.includes(`\${{ hashFiles('${design}/package-lock.json', '${design}/package.json', '${design}/.npmrc') }}`));
+    assert.doesNotMatch(cache, /restore-keys:/);
+    assert.match(step('Install Neuro UI dependencies'), /steps\.neuro-ui-nm\.outputs\.cache-hit != 'true'/);
+    before('Checkout Neuro UI source', 'Cache Neuro UI dependencies');
+    before('Setup npm', 'Cache Neuro UI dependencies');
+    before('Cache Neuro UI dependencies', 'Install Neuro UI dependencies');
+  } else {
+    assert.equal(scalar(step('Setup npm'), 'run', 8), 'npm install --global npm@11.21.1 --no-audit --no-fund');
+    assert.doesNotMatch(job, /node_modules|actions\/cache@/);
+    assert.doesNotMatch(step('Install Neuro UI dependencies'), /^        if:/m);
+    assert.equal(scalar(step('Setup Node.js'), 'cache', 10), 'npm');
+  }
   for (const [name, command] of [
     ['Install Neuro UI dependencies', 'npm ci --no-audit --no-fund'],
     ['Build Neuro UI library', 'node scripts/build.mjs --library --theme neuro'],
@@ -141,6 +164,8 @@ test('the layout guard rejects checkout, pin, order, and action-path regressions
   const mutations = [
     source.replace(`path: ${loom}`, 'path: Loom'),
     source.replace(`ref: ${revision}`, 'ref: main'),
+    source.replace('${{ steps.neuro-ui-source.outputs.commit }}', revision.slice(0, 8)),
+    source.replace('${{ runner.arch }}', 'x64'),
     reversedBuild,
     source.replace(`${loom}/artifacts/effective-code-lines.json`, 'artifacts/effective-code-lines.json'),
   ];
@@ -148,6 +173,13 @@ test('the layout guard rejects checkout, pin, order, and action-path regressions
     assert.notEqual(changed, source, 'negative control must change the workflow');
     assert.throws(() => validateLayout(changed, 'windows', manifest, lock));
   }
+});
+
+test('tag releases cannot skip npm ci on a cache hit', () => {
+  const source = read('.github/workflows/release-tag.yml');
+  const changed = source.replace('      - name: Install Neuro UI dependencies', "$&\n        if: steps.cache.outputs.cache-hit != 'true'");
+  assert.notEqual(changed, source);
+  assert.throws(() => validateLayout(changed, 'release', manifest, lock));
 });
 
 test('non-UI jobs retain their independent root checkout', () => {

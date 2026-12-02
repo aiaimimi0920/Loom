@@ -345,6 +345,10 @@ mod tests {
     include!("tests/otter_canvas_sources.rs");
     #[cfg(any(not(feature = "scoped-tests"), feature = "test-canvas"))]
     include!("tests/otter_live_chrome_curves.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-canvas"))]
+    include!("tests/suite/part_15.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-canvas"))]
+    include!("tests/suite/part_16.rs");
 
     #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
     include!("tests/connection_read_admission.rs");
@@ -370,6 +374,14 @@ mod tests {
     include!("tests/live_h264_continuity.rs");
     #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
     include!("tests/device_deduplication.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/suite/part_38.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/suite/part_39.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/suite/part_40.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/suite/part_41.rs");
 
     #[cfg(any(not(feature = "scoped-tests"), feature = "test-cloud"))]
     include!("tests/cloud_package_install.rs");

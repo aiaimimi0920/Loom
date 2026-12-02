@@ -1,4 +1,37 @@
 // Persistence projection, recovery validation, bounded I/O, and patch durability coverage.
+#[cfg(windows)]
+#[test]
+fn windows_surface_replace_honors_short_and_persistent_reader_locks() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("instances.json");
+    let mut store = SurfaceInstanceStore::new(&path).unwrap();
+    let id = create(&mut store).descriptor.instance_id;
+    let reader = || {
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap()
+    };
+    let handle = reader();
+    let original = fs::read(&path).unwrap();
+    assert!(matches!(
+        store.begin_generation(&id, Some(0)),
+        Err(SurfaceStoreError::Io(_))
+    ));
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert_eq!(store.get(&id).unwrap().descriptor.generation, 0);
+    let closer = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        drop(handle);
+    });
+    store.begin_generation(&id, Some(0)).unwrap();
+    closer.join().unwrap();
+    let reloaded = SurfaceInstanceStore::new(&path).unwrap();
+    assert_eq!(reloaded.get(&id).unwrap().descriptor.generation, 1);
+}
+
 #[test]
 fn persistent_instance_round_trips_and_temporary_instance_does_not() {
     let path = temp_path("round-trip");

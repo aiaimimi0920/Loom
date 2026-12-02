@@ -200,7 +200,7 @@ mod local_art_http {
             let (tx, rx) = mpsc::channel();
             let server =
                 ConcurrencyTestFixture::new(tx, thread::spawn(move || daemon.serve_until(rx)));
-            let key = ed25519_dalek::SigningKey::generate(&mut rand_core::OsRng);
+            let key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
             let (device, token) = pair_with_key(port, "Local Art client", &key);
             let request = json!({"binding":{"origin":format!("http://127.0.0.1:{port}"),"requestId":"request:1","deviceId":device,
                 "workspaceId":"workspace:1","instanceId":"instance:1","generation":1,"artId":"publisher.test/local-counter",

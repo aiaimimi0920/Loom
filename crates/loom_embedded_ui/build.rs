@@ -39,22 +39,18 @@ fn content_type_for(relative: &str) -> &'static str {
     }
 }
 
-fn collect_files(
-    root: &Path,
-    current: &Path,
-    dirs: &mut Vec<PathBuf>,
-    out: &mut Vec<(String, PathBuf)>,
-) {
-    let Ok(entries) = fs::read_dir(current) else {
-        return;
-    };
-    dirs.push(current.to_path_buf());
-    let mut sorted = entries.filter_map(Result::ok).collect::<Vec<_>>();
+fn collect_files(root: &Path, current: &Path, out: &mut Vec<(String, PathBuf)>) {
+    let mut sorted = fs::read_dir(current)
+        .and_then(|entries| entries.collect::<std::io::Result<Vec<_>>>())
+        .unwrap_or_else(|error| {
+            panic!(
+                "read embedded web UI directory {}: {error}",
+                current.display()
+            )
+        });
     sorted.sort_by_key(|entry| entry.file_name());
     for entry in sorted {
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
+        let file_type = entry.file_type().expect("inspect embedded web UI entry");
         if file_type.is_symlink() {
             panic!(
                 "refusing symlink inside embedded web UI directory: {}",
@@ -68,7 +64,7 @@ fn collect_files(
                 // Skip nested `dist/web` when scanning `dist` directly.
                 continue;
             }
-            collect_files(root, &path, dirs, out);
+            collect_files(root, &path, out);
         } else if file_type.is_file() {
             let rel = path
                 .strip_prefix(root)
@@ -92,16 +88,24 @@ fn collect_files(
 fn resolve_dist_dir(repo_root: &Path) -> Option<PathBuf> {
     if let Some(explicit) = env::var_os("LOOM_EMBEDDED_UI_DIST_DIR").filter(|v| !v.is_empty()) {
         let dir = PathBuf::from(explicit);
-        if dir.is_dir() {
-            println!("cargo:rerun-if-changed={}", dir.display());
-        }
+        // An explicitly selected missing directory must be rechecked when it is created.
+        println!("cargo:rerun-if-changed={}", dir.display());
         return dir.join("index.html").is_file().then_some(dir);
     }
-    // Do not watch `apps/desktop` or `apps/desktop/dist` when `dist/web` is absent:
-    // Tauri desktop builds (`rsbuild build`) rewrite `apps/desktop/dist` and would
-    // otherwise invalidate `loom_embedded_ui` + `loom-daemon` on every release/dev build.
     let candidate = repo_root.join("apps/desktop/dist/web");
-    candidate.join("index.html").is_file().then_some(candidate)
+    if candidate.join("index.html").is_file() {
+        // Cargo recursively tracks a directory, including added and removed assets.
+        println!("cargo:rerun-if-changed={}", candidate.display());
+        Some(candidate)
+    } else {
+        // This small tracked directory exists on a clean checkout. Only a Web build
+        // writes its completion marker; unrelated Tauri builds leave the fallback fresh.
+        println!(
+            "cargo:rerun-if-changed={}",
+            repo_root.join("apps/desktop/web-bundle").display()
+        );
+        None
+    }
 }
 
 fn write_if_changed(path: &Path, content: &str) {
@@ -134,16 +138,10 @@ fn main() {
     let mut rendered = String::new();
 
     if let Some(dist_dir) = resolve_dist_dir(repo_root) {
-        let canonical_dist = fs::canonicalize(&dist_dir).unwrap_or(dist_dir);
-        let mut dirs = Vec::new();
+        let canonical_dist =
+            fs::canonicalize(&dist_dir).expect("resolve embedded web UI directory");
         let mut assets = Vec::new();
-        collect_files(&canonical_dist, &canonical_dist, &mut dirs, &mut assets);
-        for dir in &dirs {
-            println!("cargo:rerun-if-changed={}", dir.display());
-        }
-        for (_, abs_path) in &assets {
-            println!("cargo:rerun-if-changed={}", abs_path.display());
-        }
+        collect_files(&canonical_dist, &canonical_dist, &mut assets);
         assert!(
             assets.iter().any(|(rel, _)| rel == "index.html"),
             "embedded Web UI dist directory is missing index.html"

@@ -1,4 +1,42 @@
 // Shared DaemonRuntime builders, Otter bridge route helpers, and cached fixture rustc compiler.
+#[cfg(any(not(feature = "scoped-tests"), feature = "test-canvas"))]
+fn run_otter_bridge_text(runtime: &DaemonRuntime, request: &str) -> serde_json::Value {
+    let workflow_root = runtime.hook_bridge.lock().unwrap().workflow_root.clone();
+    let result = handle_otter_bridge_websocket_text(
+        request,
+        &runtime.mcp_servers,
+        &runtime.tool_registry,
+        &runtime.workflow_store,
+        &runtime.settings,
+        &runtime.shared_images,
+        &runtime.framework_registry,
+        &runtime.control_plane_root,
+        &workflow_root,
+        &runtime.run_store,
+    );
+    serde_json::from_str(&result.response).expect("hook bridge json response")
+}
+
+#[cfg(any(not(feature = "scoped-tests"), feature = "test-canvas"))]
+fn expect_binary_route_response(
+    response: RouteResponse,
+    expected_status: u16,
+    expected_content_type: &'static str,
+) -> Vec<u8> {
+    match response {
+        RouteResponse::Binary {
+            status,
+            content_type,
+            body,
+        } => {
+            assert_eq!(status, expected_status);
+            assert_eq!(content_type, expected_content_type);
+            body
+        }
+        _ => panic!("expected binary response with status {expected_status}"),
+    }
+}
+
 fn test_daemon_runtime_from_config(
     control_plane_root: &Path,
     mut config: DaemonConfig,
@@ -236,70 +274,10 @@ fn otter_bridge_status_value(runtime: &DaemonRuntime) -> serde_json::Value {
     expect_json_result_response(otter_bridge_status(&runtime.hook_bridge), 200)
 }
 
-/// Compiles small standalone Rust fixture binaries once per content digest across Nextest workers.
-fn compile_cached_rust_fixture(source_code: &str, executable: &Path) {
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let mut hasher = Sha256::new();
-    hasher.update(b"loom-daemon-test-fixture-v1\0");
-    hasher.update(std::env::consts::OS.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(std::env::consts::ARCH.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(rustc.to_string_lossy().as_bytes());
-    hasher.update(b"\0");
-    hasher.update(source_code.as_bytes());
-    let digest = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>();
-
-    let cache_dir = std::env::temp_dir().join("loom-test-rustc-cache");
-    fs::create_dir_all(&cache_dir).expect("create test rustc cache dir");
-    let cache_meta = fs::symlink_metadata(&cache_dir).expect("inspect test rustc cache dir");
-    assert!(
-        !loom_security::metadata_has_link_semantics(&cache_meta),
-        "test rustc cache directory must not use link semantics"
-    );
-
-    let ext = if cfg!(windows) { ".exe" } else { "" };
-    let cached_bin = cache_dir.join(format!("daemon-fixture-{digest}{ext}"));
-    if !cached_bin.is_file() {
-        static BUILD_SEQ: AtomicUsize = AtomicUsize::new(1);
-        let stage = cache_dir.join(format!(
-            "build-{}-{}",
-            std::process::id(),
-            BUILD_SEQ.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = fs::remove_dir_all(&stage);
-        fs::create_dir_all(&stage).expect("create rustc stage dir");
-        let stage_src = stage.join("fixture.rs");
-        let stage_bin = stage.join(format!("fixture{ext}"));
-        fs::write(&stage_src, source_code).expect("write fixture source");
-        let status = Command::new(&rustc)
-            .arg(&stage_src)
-            .arg("-C")
-            .arg("debuginfo=0")
-            .arg("-o")
-            .arg(&stage_bin)
-            .status()
-            .expect("run rustc");
-        assert!(status.success(), "compile test fixture runtime");
-        if !cached_bin.is_file() {
-            let _ = fs::rename(&stage_bin, &cached_bin);
-        }
-        let _ = fs::remove_dir_all(&stage);
-    }
-
-    if let Some(parent) = executable.parent() {
-        fs::create_dir_all(parent).expect("create fixture executable parent");
-    }
-    fs::copy(&cached_bin, executable).expect("copy cached test fixture binary");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mut perms = fs::metadata(executable).expect("fixture metadata").permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(executable, perms).expect("set fixture executable mode");
-    }
+mod rust_fixture {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-support/rust_fixture.rs"
+    ));
 }
+use rust_fixture::compile as compile_cached_rust_fixture;

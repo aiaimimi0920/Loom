@@ -9,6 +9,7 @@ Device A offers a continuously synchronized sticker or Art snapshot to Device B 
 ### Signed invitation envelope and bounds
 
 - **QR payload**: carries only the signed `neuro.qr-projection.v1` envelope (`projectionId`, bounded HTTPS `serverOrigin`—or loopback HTTP in local verification—without paths/queries/credentials/redirects, source device/session/unit/revision, content kind/SHA-256 digest, `expiresAtMs` `<= 5` minutes while unaccepted, and one-time `nonce`), signed with the source's paired Ed25519 key over newline-separated fields. Pixels, credentials, and host paths never enter the QR code.
+- **v1 wire signature**: join `protocol`, `projectionId`, `serverOrigin`, `source.deviceId`, `source.sessionId`, `source.unitId`, `source.revision`, `content.kind`, `content.digest`, `expiresAtMs`, `nonce` with LF, in order, as UTF-8 with no trailing LF. JSON `signature` is `{algorithm:"ed25519",keyId:<source.deviceId>,value:<unpadded base64url signature>}`. Unlike v2, no signature fields are part of the v1 signed bytes.
 - **Payload & storage caps**: PNG `<= 4 MiB`, HTTP body `<= 6 MiB` (`1 MiB` for non-raster control calls), dimensions `<= 8192` per side / `16,777,216` pixels total, minimum `500 ms` between source updates, `<= 64` stored records / `48 MiB` globally, and `<= 8` records per source. Accepted links survive invitation expiry and daemon restarts; source or receiver `sessionEpoch` changes prevent re-enabling a device from reviving revoked links.
 
 ### Shared-Loom POST routes
@@ -19,7 +20,7 @@ Device A offers a continuously synchronized sticker or Art snapshot to Device B 
 | `/v1/projections/inspect` | Validates an unconsumed invitation after explicit user server confirmation and returns source identity plus bounded PNG preview. |
 | `/v1/projections/accept` | Atomically binds `(receiverDeviceId, targetEpoch, receiverUnitId)` and returns the latest validated snapshot (idempotent retry for the exact bound receiver/epoch/unit only). |
 | `/v1/projections/update` | Source-only compare-and-swap from `priorRevision` to `priorRevision + 1` with matching PNG digest (`>= 500 ms` cadence). |
-| `/v1/projections/read` | Returns current revision, delivery state (`awaiting_confirmation`, `accepted`, `displayed`, `rejected`), optional `editing` document, and PNG bytes (omitted when `knownRevision` is current). |
+| `/v1/projections/read` | Returns current revision, `delivery` (`null` or `{targetDeviceId,targetEpoch,status}`), optional `editing`, and `snapshot` (`null` when `knownRevision` is current). A rejected delivery returns `410 / projection_rejected`, not a successful snapshot. |
 | `/v1/projections/unlink` | Terminates future updates while preserving the receiver's last formal content. |
 | `/v1/projections/inbox` | Sets receiver presence (`confirm`, `auto`, or `disabled`; 30 s volatile TTL) and returns up to 64 metadata-only pending/unacknowledged invitations with authoritative `receivePolicy`. |
 | `/v1/projections/targets` | Returns up to 64 active `shared_loom` receivers plus verified `offline_peer` directory entries, `settingsRevision`, expanded `groups`, and capability flags (`sharedLoom: true`, `offlinePeerDirectory: true`, `offlinePeers: true`, `officialAccount: false`, `officialRelay: false`). |
@@ -54,10 +55,15 @@ Two Loom hubs on a LAN or private network can project across separate Loom domai
 Paired devices sharing an active v1 or offline projection can opt into synchronized vector annotation editing via `POST /v1/projections/edit` and `POST /v1/offline-projections/edit` (`projection-edits/`, `<= 64` sessions, `<= 8` projection bindings/session, `<= 256` objects including tombstones, `<= 256` op receipts/session, `16 KiB`/object, `256 KiB`/session, `8 MiB` aggregate):
 
 - **Immutable raster basis & object model**: binds one source device, epoch, Unit, and frozen base PNG digest (`legacy` PNG updates while bound return `projection_edit_snapshot_locked`). Stores opaque validated Otter annotation objects (`rect`, `round-rect`, `ellipse`, `triangle`, `polygon`, `line`, `polyline`, `arrow`, `text`, `brush`, `highlighter`, `serial`).
-- **Operations**:
-  - `initialize` (`edit:<32-hex>`, `expectedDigest`, initial `objects` -> `revision: 1`, `modeRevision: 1`, `mode: "one_way"`);
-  - `attach` (binds additional projections of the same source Unit/digest);
-  - `read` (returns current `neuro.projection-edit.v1` document);
-  - `mode` (source-only CAS switching `one_way` <-> `two_way`, advancing `revision` and `modeRevision`);
-  - `apply` (`1..=32` object upserts or `null` tombstone deletes; merges disjoint object edits from older `baseRevision`, while any same-object mutation since `baseRevision` rejects the entire batch with `409 / projection_edit_object_conflict`);
-  - `checkpoint` (source-only CAS advancing `checkpointRevision` and compacting receipts/tombstones; `projection_edit_log_full` prompts Otter to checkpoint before hitting the 256-receipt cap).
+- **Wire operations**: every body requires `operation` and `projectionId`. Unknown fields are rejected.
+
+| `operation` | Additional fields | Effect |
+| --- | --- | --- |
+| `initialize` | `sessionId` (`edit:<32-hex>`), `expectedDigest`, `objects` (ID-to-object map) | Starts `one_way` at `revision:1`, `modeRevision:1`. |
+| `attach` | `sessionId` | Binds another projection of the same source Unit and digest. |
+| `read` | None | Reads the current editing document. |
+| `mode` | `sessionId,opId,baseModeRevision,mode` | Source-only CAS; advances `revision` and `modeRevision`. Modes: `one_way`, `two_way`. |
+| `apply` | `sessionId,opId,baseRevision,modeRevision,changes` | 1–32 `{objectId,value}` records (`null` deletes). Disjoint changes can merge; an object changed since `baseRevision` rejects the entire batch with `409 / projection_edit_object_conflict`. |
+| `checkpoint` | `sessionId,expectedRevision` | Source-only CAS; advances `revision`, `modeRevision` and `checkpointRevision` to the same new value before clearing receipts and tombstones. |
+
+Use the same `opId` for a retry of the same `mode` or `apply`, not for a different mutation. The document reports `schema:"neuro.projection-edit.v1"`, `sessionId`, `basis`, the three revision fields, `receiptCount`, `mode`, and `objects` keyed by ID with `{revision,value}`.

@@ -144,7 +144,7 @@ Bundled availability or a checksum alone does not establish a trusted signature.
 
 Workflow child packages stay independent and are not reference-counted or
 automatically garbage-collected when a parent is removed; see
-[Otter and workflow integration](OTTER_INTEGRATION.md#4-workflow-contract-loomworkflowv1-hybrid-relay-and-child-art-dependencies). Hosted marketplace governance and
+[Otter and workflow integration in the Loom source repository](https://github.com/aiaimimi0920/Loom/blob/main/docs/OTTER_INTEGRATION.md#4-workflow-contract-loomworkflowv1-hybrid-relay-and-child-art-dependencies). Hosted marketplace governance and
 payment/licensing remain outside the local package runtime boundary. OS sandbox and Unix key-storage limits remain
 explicit in [plugin security, permissions, and trust](plugin-security.md).
 

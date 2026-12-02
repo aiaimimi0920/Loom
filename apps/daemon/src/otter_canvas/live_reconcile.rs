@@ -43,7 +43,10 @@ impl OtterCoordinateSpace {
         }
     }
 
-    pub(crate) fn physical_to_logical_bounds(self, physical: OtterCanvasBounds) -> OtterCanvasBounds {
+    pub(crate) fn physical_to_logical_bounds(
+        self,
+        physical: OtterCanvasBounds,
+    ) -> OtterCanvasBounds {
         let scale = self.normalized_scale();
         OtterCanvasBounds {
             x: (physical.x - f64::from(self.origin_x)) / scale,
@@ -219,7 +222,10 @@ fn match_live_windows_to_base(
 }
 
 impl OtterCanvasDocument {
-    pub(crate) fn physical_to_logical_bounds(&self, physical: OtterCanvasBounds) -> OtterCanvasBounds {
+    pub(crate) fn physical_to_logical_bounds(
+        &self,
+        physical: OtterCanvasBounds,
+    ) -> OtterCanvasBounds {
         self.coordinate_space.physical_to_logical_bounds(physical)
     }
 
@@ -232,13 +238,27 @@ impl OtterCanvasDocument {
         }
         let coordinate_space = base.map(|doc| doc.coordinate_space).unwrap_or_default();
         let groups = base.map(|doc| doc.groups.clone()).unwrap_or_default();
-        let preview_roots = base.map(|doc| doc.preview_roots.clone()).unwrap_or_default();
+        let preview_roots = base
+            .map(|doc| doc.preview_roots.clone())
+            .unwrap_or_default();
+        // Both the daemon and the desktop reuse the entire document on equal revisions.
+        // An unchanged set of windows does not imply unchanged Art params, groups or preview roots.
+        let mut rev_hasher = DefaultHasher::new();
+        "live-reconciled-v3".hash(&mut rev_hasher);
+        if let Some(doc) = base {
+            doc.snapshot.revision.hash(&mut rev_hasher);
+            doc.preview_roots.hash(&mut rev_hasher);
+        }
 
         if probe.visible_windows.is_empty() {
             return Some(Self {
                 snapshot: OtterCanvasSnapshot {
                     available: true,
-                    revision: "live-empty".to_owned(),
+                    revision: if base.is_some_and(|doc| doc.snapshot.available) {
+                        format!("live-empty-{:016x}", rev_hasher.finish())
+                    } else {
+                        "live-empty".to_owned()
+                    },
                     updated_at: base.and_then(|doc| doc.snapshot.updated_at.clone()),
                     workflow_id: None,
                     bounds: OtterCanvasBounds::default(),
@@ -312,10 +332,8 @@ impl OtterCanvasDocument {
                     continue;
                 }
                 window_to_node_id.insert(win.window_id, id.clone());
-                window_port_counts.insert(
-                    id.clone(),
-                    (win.input_port_count, win.output_port_count),
-                );
+                window_port_counts
+                    .insert(id.clone(), (win.input_port_count, win.output_port_count));
                 let kind_label = match win.kind {
                     LiveDesktopWindowKind::Workspace
                     | LiveDesktopWindowKind::Live
@@ -395,8 +413,6 @@ impl OtterCanvasDocument {
                 upstream_ids.remove(node.id.as_str()).unwrap_or_default();
         }
 
-        let mut rev_hasher = DefaultHasher::new();
-        "live-reconciled-v2".hash(&mut rev_hasher);
         for node in &nodes {
             node.id.hash(&mut rev_hasher);
             node.x.to_bits().hash(&mut rev_hasher);

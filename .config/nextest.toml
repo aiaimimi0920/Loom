@@ -12,6 +12,13 @@ final-status-level = "flaky"
 [test-groups.heavy-process]
 max-threads = 2
 
+# Measure a single PowerShell child without other test processes competing for startup.
+# Match its exact test name: the detached workspaces also read this config but lack loom_process.
+[[profile.default.overrides]]
+platform = 'cfg(windows)'
+filter = 'test(=tests::one_framework_process_stays_within_its_peak_memory_budget)'
+threads-required = "num-test-threads"
+
 [[profile.default.overrides]]
 filter = 'test(request_concurrency_classification_is_conservative) | test(health_and_status_succeed_under_saturated_worker_queue)'
 priority = 100

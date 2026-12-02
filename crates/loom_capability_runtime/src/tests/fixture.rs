@@ -2,7 +2,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+mod rust_fixture {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-support/rust_fixture.rs"
+    ));
+}
 
 pub(super) fn compile_fixture(root: &Path) -> PathBuf {
     let runtime = root.join("runtime");
@@ -12,87 +17,8 @@ pub(super) fn compile_fixture(root: &Path) -> PathBuf {
     } else {
         "fixture"
     });
-    compile_cached_fixture(FIXTURE_SOURCE, &executable);
+    rust_fixture::compile(FIXTURE_SOURCE, &executable);
     executable
-}
-
-fn fnv1a_64(seed: u64, chunks: &[&[u8]]) -> u64 {
-    let mut hash = seed;
-    for chunk in chunks {
-        for &byte in *chunk {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x1000_0000_01b3);
-        }
-        hash ^= 0xff;
-        hash = hash.wrapping_mul(0x1000_0000_01b3);
-    }
-    hash
-}
-
-fn compile_cached_fixture(source_code: &str, executable: &Path) {
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let rustc_str = rustc.to_string_lossy();
-    let parts: &[&[u8]] = &[
-        b"loom-capability-runtime-fixture-v1",
-        std::env::consts::OS.as_bytes(),
-        std::env::consts::ARCH.as_bytes(),
-        rustc_str.as_bytes(),
-        source_code.as_bytes(),
-    ];
-    let hi = fnv1a_64(0xcbf2_9ce4_8422_2325, parts);
-    let lo = fnv1a_64(0x8422_2325_cbf2_9ce4, parts);
-    let digest = format!("{hi:016x}{lo:016x}-{}", source_code.len());
-
-    let cache_dir = std::env::temp_dir().join("loom-test-rustc-cache");
-    fs::create_dir_all(&cache_dir).expect("create test rustc cache dir");
-    let cache_meta = fs::symlink_metadata(&cache_dir).expect("inspect test rustc cache dir");
-    assert!(
-        !cache_meta.file_type().is_symlink(),
-        "test rustc cache directory must not be a symlink"
-    );
-
-    let ext = if cfg!(windows) { ".exe" } else { "" };
-    let cached_bin = cache_dir.join(format!("cap-runtime-{digest}{ext}"));
-    if !cached_bin.is_file() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let stage = cache_dir.join(format!("build-{}-{nonce}", std::process::id()));
-        fs::create_dir_all(&stage).expect("create rustc stage dir");
-        let stage_src = stage.join("fixture.rs");
-        let stage_bin = stage.join(format!("fixture{ext}"));
-        fs::write(&stage_src, source_code).expect("write fixture source");
-        let status = Command::new(&rustc)
-            .arg(&stage_src)
-            .arg("-C")
-            .arg("debuginfo=0")
-            .arg("-o")
-            .arg(&stage_bin)
-            .status()
-            .expect("run rustc");
-        assert!(status.success(), "compile fixture runtime");
-        if !cached_bin.is_file() {
-            let _ = fs::rename(&stage_bin, &cached_bin);
-        }
-        let _ = fs::remove_dir_all(&stage);
-    }
-
-    let source_bin = if cached_bin.is_file() {
-        cached_bin
-    } else {
-        panic!("cached capability fixture binary missing after compilation");
-    };
-    fs::copy(&source_bin, executable).expect("copy cached fixture binary");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mut perms = fs::metadata(executable)
-            .expect("fixture metadata")
-            .permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(executable, perms).expect("set fixture executable mode");
-    }
 }
 
 pub(super) fn temp_root(name: &str) -> PathBuf {

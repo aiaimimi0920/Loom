@@ -48,9 +48,9 @@ Implemented in `apps/text-translation-host` with model routing brokered inside `
 
 Configure `LOOM_TRANSLATION_MODE` in `loom-daemon`:
 
-- `gateway`: routes every paragraph request to the configured Global AI Gateway (`/v1/ai/*` / `LOOM_GATEWAY_*`).
+- `gateway`: sends `POST /v1/chat/completions` to the configured Global AI Gateway (`LOOM_GATEWAY_*`). `/v1/ai/*` is Loom's own management API, not this upstream path.
 - `local`: routes strictly to an IP-loopback OpenAI-compatible `/v1/chat/completions` endpoint; failures fail closed without sending OCR text to Gateway (`local` is the strict offline/privacy mode).
-- `auto`: attempts the local service once per paragraph (up to 35 s), falling back to Gateway once (up to 25 s) on local failure. `auto` is a resilience mode, not an offline privacy boundary.
+- `auto`: validates a configured local origin and model before routing. Invalid configuration stops the request without uploading text. If no local service is configured, or the valid local call fails (up to 35 s), Gateway may be called once (up to 25 s). `auto` is not an offline privacy boundary.
 
 When `LOOM_TRANSLATION_MODE` is unset, Loom uses `auto` if `LOOM_LOCAL_TRANSLATION_BASE_URL` is configured and `gateway` otherwise. Explicit `local` or `gateway` choices in Otter override the daemon default, whereas Otter's default `auto` defers to the daemon's configured mode.
 

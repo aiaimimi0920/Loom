@@ -78,6 +78,7 @@ jobs:
     runs-on: windows-latest
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+      NEURO_NPM_VERSION: "11.21.1"
     defaults:
       run:
         working-directory: Project/Loom
@@ -91,6 +92,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout Neuro UI source
+        id: neuro-ui-source
         if: needs.change-scope.outputs.run_desktop_ui == 'true'
         uses: actions/checkout@v5
         with:
@@ -100,6 +102,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
+        id: node
         uses: actions/setup-node@v6
         with:
           node-version: "22.22.2"
@@ -110,7 +113,7 @@ jobs:
 
       - name: Setup npm
         if: needs.change-scope.outputs.run_desktop_ui == 'true'
-        run: npm install --global npm@11.21.1 --no-audit --no-fund
+        run: npm install --global "npm@$env:NEURO_NPM_VERSION" --no-audit --no-fund
 
       - name: Test effective-code-line checker
         run: node --test .\scripts\tests\effective-code-lines.test.mjs
@@ -186,10 +189,10 @@ jobs:
       - name: Cache Neuro UI dependencies
         id: neuro-ui-nm
         if: needs.change-scope.outputs.run_desktop_ui == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: nas_home/NeuroDesign/node_modules
-          key: neuro-ui-nm-win-02420e8d-${{ hashFiles('nas_home/NeuroDesign/package-lock.json') }}
+          key: neuro-ui-nm-${{ runner.os }}-${{ runner.arch }}-${{ steps.neuro-ui-source.outputs.commit }}-${{ steps.node.outputs.node-version }}-npm${{ env.NEURO_NPM_VERSION }}-${{ hashFiles('nas_home/NeuroDesign/package-lock.json', 'nas_home/NeuroDesign/package.json', 'nas_home/NeuroDesign/.npmrc') }}
 
       - name: Install Neuro UI dependencies
         if: needs.change-scope.outputs.run_desktop_ui == 'true' && steps.neuro-ui-nm.outputs.cache-hit != 'true'

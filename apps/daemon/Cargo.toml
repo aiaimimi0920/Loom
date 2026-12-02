@@ -25,7 +25,7 @@ test-wall = ["scoped-tests"]
 test-projection = ["scoped-tests"]
 test-art = ["scoped-tests"]
 test-cloud = ["scoped-tests"]
-test-suite = ["scoped-tests"]
+test-suite = ["test-canvas", "test-live", "test-wall", "test-projection", "test-art", "test-cloud"]
 
 [dependencies]
 anyhow.workspace = true
@@ -69,3 +69,4 @@ zip.workspace = true
 [dev-dependencies]
 base64.workspace = true
 loom_perf.workspace = true
+tempfile = "3"

@@ -125,6 +125,14 @@ fn ephemeral_surface_completed_ack_history_is_bounded_and_excluded_from_persiste
             .store
             .event_ack(&fixture.instance, "ordinary-source")
             .unwrap();
+        fixture
+            .store
+            .instances
+            .get_mut(&fixture.instance)
+            .unwrap()
+            .updated_at_ms = 1;
+        fixture.store.persist().unwrap();
+        let durable = fs::read(&fixture.path).unwrap();
         for index in 0..192 {
             let event = fixture.event(&format!("wall-{index}"), class.clone());
             let ack = fixture
@@ -142,6 +150,7 @@ fn ephemeral_surface_completed_ack_history_is_bounded_and_excluded_from_persiste
                     <= 65
             );
         }
+        assert_eq!(fs::read(&fixture.path).unwrap(), durable);
         let reloaded = SurfaceInstanceStore::new(&fixture.path).unwrap();
         assert_eq!(
             reloaded.get(&fixture.instance).unwrap().event_acks,

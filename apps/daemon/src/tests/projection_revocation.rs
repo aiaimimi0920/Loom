@@ -69,7 +69,7 @@ fn projection_store_bounds_source_count_and_preserves_acceptance_after_invite_ex
     let mut store = ProjectionStore::open(path.clone()).unwrap();
     let identity = Identity {
         id: "source".to_owned(),
-        key: SigningKey::generate(&mut OsRng),
+        key: SigningKey::from_bytes(&loom_security::os_random_bytes()),
         token: String::new(),
     };
     let snapshot = png(10);

@@ -8,7 +8,7 @@ fn device_pairing_issues_short_lived_session_rejects_replay_and_revokes_on_disab
         &root,
         DaemonConfig::localhost(0).with_bearer_token("loom-admin-test"),
     );
-    let signing_key = SigningKey::generate(&mut OsRng);
+    let signing_key = SigningKey::from_bytes(&loom_security::os_random_bytes());
     let public_key = BASE64.encode(signing_key.verifying_key().to_bytes());
     let pairing_body = json!({
         "name": "Paired Otter",

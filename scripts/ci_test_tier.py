@@ -18,7 +18,11 @@ BASE_SLIM_CLAUSES = [
 ]
 
 # Paths whose edits stay inside documentation/prose and are fully covered by fast static contracts.
-DOC_EXACT = {"README.md", "CONTRIBUTING.md", "AGENTS.md", "LICENSE", "LICENSE-APACHE", "LICENSE-MIT"}
+DOC_EXACT = {"README.md", "CONTRIBUTING.md", "AGENTS.md"}
+RELEASE_DOCS = {
+    "docs/GITHUB_RELEASE_BODY.md", "docs/plugin-development.md",
+    "docs/plugin-security.md", "docs/release-provenance.md",
+}
 
 # Shared or build/CI/security paths that always escalate to the full 100% workspace suite.
 FULL_PREFIXES = (
@@ -81,7 +85,7 @@ DAEMON_DOMAIN_PATTERNS = (
             "apps/daemon/src/tests/otter_canvas_",
             "apps/daemon/src/tests/otter_live_",
         ),
-        "otter_canvas|otter_live|canvas",
+        "otter_canvas|otter_live|canvas|otter_chrome_wire_bitmap|partially_occluded_cyan_wire",
     ),
     (
         (
@@ -182,7 +186,7 @@ DAEMON_DOMAIN_PATTERNS = (
 
 
 def normalize_path(raw):
-    text = raw.lstrip("\ufeff").strip().replace("\\", "/")
+    text = raw.lstrip("\ufeff").replace("\\", "/")
     while text.startswith("./"):
         text = text[2:]
     return text.lstrip("/")
@@ -191,7 +195,7 @@ def normalize_path(raw):
 def is_documentation(path):
     if path in DOC_EXACT:
         return True
-    if path.startswith("docs/") and path.endswith(".md") and path != "docs/GITHUB_RELEASE_BODY.md":
+    if path.startswith("docs/") and path.endswith(".md") and path not in RELEASE_DOCS:
         return True
     return False
 
@@ -345,17 +349,13 @@ def full_plan(reason, ordinal=None, milestone=False):
 
 
 def git_changed_paths(repo_root, git_range="", local_diff=False):
+    def paths(args, prefix_bytes=0):
+        data = subprocess.check_output(["git", "--no-optional-locks", *args], cwd=repo_root)
+        return [entry[prefix_bytes:].decode("utf-8") for entry in data.split(b"\0") if entry]
+
     if local_diff:
-        cmd = ["git", "status", "--porcelain", "--untracked-files=all"]
-        out = subprocess.check_output(cmd, cwd=repo_root, text=True, encoding="utf-8")
-        result = []
-        for line in out.splitlines():
-            if len(line) > 3:
-                entry = line[3:].strip()
-                if " -> " in entry:
-                    entry = entry.split(" -> ", 1)[1]
-                result.append(entry.strip('"'))
-        return result
+        # Report both ends of a rename (including a move from code into docs).
+        return paths(["status", "--porcelain=v1", "--no-renames", "-z", "--untracked-files=all", "--"], 3)
     if not git_range:
         event = os.environ.get("GITHUB_EVENT_NAME", "")
         base_ref = os.environ.get("GITHUB_BASE_REF", "")
@@ -367,10 +367,7 @@ def git_changed_paths(repo_root, git_range="", local_diff=False):
             git_range = f"{before}..{head}"
         else:
             return []
-    out = subprocess.check_output(
-        ["git", "diff", "--name-only", git_range], cwd=repo_root, text=True, encoding="utf-8"
-    )
-    return [line.strip() for line in out.splitlines() if line.strip()]
+    return paths(["diff", "--name-only", "-z", "--no-renames", "--end-of-options", git_range, "--"])
 
 
 def git_release_tags(repo_root):
@@ -420,6 +417,8 @@ def main(argv=None):
             ):
                 val = plan[key]
                 rendered = str(val).lower() if isinstance(val, bool) else str(val)
+                # Git permits newlines in filenames. Do not emit a second workflow output.
+                rendered = rendered.replace("\r", "\\r").replace("\n", "\\n")
                 handle.write(f"{key}={rendered}\n")
     print(f"Selected Loom CI tier: {plan['tier']} ({plan['reason']})")
     return 0

@@ -31,6 +31,7 @@ function ConvertFrom-UnicodeCodePoints {
 
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
 $appPath = Join-Path $repoRoot "apps\desktop\src\App.tsx"
+$railPath = Join-Path $repoRoot "apps\desktop\src\components\app\AppLeftRail.tsx"
 $thumbnailPath = Join-Path $repoRoot "apps\desktop\src\components\otter\OtterCanvasThumbnail.tsx"
 $nodePath = Join-Path $repoRoot "apps\desktop\src\components\otter\OtterCanvasNode.tsx"
 $desktopRustPaths = @(
@@ -49,6 +50,7 @@ foreach ($desktopRustPath in $desktopRustPaths) {
 }
 
 $app = Get-Content -Raw -Encoding UTF8 $appPath
+$rail = Get-Content -Raw -Encoding UTF8 $railPath
 $thumbnail = Get-Content -Raw -Encoding UTF8 $thumbnailPath
 $node = Get-Content -Raw -Encoding UTF8 $nodePath
 $desktopRust = ($desktopRustPaths | ForEach-Object {
@@ -62,8 +64,8 @@ $quotaExceededErrorMessage = ConvertFrom-UnicodeCodePoints @(
     0x0020, 0x0034, 0x0030, 0x0032, 0xFF09
 )
 
-Assert-Contains 'data-testid=' $app "Otter navigation needs a stable UI smoke target."
-Assert-Contains 'nav-otter-bridge' $app "Otter navigation needs a stable UI smoke target."
+Assert-Contains '<AppLeftRail' $app "App must mount the primary navigation rail."
+Assert-Contains 'data-testid={item.id === "otter-bridge" ? "nav-otter-bridge" : undefined}' $rail "Otter navigation needs a stable UI smoke target."
 Assert-Contains 'data-testid="otter-canvas-thumbnail"' $thumbnail "Screenshot Sync must render a real Otter canvas thumbnail."
 Assert-NotContains 'data-testid="otter-canvas-open-workflow"' $thumbnail "The removed visual-workflow entry must not return."
 Assert-Contains 'data-testid="otter-canvas-node"' $node "Otter canvas nodes need stable smoke targets."

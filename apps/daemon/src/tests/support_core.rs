@@ -12,6 +12,33 @@ use std::time::Duration;
 
 static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+struct TestEnvOverride(&'static str, Option<std::ffi::OsString>);
+
+impl TestEnvOverride {
+    // Callers hold ENV_LOCK until the override has been dropped.
+    fn new(name: &'static str, value: Option<&std::ffi::OsStr>) -> Self {
+        let previous = std::env::var_os(name);
+        match value {
+            Some(value) => std::env::set_var(name, value),
+            None => std::env::remove_var(name),
+        }
+        Self(name, previous)
+    }
+
+    fn canvas_session(path: &Path) -> Self {
+        Self::new("LOOM_OTTER_SESSION_PATH", Some(path.as_os_str()))
+    }
+}
+
+impl Drop for TestEnvOverride {
+    fn drop(&mut self) {
+        match self.1.take() {
+            Some(value) => std::env::set_var(self.0, value),
+            None => std::env::remove_var(self.0),
+        }
+    }
+}
+
 /// Recover the process-wide test serialization guard even after an earlier panic so one fault
 /// does not cascade into unrelated env-locked failures.
 fn lock_ignoring_poison(
@@ -224,8 +251,7 @@ fn test_png_bytes() -> Vec<u8> {
 }
 
 fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> String {
-    let token =
-        test_bound_daemon_token(port).unwrap_or_else(|| TEST_DAEMON_AUTH_TOKEN.to_owned());
+    let token = test_bound_daemon_token(port).unwrap_or_else(|| TEST_DAEMON_AUTH_TOKEN.to_owned());
     http_request_with_bearer(port, method, path, body, &token)
 }
 

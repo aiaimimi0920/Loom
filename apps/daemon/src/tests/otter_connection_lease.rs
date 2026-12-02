@@ -10,7 +10,10 @@ fn approved_otter_receipt(f: &Fixture, id: &str, token: &str) -> serde_json::Val
         "/v1/otter/connections/request",
         Some(json!({"name":"Lease Otter","publicKey":key})),
     );
-    assert_eq!(status, 201, "expected 201 when issuing approved Otter receipt");
+    assert_eq!(
+        status, 201,
+        "expected 201 when issuing approved Otter receipt"
+    );
     let id = created["connection"]["id"].clone();
     assert_eq!(created["connection"]["phase"], "approved");
     json!({"requestId":id,"receipt":created["receipt"]})
@@ -103,7 +106,7 @@ fn otter_connection_live_lease_expires_and_reports_epoch_revocation() {
 #[test]
 fn otter_connection_disconnect_keeps_pairing_epoch_and_reconnects_same_device() {
     let f = Fixture::new();
-    let key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (id, token) = wall_http::pair_with_key(f.port, "Disconnect Otter", &key);
     let receipt = approved_otter_receipt(&f, &id, &token);
     assert_eq!(

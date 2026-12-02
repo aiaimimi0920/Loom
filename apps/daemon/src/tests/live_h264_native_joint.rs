@@ -42,9 +42,9 @@ fn h264_native_joint(reconnect: bool, control_reconnect: bool, source_reconnect:
         ),
         false,
     );
-    let source_key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let source_key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (source_device, _) = super::wall_http::pair_with_key(f.port, "H264 Source", &source_key);
-    let viewer_key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let viewer_key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (viewer_device, _) = super::wall_http::pair_with_key(f.port, "H264 viewer", &viewer_key);
     let lan = live_lan_update(&f, true);
     let (_, info) = admin(f.port, "GET", "/v1/otter/identity", None);

@@ -33,7 +33,8 @@ Both participating Loom hubs must belong to the same Platform account. Platform 
   <nonce>
   <lowercase hex SHA-256 of payload UTF-8 bytes>
   ```
-- **Signed QR invitation (`neuro.qr-projection.v2` / `hook://projection/v2#`)**: `projectionId` (`projection:<32-hex>`), `serverOrigin`, `source.{deviceId,accountId,publicKey,sessionId,unitId,revision}`, `content.{kind,digest}`, `expiresAtMs` (5-minute invite TTL), `nonce` (`32-hex`), `ed25519`, and `signature.keyId` signed with `LF` separators and unpadded base64url signature.
+- **Signed QR invitation (`hook://projection/v2#`)**: join the following values in order with LF, encode as UTF-8, and do **not** append a trailing LF: `protocol`, `projectionId`, `serverOrigin`, `source.deviceId`, `source.accountId`, `source.publicKey`, `source.sessionId`, `source.unitId`, `source.revision`, `content.kind`, `content.digest`, `expiresAtMs`, `nonce`, `signature.algorithm`, `signature.keyId`. Use decimal integers; `protocol` is `neuro.qr-projection.v2`, initial revision is `1`, and the invitation lasts up to five minutes.
+- The JSON signature object is `{algorithm:"ed25519",keyId:<source.deviceId>,value:<unpadded base64url signature>}`. `source.publicKey` uses standard Base64. Do not sign the JSON or include `signature.value` in the signed bytes. The separate BFF proof above also has no trailing LF, but its `signature` uses standard Base64.
 - **Central operations (`kind`)**:
   - `configuration`: returns trusted relay policy (`LOOM_PROJECTION_PUBLIC_ORIGIN` and up to 4 HTTPS `LOOM_PROJECTION_RELAY_URLS`; `503 / projection_not_configured` if unset, with no implicit public relay default).
   - `create`, `inspect`, `accept` (`confirmed=true`), `publish` (source CAS on `priorRevision -> revision` + `digest`), `read`, `unlink` (retains tombstone until source 30-day session expiry, `<= 64` records per account).

@@ -10,11 +10,17 @@ In a local multi-repo workspace where Loom is checked out at `C:\Users\Public\Pr
 file:../../../../nas_home/NeuroDesign/packages/react/neuro-ui
 ```
 
-When setting up a new machine or updating the relative checkout path, build `@neuro/ui` in `NeuroDesign` first, then link and synchronize inside `apps/desktop`:
+For a clean install, use Node.js `22.22.2` and npm `11.21.1`. In the sibling `NeuroDesign` checkout at the revision pinned in Loom's CI, build the library before installing the desktop app:
 
 ```powershell
-npx --yes npm@11 install --install-links --ignore-scripts --prefer-offline --no-audit --no-fund @neuro/ui@file:../../../../nas_home/NeuroDesign/packages/react/neuro-ui
-npx --yes npm@11 run ui:sync
+npm ci --no-audit --no-fund
+node scripts/build.mjs --library --theme neuro
+```
+
+Then in Loom's `apps/desktop`:
+
+```powershell
+npm ci --no-audit --no-fund
 npm run typecheck
 npm test
 ```
@@ -25,7 +31,9 @@ npm test
 
 The four desktop UI workflow jobs (`ci.yml/windows`, `build-windows.yml/build`, `release-tag.yml/release`, and `compile-windows.yml/compile`) check out Loom at `Project/Loom` and `aiaimimi0920/NeuroDesign` at `nas_home/NeuroDesign` (pinned to an exact reviewed commit SHA with `persist-credentials: false`).
 
-Using Node.js `22.22.2` and npm `11.21.1`, each UI job caches `nas_home/NeuroDesign/node_modules` alongside `Project/Loom/apps/desktop/node_modules`, then runs `npm ci --no-audit --no-fund` and `node scripts/build.mjs --library --theme neuro` inside `NeuroDesign` before installing `apps/desktop`. Non-UI jobs keep standalone root checkouts. `scripts/tests/neuro-ui-ci-layout.test.cjs` (invoked by `Test-GitHubActionsContract.ps1`) verifies the commit pin, `file:` resolution, build ordering, and workflow artifact paths.
+Windows CI and candidate builds may reuse **NeuroDesign's** installed `node_modules` on an exact match of the checked-out revision, runner OS/architecture, Node/npm versions, and install inputs. A miss runs `npm ci`. Compile-only and tagged release jobs reuse npm's download cache, not an installed dependency tree: they always run `npm ci`. All four build the UI library before installing the desktop dependencies; none restores Loom's desktop `node_modules`.
+
+The Docker job uses the same checkout layout and pinned versions, installs npm into a runner-local prefix, and builds the library and Web assets from clean installs. Non-UI jobs keep standalone root checkouts. `scripts/tests/neuro-ui-ci-layout.test.cjs` (invoked by `Test-GitHubActionsContract.ps1`) verifies the desktop job layout, cache boundaries and artifact paths.
 
 ## Ownership boundaries between Loom and `@neuro/ui`
 

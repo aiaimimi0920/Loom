@@ -1,6 +1,9 @@
 """Unit tests for scripts/ci_test_tier.py."""
 
+import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -20,6 +23,8 @@ class CiTestTierTests(unittest.TestCase):
     def test_release_body_or_shared_inputs_escalate_to_full(self):
         for path in [
             "docs/GITHUB_RELEASE_BODY.md",
+            *mod.RELEASE_DOCS,
+            "LICENSE-APACHE",
             "Cargo.toml",
             "Cargo.lock",
             ".github/workflows/ci.yml",
@@ -42,6 +47,35 @@ class CiTestTierTests(unittest.TestCase):
         forced = mod.classify_paths(["README.md"], force_full=True)
         self.assertEqual(forced["tier"], "full")
         self.assertEqual(forced["reason"], "manual-force-full")
+
+    def test_otter_wire_filter_admits_the_actual_flattened_daemon_tests(self):
+        path = "apps/daemon/src/tests/otter_live_chrome_curves.rs"
+        source = (Path(__file__).resolve().parents[2] / path).read_text(encoding="utf-8")
+        names = re.findall(r"#\[test\]\s*fn (\w+)", source)
+        self.assertGreaterEqual(len(names), 2)
+        for changed in [path, "apps/daemon/src/runtime/otter_live_chrome_curves.rs"]:
+            filters = re.findall(r"package\(loom-daemon\) & test\(/([^/]+)/\)", mod.classify_paths([changed])["filter"])
+            for name in names:
+                self.assertTrue(any(re.search(f, "tests::" + name) for f in filters), name)
+
+    def test_git_rename_to_documentation_keeps_both_paths_for_local_and_range(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+                                "-c", "commit.gpgsign=false", *args], cwd=root, check=True, capture_output=True)
+            git("init")
+            old, new = "旧 source.rs", "docs/新 文档.md"
+            (root / old).write_text("fixture", encoding="utf-8")
+            git("add", "--", old)
+            git("commit", "-m", "source")
+            (root / "docs").mkdir()
+            git("mv", "--", old, new)
+            self.assertCountEqual(mod.git_changed_paths(root, local_diff=True), [old, new])
+            git("commit", "-m", "move")
+            changed = mod.git_changed_paths(root, "HEAD^..HEAD")
+            self.assertCountEqual(changed, [old, new])
+            self.assertNotEqual(mod.classify_paths(changed)["tier"], "skip")
 
     def test_desktop_frontend_only_runs_ui_and_embedded_smoke_without_linux_or_plugin_matrix(self):
         plan = mod.classify_paths(["apps/desktop/src/App.tsx", "apps/desktop/src/locales/en/common.ts"])

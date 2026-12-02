@@ -72,7 +72,7 @@ $env:LOOM_DAEMON_PORT = "48766"
 
 Non-public routes require `Authorization: Bearer <token>` (from `LOOM_DAEMON_TOKEN` or auto-generated `<control-plane>/daemon-token`) or a scoped `Authorization: Device <session>` / MCP share token where permitted.
 
-Install, test, and build the frontend workbench (`apps/desktop`):
+After building the [pinned Neuro UI library](docs/NEURO_UI.md), install, test, and build the frontend workbench (`apps/desktop`):
 
 ```powershell
 Push-Location .\apps\desktop
@@ -152,7 +152,7 @@ Passing `-RunSmoke` to `verify-release.ps1` executes the full packaged Windows s
 
 ```powershell
 # Fast domain-scoped daemon check / diff-scoped slim test runner:
-.\scripts\Invoke-LoomFastCheck.ps1 -Domain canvas -RunTests
+.\scripts\Invoke-LoomFastCheck.ps1 -Scope canvas
 .\scripts\Invoke-LoomSlimTests.ps1
 
 # Full workspace gate:

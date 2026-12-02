@@ -98,21 +98,11 @@ function Get-LoomCatalog {
     }
 
     $desktopDir = Join-Path $repoRoot "apps\desktop"
-    $desktopLockPath = Join-Path $desktopDir "package-lock.json"
-    $installedLockPath = Join-Path $desktopDir "node_modules\.package-lock.json"
-    $neuroUiDistIndex = Join-Path $desktopDir "node_modules\@neuro\ui\dist\index.js"
-    $canReuseDesktopDeps = (
-        $DevelopmentOnly -and
-        (Test-Path -LiteralPath $desktopLockPath -PathType Leaf) -and
-        (Test-Path -LiteralPath $installedLockPath -PathType Leaf) -and
-        (Test-Path -LiteralPath $neuroUiDistIndex -PathType Leaf) -and
-        ((Get-Item -LiteralPath $installedLockPath).LastWriteTimeUtc -ge (Get-Item -LiteralPath $desktopLockPath).LastWriteTimeUtc)
-    )
-    $desktopDepsCommand = if ($canReuseDesktopDeps) {
+    $desktopDepsCommand = if ($DevelopmentOnly) {
         New-CommandSpec -Executable "node" `
-            -Arguments @("-e", "console.log('Reusing up-to-date apps/desktop/node_modules for DevelopmentOnly build')") `
+            -Arguments @((Join-Path $repoRoot "scripts\build-release\desktop-deps.mjs")) `
             -WorkingDirectory $desktopDir `
-            -Display "reuse up-to-date apps/desktop/node_modules (DevelopmentOnly)" `
+            -Display "verify desktop dependency receipt or run npm ci (DevelopmentOnly)" `
             -LogName "build-02.log"
     }
     else {

@@ -6,6 +6,7 @@ mod error;
 pub mod local_art_grant;
 mod model;
 mod permissions;
+mod replace_file;
 mod signing;
 mod trust_store;
 mod verify;
@@ -14,6 +15,7 @@ pub use digest::canonical_package_digest;
 pub use error::PluginSecurityError;
 pub use model::{SigningKeyDocument, TrustPolicy};
 pub use permissions::{repair_private_tree_permissions, restrict_private_path_permissions};
+pub use replace_file::replace_file_atomic;
 pub use signing::{
     generate_signing_key, read_signing_key, sign_message, sign_package, verify_message,
     write_signing_key,

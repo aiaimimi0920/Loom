@@ -98,7 +98,7 @@ fn cancel_during_lazy_initialize_reaps_only_the_new_process_before_dispatch() {
         !command.exists(),
         "cancelled initialization must not dispatch Command"
     );
-    assert!(!host.has_inflight_request("controlled-call"));
+    assert!(!host.has_inflight_request("controlled-call").unwrap());
     assert!(
         host.process_ids().is_empty(),
         "cancelled initialization retained its child"

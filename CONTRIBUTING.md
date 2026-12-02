@@ -16,7 +16,7 @@ documented in `docs/ARCHITECTURE.md`.
 
 ## Setup
 
-Run commands from the repository root:
+Before the first desktop install, build the pinned sibling [Neuro UI library](docs/NEURO_UI.md). Then run these commands from the Loom repository root:
 
 ```powershell
 cargo fetch --locked

@@ -37,14 +37,17 @@ mod package_joint {
     fn local_art_joint_package_resources_across_processes_with_loom_stopped() {
         let executable = PathBuf::from(std::env::var_os("OTTER_NATIVE_TEST_EXE").unwrap());
         assert!(executable.is_absolute() && executable.is_file());
-        let zip=package_http::zip(|m| {
+        let zip = package_http::zip(|m| {
             // Intentional UTF-8/CJK custom port name literal to verify non-ASCII port signing across processes.
-            m["inputs"]=json!([{"name":"原始图片","type":"image","defaultVisible":false}]);
-            m["outputs"]=json!([{"name":"image","type":"image","defaultVisible":false},{"name":"answer","type":"number","defaultVisible":false}]);
+            m["inputs"] = json!([{"name":"原始图片","type":"image","defaultVisible":false}]);
+            m["outputs"] = json!([{"name":"image","type":"image","defaultVisible":false},{"name":"answer","type":"number","defaultVisible":false}]);
         });
-        let mut f = Fixture::build_package(&zip,false);
-        f.request["permissions"].as_array_mut().unwrap().push(json!("workspace_result"));
-        let key = SigningKey::generate(&mut OsRng);
+        let mut f = Fixture::build_package(&zip, false);
+        f.request["permissions"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("workspace_result"));
+        let key = SigningKey::from_bytes(&loom_security::os_random_bytes());
         let (device, token) =
             super::super::wall_http::pair_with_key(f.port, "Otter package joint", &key);
         f.device = device.clone();

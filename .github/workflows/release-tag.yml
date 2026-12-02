@@ -109,15 +109,7 @@ jobs:
               tag: process.env.LOOM_TAG,
             });
 
-      - name: Cache Neuro UI dependencies
-        id: neuro-ui-nm
-        uses: actions/cache@v4
-        with:
-          path: nas_home/NeuroDesign/node_modules
-          key: neuro-ui-nm-win-02420e8d-${{ hashFiles('nas_home/NeuroDesign/package-lock.json') }}
-
       - name: Install Neuro UI dependencies
-        if: steps.neuro-ui-nm.outputs.cache-hit != 'true'
         working-directory: nas_home/NeuroDesign
         run: npm ci --no-audit --no-fund
 

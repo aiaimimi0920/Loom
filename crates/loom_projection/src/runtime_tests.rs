@@ -2,7 +2,6 @@ use crate::runtime_test_central::CentralFixture;
 use crate::*;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use ed25519_dalek::SigningKey;
-use rand_core::OsRng;
 use serde_json::Value;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -14,7 +13,7 @@ impl Drop for TestRoot {
 }
 
 fn identity(origin: &str) -> Identity {
-    let key = SigningKey::generate(&mut OsRng);
+    let key = SigningKey::from_bytes(&loom_security::os_random_bytes());
     Identity::new(
         origin.to_owned(),
         AccountSession {

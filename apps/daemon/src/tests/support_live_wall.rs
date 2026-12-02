@@ -312,7 +312,11 @@ mod wall_http_client {
     }
 
     pub(super) fn pair(port: u16, name: &str) -> (String, String) {
-        pair_with_key(port, name, &SigningKey::generate(&mut OsRng))
+        pair_with_key(
+            port,
+            name,
+            &SigningKey::from_bytes(&loom_security::os_random_bytes()),
+        )
     }
 
     pub(super) fn pair_with_key(port: u16, name: &str, key: &SigningKey) -> (String, String) {

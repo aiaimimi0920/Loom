@@ -1,6 +1,7 @@
 .git/
 .github/
 .runtime/
+.tmp/
 _temp/
 temp/
 tmp/

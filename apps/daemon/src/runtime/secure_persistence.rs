@@ -51,69 +51,10 @@ fn create_sensitive_temporary(path: &Path) -> std::io::Result<(PathBuf, fs::File
     ))
 }
 
-#[cfg(not(windows))]
-fn replace_sensitive_file(source: &Path, destination: &Path) -> std::io::Result<()> {
-    fs::rename(source, destination)
-}
-
-#[cfg(windows)]
-fn replace_sensitive_file(source: &Path, destination: &Path) -> std::io::Result<()> {
-    use windows_sys::Win32::Storage::FileSystem::{
-        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
-    };
-
-    let source = extended_windows_path(source)?;
-    let destination = extended_windows_path(destination)?;
-    let moved = unsafe {
-        MoveFileExW(
-            source.as_ptr(),
-            destination.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if moved == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
-}
+use loom_plugin_security::replace_file_atomic as replace_sensitive_file;
 
 fn restrict_sensitive_path_permissions(_path: &Path, _directory: bool) -> std::io::Result<()> {
     loom_plugin_security::restrict_private_path_permissions(_path, _directory)
-}
-
-#[cfg(windows)]
-fn extended_windows_path(path: &Path) -> std::io::Result<Vec<u16>> {
-    use std::os::windows::ffi::OsStrExt;
-
-    let absolute = match fs::canonicalize(path) {
-        Ok(path) => path,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            let parent = path.parent().ok_or_else(|| {
-                std::io::Error::new(ErrorKind::InvalidInput, "Windows path has no parent")
-            })?;
-            let file_name = path.file_name().ok_or_else(|| {
-                std::io::Error::new(ErrorKind::InvalidInput, "Windows path has no file name")
-            })?;
-            fs::canonicalize(parent)?.join(file_name)
-        }
-        Err(error) => return Err(error),
-    };
-    let wide = absolute.as_os_str().encode_wide().collect::<Vec<_>>();
-    let mut extended = if wide.starts_with(&[b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16])
-        || wide.starts_with(&[b'\\' as u16, b'\\' as u16, b'.' as u16, b'\\' as u16])
-    {
-        wide
-    } else if wide.starts_with(&[b'\\' as u16, b'\\' as u16]) {
-        let mut path = r"\\?\UNC\".encode_utf16().collect::<Vec<_>>();
-        path.extend_from_slice(&wide[2..]);
-        path
-    } else {
-        let mut path = r"\\?\".encode_utf16().collect::<Vec<_>>();
-        path.extend_from_slice(&wide);
-        path
-    };
-    extended.push(0);
-    Ok(extended)
 }
 
 #[cfg(unix)]
@@ -207,7 +148,7 @@ fn write_bytes_atomically(
                 }
             }
         }
-        replace_sensitive_file_with_retry(&temporary, path)
+        replace_sensitive_file(&temporary, path)
             .with_context(|| format!("atomically replace `{}`", path.display()))?;
         if permissions == AtomicWritePermissions::Restrict {
             restrict_sensitive_path_permissions(path, false)
@@ -223,26 +164,6 @@ fn write_bytes_atomically(
         let _ = fs::remove_file(&temporary);
     }
     result
-}
-
-/// `replace_sensitive_file`, retried briefly before giving up.
-///
-/// On Windows a rename-with-replace fails with `ERROR_ACCESS_DENIED` while another handle holds the
-/// destination open, which happens whenever a reader, an editor or a virus scanner touches the file
-/// at the wrong moment. The replacement is the one step of an atomic write that cannot be skipped
-/// and the conflict window is milliseconds wide, so a short bounded retry turns a spurious failure
-/// into a success without weakening the guarantee — each attempt is still a single atomic
-/// replacement. A destination that genuinely cannot be replaced still fails, one backoff later.
-fn replace_sensitive_file_with_retry(source: &Path, destination: &Path) -> std::io::Result<()> {
-    const ATTEMPTS: u32 = 20;
-    let mut outcome = replace_sensitive_file(source, destination);
-    let mut attempt = 1;
-    while outcome.is_err() && attempt < ATTEMPTS {
-        std::thread::sleep(Duration::from_millis(5));
-        outcome = replace_sensitive_file(source, destination);
-        attempt += 1;
-    }
-    outcome
 }
 
 /// Move an unparsable file aside so its bytes survive for recovery, and return the path it went

@@ -3,7 +3,7 @@ use base64::{
     Engine as _,
 };
 use ed25519_dalek::{Signer as _, SigningKey};
-use rand_core::{OsRng, RngCore};
+use loom_security::os_random_bytes;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
@@ -44,8 +44,8 @@ impl Account {
             origin,
             device_name,
             request_id: random_hex::<32>(),
-            seed: STANDARD.encode(SigningKey::generate(&mut OsRng).to_bytes()),
-            verifier: URL_SAFE_NO_PAD.encode(random_bytes::<32>()),
+            seed: STANDARD.encode(os_random_bytes::<32>()),
+            verifier: URL_SAFE_NO_PAD.encode(os_random_bytes::<32>()),
             grant_expires_at_ms: now + GRANT_MS,
             next_poll_at_ms: 0,
             session: None,
@@ -150,14 +150,8 @@ impl Account {
     }
 }
 
-fn random_bytes<const N: usize>() -> [u8; N] {
-    let mut bytes = [0; N];
-    OsRng.fill_bytes(&mut bytes);
-    bytes
-}
-
 fn random_hex<const N: usize>() -> String {
-    random_bytes::<N>()
+    os_random_bytes::<N>()
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()

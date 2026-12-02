@@ -1,5 +1,5 @@
 // Manages local + NAccount cloud hosted third-party accounts, filtering, promotion sync, and edit dialogs.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { uiFormat, uiText } from "../../i18n/index.ts";
 import { pushAppToast } from "../feedback/AppFeedback";
 import {
@@ -19,7 +19,6 @@ export function useHostedAccountsController(
   baseUrl: string,
   online: boolean,
   signedIn: boolean,
-  principal: string,
   refreshTick = 0,
 ) {
   const [accounts, setAccounts] = useState<HostedAccountSummary[]>([]);
@@ -33,6 +32,9 @@ export function useHostedAccountsController(
   const [editingEntry, setEditingEntry] = useState<HostedAccountSummary | null>(null);
   const [editingSecrets, setEditingSecrets] = useState<Record<string, string> | null>(null);
   const generation = useRef(0);
+  // A refresh only supersedes other list reads. Unmount also invalidates all mutation/reveal replies.
+  const owner = useRef(0);
+  useLayoutEffect(() => () => { owner.current += 1; }, []);
 
   const reload = useCallback(async () => {
     const token = ++generation.current;
@@ -47,7 +49,7 @@ export function useHostedAccountsController(
     try {
       const response = await listHostedAccounts(baseUrl);
       if (generation.current !== token) return;
-      setAccounts(response.accounts);
+      setAccounts(signedIn ? response.accounts : response.accounts.filter(a => a.source === "local"));
       setCloudWarning(response.cloudWarning ?? null);
     } catch (failure) {
       if (generation.current === token) {
@@ -58,14 +60,14 @@ export function useHostedAccountsController(
         setBusy(false);
       }
     }
-  }, [baseUrl, online]);
+  }, [baseUrl, online, signedIn]);
 
   useEffect(() => {
     void reload();
     return () => {
       generation.current += 1;
     };
-  }, [reload, signedIn, principal, refreshTick]);
+  }, [reload, refreshTick]);
 
   const counts = useMemo(() => {
     let cloud = 0;
@@ -106,18 +108,20 @@ export function useHostedAccountsController(
   };
 
   const openEditDialog = async (entry: HostedAccountSummary) => {
-    if (busy) return;
+    if (busy || (entry.source === "cloud" && !signedIn)) return;
+    const token = owner.current;
     setBusy(true);
     setError("");
     try {
       const revealed = await revealHostedAccount(baseUrl, entry.id, entry.source);
+      if (owner.current !== token) return;
       setEditingEntry(revealed.account);
       setEditingSecrets(revealed.secrets);
       setDialogOpen(true);
     } catch (failure) {
-      setError(hostedAccountError(failure));
+      if (owner.current === token) setError(hostedAccountError(failure));
     } finally {
-      setBusy(false);
+      if (owner.current === token) setBusy(false);
     }
   };
 
@@ -128,10 +132,12 @@ export function useHostedAccountsController(
   };
 
   const saveEntry = async (payload: HostedAccountUpsertPayload): Promise<boolean> => {
+    const token = owner.current;
     setBusy(true);
     setError("");
     try {
       const { account } = await upsertHostedAccount(baseUrl, payload);
+      if (owner.current !== token) return false;
       setAccounts((prev) => {
         const rest = prev.filter((item) => !(item.id === account.id && item.source === account.source));
         return [account, ...rest];
@@ -143,34 +149,38 @@ export function useHostedAccountsController(
       closeDialog();
       return true;
     } catch (failure) {
-      setError(hostedAccountError(failure));
+      if (owner.current === token) setError(hostedAccountError(failure));
       return false;
     } finally {
-      setBusy(false);
+      if (owner.current === token) setBusy(false);
     }
   };
 
   const deleteEntry = async (entry: HostedAccountSummary) => {
     if (busy) return;
+    const token = owner.current;
     setBusy(true);
     setError("");
     try {
       await deleteHostedAccount(baseUrl, entry.id, entry.source);
+      if (owner.current !== token) return;
       setAccounts((prev) => prev.filter((item) => !(item.id === entry.id && item.source === entry.source)));
       pushAppToast({ level: "info", text: uiText("account.vault.toastDeleted") });
     } catch (failure) {
-      setError(hostedAccountError(failure));
+      if (owner.current === token) setError(hostedAccountError(failure));
     } finally {
-      setBusy(false);
+      if (owner.current === token) setBusy(false);
     }
   };
 
-  const syncEntry = async (entry: HostedAccountSummary) => {
-    if (!signedIn || entry.source !== "local" || syncingId) return;
-    setSyncingId(entry.id);
+  const sync = async (target: { id: string } | { all: true }) => {
+    if (!signedIn || syncingId) return;
+    const token = owner.current;
+    setSyncingId("id" in target ? target.id : "__all__");
     setError("");
     try {
-      const response = await syncHostedAccounts(baseUrl, { id: entry.id });
+      const response = await syncHostedAccounts(baseUrl, target);
+      if (owner.current !== token) return;
       setAccounts(response.accounts);
       setCloudWarning(response.cloudWarning ?? null);
       pushAppToast({
@@ -178,30 +188,14 @@ export function useHostedAccountsController(
         text: uiFormat("account.vault.toastSynced", { count: response.syncedIds.length }),
       });
     } catch (failure) {
-      setError(hostedAccountError(failure));
+      if (owner.current === token) setError(hostedAccountError(failure));
     } finally {
-      setSyncingId(null);
+      if (owner.current === token) setSyncingId(null);
     }
   };
 
-  const syncAllLocal = async () => {
-    if (!signedIn || counts.local === 0 || syncingId) return;
-    setSyncingId("__all__");
-    setError("");
-    try {
-      const response = await syncHostedAccounts(baseUrl, { all: true });
-      setAccounts(response.accounts);
-      setCloudWarning(response.cloudWarning ?? null);
-      pushAppToast({
-        level: "info",
-        text: uiFormat("account.vault.toastSynced", { count: response.syncedIds.length }),
-      });
-    } catch (failure) {
-      setError(hostedAccountError(failure));
-    } finally {
-      setSyncingId(null);
-    }
-  };
+  const syncEntry = (entry: HostedAccountSummary) => entry.source === "local" && sync({ id: entry.id });
+  const syncAllLocal = () => counts.local > 0 && sync({ all: true });
 
   return {
     accounts,

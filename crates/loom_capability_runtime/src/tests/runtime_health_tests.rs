@@ -53,12 +53,12 @@ fn concurrent_plugin_invocation_fails_fast_at_the_configured_limit() {
         })
     });
     for _ in 0..100 {
-        if host.has_inflight_request("admission-primary") {
+        if host.has_inflight_request("admission-primary").unwrap() {
             break;
         }
         thread::sleep(Duration::from_millis(10));
     }
-    assert!(host.has_inflight_request("admission-primary"));
+    assert!(host.has_inflight_request("admission-primary").unwrap());
 
     let error = invoke_fixture(&host, None, None).expect_err("limit must fail fast");
     assert!(matches!(error, CapabilityHostError::Busy));

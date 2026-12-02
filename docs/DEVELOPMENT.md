@@ -239,8 +239,12 @@ focused domain feature such as `test-canvas`, `test-live`, `test-wall`,
 `test-projection`, `test-art`, `test-cloud`, or `test-suite` through
 `.\scripts\Invoke-LoomFastCheck.ps1`) so Cargo skips embedding Web UI assets and
 compiling unrelated HTTP integration suites; default unflagged runs and CI
-continue to compile and execute 100% of tests. Local diff-scoped verification is
-available via `.\scripts\Invoke-LoomSlimTests.ps1`, while daily CI uses
+retain the default coverage. The `suite` scope aggregates all daemon test domains
+without embedding the Web UI. `.\scripts\Invoke-LoomSlimTests.ps1` selects local
+lanes from staged, unstaged, and untracked paths; use `-GitRange 'origin/main...HEAD'`
+for a committed range instead. `-Full` runs the local lanes, not hosted CI or the
+release matrix. A nextest filter narrows execution, not necessarily compilation.
+Daily CI uses
 `scripts/ci_test_tier.py` (`skip` / `slim` / `full`), prior-failure preflight
 (`scripts/ci_previous_failures.py`), and `.config/nextest.toml` process isolation
 (`profile = ci`).

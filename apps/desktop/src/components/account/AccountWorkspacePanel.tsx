@@ -15,17 +15,20 @@ import { PlatformIcon } from "./platformIcons";
 import { type HostedVaultFilter, useHostedAccountsController } from "./useHostedAccountsController";
 import type { useUnifiedAccountSession } from "./useUnifiedAccountSession";
 
-export function AccountWorkspacePanel({
-  baseUrl,
-  online,
-  session,
-  refreshTick = 0,
-}: {
+type AccountWorkspaceProps = {
   baseUrl: string;
   online: boolean;
   session: ReturnType<typeof useUnifiedAccountSession>;
   refreshTick?: number;
-}) {
+};
+
+export function AccountWorkspacePanel(props: AccountWorkspaceProps) {
+  // The controller AND its password form belong to this daemon/principal, not to the app shell.
+  const owner = JSON.stringify([props.baseUrl, props.online, props.session.principal]);
+  return <AccountWorkspace key={owner} {...props} />;
+}
+
+function AccountWorkspace({ baseUrl, online, session, refreshTick = 0 }: AccountWorkspaceProps) {
   const { t, tf } = useUiText();
   const {
     signedIn,
@@ -45,7 +48,7 @@ export function AccountWorkspacePanel({
     cancelOrSignOut,
   } = session;
 
-  const vault = useHostedAccountsController(baseUrl, online, signedIn, principal, refreshTick);
+  const vault = useHostedAccountsController(baseUrl, online, signedIn, refreshTick);
   const showSourceTabs =
     signedIn && ((vault.counts.cloud > 0 && vault.counts.local > 0) || vault.filter !== "all");
   const showSearch = vault.counts.all >= 6 || Boolean(vault.query);
@@ -265,7 +268,7 @@ export function AccountWorkspacePanel({
         </div>
       </div>
 
-      <HostedAccountDialog
+      {vault.dialogOpen && <HostedAccountDialog
         open={vault.dialogOpen}
         signedIn={signedIn}
         busy={vault.busy}
@@ -274,7 +277,7 @@ export function AccountWorkspacePanel({
         editingSecrets={vault.editingSecrets}
         onClose={vault.closeDialog}
         onSave={vault.saveEntry}
-      />
+      />}
     </section>
   );
 }

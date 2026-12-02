@@ -50,7 +50,8 @@ nodes:
         Some(inline_art_input(&test_png_base64())),
         json!({}),
     );
-    let (intermediate, final_response) = run_otter_bridge_text_with_intermediate(&runtime, &request);
+    let (intermediate, final_response) =
+        run_otter_bridge_text_with_intermediate(&runtime, &request);
 
     assert!(
         intermediate.iter().any(|event| {
@@ -122,7 +123,8 @@ nodes:
         Some(inline_art_input(&input_image)),
         json!({}),
     );
-    let (intermediate, final_response) = run_otter_bridge_text_with_intermediate(&runtime, &request);
+    let (intermediate, final_response) =
+        run_otter_bridge_text_with_intermediate(&runtime, &request);
 
     assert!(
         intermediate.iter().any(|event| {
@@ -141,27 +143,6 @@ nodes:
     assert!(final_response["data"]["outputs"]["output"]["handle"].is_string());
 
     fs::remove_dir_all(root).expect("cleanup successful preview workflow root");
-}
-
-fn expect_binary_route_response(
-    response: RouteResponse,
-    expected_status: u16,
-    expected_content_type: &'static str,
-) -> Vec<u8> {
-    match response {
-        RouteResponse::Binary {
-            status,
-            content_type,
-            body,
-        } => {
-            assert_eq!(status, expected_status);
-            assert_eq!(content_type, expected_content_type);
-            body
-        }
-        RouteResponse::Text { .. } | RouteResponse::TextWithHeaders { .. } => {
-            panic!("expected binary response with status {expected_status}")
-        }
-    }
 }
 
 #[test]

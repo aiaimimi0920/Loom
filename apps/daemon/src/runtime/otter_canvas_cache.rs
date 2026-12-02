@@ -95,24 +95,21 @@ fn load_active_otter_canvas_document() -> Result<Arc<otter_canvas::OtterCanvasDo
     let live = otter_live_workflow_snapshots()
         .lock()
         .map_err(|_| anyhow::anyhow!("Otter live snapshot lock poisoned"))?;
-    let persisted_base = if let Some(snapshot) = live.get(HOOK_LIVE_WORKFLOW_ID) {
-        let disk_is_newer = snapshot.source_path == session_path
-            && session_path.is_file()
-            && fs::read_to_string(&session_path)
-                .ok()
-                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-                .and_then(|root| otter_session_document_revision(&root).ok())
-                .is_some_and(|disk_rev| disk_rev > snapshot.document_revision);
-        if disk_is_newer {
-            cache.base.read(&session_path)?
-        } else {
-            cache.base.serialized(
-                &snapshot.source_path,
-                &snapshot.bytes,
-                &snapshot.root,
-                &snapshot.updated_at,
-            )
-        }
+    let active_live = live
+        .get(HOOK_LIVE_WORKFLOW_ID)
+        .filter(|s| s.source_path == session_path);
+    let persisted_base = if let Some(snapshot) = active_live {
+        cache
+            .base
+            .newer_checkpoint(&session_path, snapshot.document_revision)
+            .unwrap_or_else(|| {
+                cache.base.serialized(
+                    &snapshot.source_path,
+                    &snapshot.bytes,
+                    &snapshot.root,
+                    &snapshot.updated_at,
+                )
+            })
     } else {
         cache.base.read(&session_path)?
     };
@@ -123,7 +120,9 @@ fn load_active_otter_canvas_document() -> Result<Arc<otter_canvas::OtterCanvasDo
             &probe,
         ) {
             if let Some(prior) = cache.live_reconciled.as_ref() {
-                if prior.snapshot.revision == reconciled.snapshot.revision {
+                if prior.snapshot.revision == reconciled.snapshot.revision
+                    && prior.snapshot.updated_at == reconciled.snapshot.updated_at
+                {
                     Arc::clone(prior)
                 } else {
                     let next = Arc::new(reconciled);

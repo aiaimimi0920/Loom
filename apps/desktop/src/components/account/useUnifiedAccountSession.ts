@@ -1,5 +1,5 @@
 // Coordinates NAccount unified identity session, browser OAuth PKCE polling, and local sign-out.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { uiText } from "../../i18n/index.ts";
 import { cloudError, naccountRequest, type NAccountView } from "../../services/naccount";
@@ -7,7 +7,11 @@ import { cloudError, naccountRequest, type NAccountView } from "../../services/n
 const DEFAULT_ACCOUNT_CENTER_URL = "https://naccount-auth.aiaimimi.com/account";
 
 export function useUnifiedAccountSession(baseUrl: string, online: boolean) {
-  const [naccountView, setNAccountView] = useState<NAccountView | null>(null);
+  const [session, setSession] = useState<{ owner: string; view: NAccountView } | null>(null);
+  const naccountView = online && session?.owner === baseUrl ? session.view : null;
+  const setNAccountView = useCallback((view: NAccountView | null) => {
+    setSession(view ? { owner: baseUrl, view } : null);
+  }, [baseUrl]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const generation = useRef(0);
@@ -24,12 +28,18 @@ export function useUnifiedAccountSession(baseUrl: string, online: boolean) {
     setError("");
     try {
       const current = await naccountRequest(baseUrl, "status");
+      if (generation.current !== token) return;
+      if (current.status === "signed_in") {
+        setSession(old => old?.owner === baseUrl && old.view.status === "signed_in" &&
+          old.view.principal === current.principal ? old : null);
+      }
       const next = current.status === "signed_in" ? await naccountRequest(baseUrl, "refresh") : current;
       if (generation.current === token) {
         setNAccountView(next);
       }
     } catch (failure) {
       if (generation.current === token) {
+        setNAccountView(null);
         setError(cloudError(failure));
       }
     } finally {
@@ -37,14 +47,15 @@ export function useUnifiedAccountSession(baseUrl: string, online: boolean) {
         setBusy(false);
       }
     }
-  }, [baseUrl, online]);
+  }, [baseUrl, online, setNAccountView]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setNAccountView(null);
     void hydrate();
     return () => {
       generation.current += 1;
     };
-  }, [hydrate]);
+  }, [hydrate, setNAccountView]);
 
   useEffect(() => {
     if (busy || !online || naccountView?.status !== "pending" || error) return;

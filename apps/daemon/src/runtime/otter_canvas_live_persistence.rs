@@ -11,7 +11,8 @@ fn cancel_otter_art_request(
             "lock Otter Art request state",
         );
     };
-    let request_scope = OtterArtRequestScope::new(request.device_id.as_deref(), &request.request_id);
+    let request_scope =
+        OtterArtRequestScope::new(request.device_id.as_deref(), &request.request_id);
     if !state.active_by_request.contains_key(&request_scope)
         && state
             .active_by_request
@@ -323,6 +324,7 @@ fn persist_otter_canvas_live_node_patch(
         })?;
         let snapshot = snapshots
             .get(HOOK_LIVE_WORKFLOW_ID)
+            .filter(|snapshot| snapshot.source_path == otter_session_path())
             .ok_or(OtterCanvasPersistError::SnapshotUnavailable)?;
         (snapshot.source_path.clone(), snapshot.document_revision)
     };
@@ -333,18 +335,27 @@ fn persist_otter_canvas_live_node_patch(
             session_path.display()
         ))
     })?;
-    let content = fs::read_to_string(&session_path).map_err(|error| {
-        OtterCanvasPersistError::SessionUnavailable(format!(
-            "Unable to read Otter session `{}`: {error}",
-            session_path.display()
-        ))
-    })?;
-    let mut session_root = serde_json::from_str::<Value>(&content).map_err(|error| {
-        OtterCanvasPersistError::UnsupportedDocument(format!(
-            "Invalid Otter session JSON at `{}`: {error}",
-            session_path.display()
-        ))
-    })?;
+    let mut session_root = match otter_canvas::read_session_value(&session_path) {
+        Ok(Some((_, root))) => root,
+        Ok(None) => {
+            return Err(OtterCanvasPersistError::SessionUnavailable(format!(
+                "Otter session `{}` no longer exists",
+                session_path.display()
+            )))
+        }
+        Err(otter_canvas::OtterCanvasError::Read(error)) => {
+            return Err(OtterCanvasPersistError::SessionUnavailable(format!(
+                "Unable to read Otter session `{}`: {error}",
+                session_path.display()
+            )))
+        }
+        Err(error) => {
+            return Err(OtterCanvasPersistError::UnsupportedDocument(format!(
+                "Invalid Otter session `{}`: {error}",
+                session_path.display()
+            )))
+        }
+    };
     let current_revision = otter_session_document_revision(&session_root)
         .map_err(OtterCanvasPersistError::UnsupportedDocument)?;
     if current_revision != expected_revision {
@@ -368,6 +379,10 @@ fn persist_otter_canvas_live_node_patch(
             "Unable to update Otter session revision: {error:#}"
         ))
     })?;
+    // Acquiring the file lease and reading it can take time; do not write an inactive source.
+    if session_path != otter_session_path() {
+        return Err(OtterCanvasPersistError::SnapshotUnavailable);
+    }
     write_otter_canvas_root(&session_path, &session_root).map_err(|error| {
         OtterCanvasPersistError::WriteFailed(format!(
             "Unable to persist Otter session `{}`: {error:#}",
@@ -377,7 +392,9 @@ fn persist_otter_canvas_live_node_patch(
 
     if let Ok(mut snapshots) = otter_live_workflow_snapshots().lock() {
         if let Some(snapshot) = snapshots.get_mut(HOOK_LIVE_WORKFLOW_ID) {
-            if snapshot.document_revision == expected_revision {
+            if snapshot.source_path == session_path
+                && snapshot.document_revision == expected_revision
+            {
                 let _ = apply_otter_canvas_persist_patch(&mut snapshot.root, node_id, patch);
                 let _ = set_otter_session_document_revision(&mut snapshot.root, next_revision);
                 if let Ok(bytes) = serde_json::to_vec(&snapshot.root) {

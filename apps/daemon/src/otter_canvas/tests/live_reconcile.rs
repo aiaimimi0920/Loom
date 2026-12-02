@@ -65,7 +65,13 @@ fn reconcile_clears_stale_disk_stickers_when_live_desktop_is_empty() {
         OtterCanvasDocument::reconcile_with_live_windows(Some(&base), &empty_live).unwrap();
     assert!(reconciled.snapshot.available);
     assert!(reconciled.snapshot.nodes.is_empty());
-    assert_eq!(reconciled.snapshot.revision, "live-empty");
+    let without_checkpoint =
+        OtterCanvasDocument::reconcile_with_live_windows(None, &empty_live).unwrap();
+    assert_eq!(without_checkpoint.snapshot.revision, "live-empty");
+    assert_ne!(
+        reconciled.snapshot.revision,
+        without_checkpoint.snapshot.revision
+    );
     assert_eq!(reconciled.groups.len(), 1);
 }
 
@@ -337,7 +343,9 @@ fn reconcile_keeps_upstream_linked_and_art_output_previews_over_stale_capture_or
     );
     assert_eq!(
         reconciled.preview_source("art-node"),
-        Some(&OtterCanvasPreviewSource::DataUrl(art_result_url.to_owned())),
+        Some(&OtterCanvasPreviewSource::DataUrl(
+            art_result_url.to_owned()
+        )),
     );
 }
 
@@ -366,9 +374,36 @@ fn reconcile_preserves_links_and_ports_when_equal_size_stickers_move_or_resize_i
     let probe = LiveDesktopProbeSnapshot {
         otter_running: true,
         visible_windows: vec![
-            win_obs(0x301, LiveDesktopWindowKind::Workspace, 140, 160, 500, 400, Some("1111aaaa"), Some(TINY_PNG_DATA_URL)),
-            win_obs(0x302, LiveDesktopWindowKind::Workspace, 810, 170, 500, 400, Some("2222bbbb"), Some(TINY_PNG_DATA_URL)),
-            win_obs(0x303, LiveDesktopWindowKind::Workspace, 1402, 122, 500, 400, Some("3333cccc"), Some(TINY_PNG_DATA_URL)),
+            win_obs(
+                0x301,
+                LiveDesktopWindowKind::Workspace,
+                140,
+                160,
+                500,
+                400,
+                Some("1111aaaa"),
+                Some(TINY_PNG_DATA_URL),
+            ),
+            win_obs(
+                0x302,
+                LiveDesktopWindowKind::Workspace,
+                810,
+                170,
+                500,
+                400,
+                Some("2222bbbb"),
+                Some(TINY_PNG_DATA_URL),
+            ),
+            win_obs(
+                0x303,
+                LiveDesktopWindowKind::Workspace,
+                1402,
+                122,
+                500,
+                400,
+                Some("3333cccc"),
+                Some(TINY_PNG_DATA_URL),
+            ),
         ],
         ..Default::default()
     };
@@ -376,12 +411,33 @@ fn reconcile_preserves_links_and_ports_when_equal_size_stickers_move_or_resize_i
     let reconciled = OtterCanvasDocument::reconcile_with_live_windows(Some(&base), &probe).unwrap();
     assert_eq!(reconciled.snapshot.edges.len(), 2);
 
-    let left = reconciled.snapshot.nodes.iter().find(|node| node.id == "pin-left").unwrap();
-    let mid = reconciled.snapshot.nodes.iter().find(|node| node.id == "pin-mid").unwrap();
-    assert_eq!(left.output_ports[0].point, OtterCanvasPoint { x: 646.0, y: 196.0 });
-    assert_eq!(mid.input_ports[0].point, OtterCanvasPoint { x: 804.0, y: 206.0 });
+    let left = reconciled
+        .snapshot
+        .nodes
+        .iter()
+        .find(|node| node.id == "pin-left")
+        .unwrap();
+    let mid = reconciled
+        .snapshot
+        .nodes
+        .iter()
+        .find(|node| node.id == "pin-mid")
+        .unwrap();
+    assert_eq!(
+        left.output_ports[0].point,
+        OtterCanvasPoint { x: 646.0, y: 196.0 }
+    );
+    assert_eq!(
+        mid.input_ports[0].point,
+        OtterCanvasPoint { x: 804.0, y: 206.0 }
+    );
 
-    let edge = reconciled.snapshot.edges.iter().find(|item| item.id == "lnk-equal").unwrap();
+    let edge = reconciled
+        .snapshot
+        .edges
+        .iter()
+        .find(|item| item.id == "lnk-equal")
+        .unwrap();
     assert_eq!(edge.source_point, left.output_ports[0].point);
     assert_eq!(edge.target_point, mid.input_ports[0].point);
 }
@@ -422,11 +478,21 @@ fn extracts_port_visibility_and_multi_port_art_anchors() {
         raw,
         None,
     );
-    let hidden = doc.snapshot.nodes.iter().find(|n| n.id == "hidden-out").unwrap();
+    let hidden = doc
+        .snapshot
+        .nodes
+        .iter()
+        .find(|n| n.id == "hidden-out")
+        .unwrap();
     assert_eq!(hidden.input_ports.len(), 1);
     assert!(hidden.output_ports.is_empty());
 
-    let art = doc.snapshot.nodes.iter().find(|n| n.id == "multi-art").unwrap();
+    let art = doc
+        .snapshot
+        .nodes
+        .iter()
+        .find(|n| n.id == "multi-art")
+        .unwrap();
     let in_ids: Vec<&str> = art.input_ports.iter().map(|p| p.id.as_str()).collect();
     assert_eq!(in_ids, vec!["image", "prompt", "strength"]);
     assert_eq!(art.input_ports[0].point.y, 36.0);

@@ -77,7 +77,6 @@ fn otter_extension_disconnect_retires_a_running_signed_plugin_and_allows_retry()
 
 #[test]
 fn otter_bridge_extension_disconnect_releases_real_upload_and_runtime() {
-    use loom_capability_runtime::{CapabilityHostError, CapabilityInvocation};
     use tungstenite::Message;
 
     let _guard = lock_ignoring_poison(&ENV_LOCK);
@@ -153,25 +152,9 @@ fn otter_bridge_extension_disconnect_releases_real_upload_and_runtime() {
             .unwrap()
             .active_leases_for_test()
     };
-    let busy = || {
-        matches!(
-            runtime.invoke(CapabilityInvocation {
-                request_id: "independent:probe".into(),
-                command_id: command.into(),
-                input: json!({}),
-                target: None,
-                resource_refs: vec![],
-                unit_attachments: vec![],
-                staged_resources: vec![],
-                user_gesture_token: None,
-                timeout: Some(Duration::from_secs(1)),
-            }),
-            Err(CapabilityHostError::Busy)
-        )
-    };
     let start_deadline = Instant::now() + Duration::from_secs(3);
     loop {
-        if leases() > 0 && busy() {
+        if leases() > 0 && runtime.has_inflight_request("invoke:cancel").unwrap() {
             // Ping confirms the production connection keeps servicing frames while the upload is held.
             socket.send(Message::Ping(vec![3])).unwrap();
             assert_eq!(socket.read().unwrap(), Message::Pong(vec![3]));

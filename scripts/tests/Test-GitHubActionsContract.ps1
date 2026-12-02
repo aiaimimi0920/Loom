@@ -303,6 +303,11 @@ Assert-Workflow -Name "docker.yml" -RequiredText @(
     '.github/workflows/docker.yml',
     'apps/**',
     'crates/**',
+    'protocol/schemas/**',
+    'prefix="$RUNNER_TEMP/loom-npm"',
+    'npm install --global --prefix "$prefix" "npm@$NPM_VERSION"',
+    'test "$("$prefix/bin/npm" --version)" = "$NPM_VERSION"',
+    '"$prefix/bin" >> "$GITHUB_PATH"',
     'provenance: false',
     'sbom: false',
     'aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25',
@@ -319,7 +324,7 @@ Assert-True -Condition $dockerfile.Contains('FROM rust:1.99.1-slim-bookworm AS b
 Assert-True -Condition (-not $dockerfile.Contains('rust:1.91.1')) -Message "Dockerfile must not use the obsolete Rust 1.91.1 builder."
 
 $dockerIgnore = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repoRoot ".dockerignore")
-foreach ($requiredIgnore in @('**/target/', '**/node_modules/', '**/dist/', 'apps/desktop/', 'release/', 'output/')) {
+foreach ($requiredIgnore in @('.tmp/', '**/target/', '**/node_modules/', '**/dist/', 'apps/desktop/', 'release/', 'output/')) {
     Assert-True -Condition $dockerIgnore.Contains($requiredIgnore) -Message "Docker context must ignore generated or unused path: $requiredIgnore"
 }
 

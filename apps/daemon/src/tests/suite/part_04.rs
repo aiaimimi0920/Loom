@@ -171,6 +171,8 @@ fn remote_art_store_catalog_preserves_platform_global_ids() {
 
 #[test]
 fn publish_route_rejects_arts_that_are_not_locally_authored() {
+    let _guard = lock_ignoring_poison(&ENV_LOCK);
+    let _store = TestEnvOverride::new("LOOM_ART_STORE_URL", None);
     let root = unique_temp_dir("publish-ownership");
     let tools = ToolRegistry::new(root.join("tools"));
     let execution = || ToolExecution::CloudApi {
@@ -224,10 +226,11 @@ fn publish_route_rejects_arts_that_are_not_locally_authored() {
     }));
     tools.save_tool(local).unwrap();
     let (status, body) = publish_art_to_store(r#"{"artId":"local-art"}"#, &tools, &root).unwrap();
-    assert_eq!(status, 400);
+    // Local ownership passes; publishing to Trove still requires an NAccount.
+    assert_eq!(status, 401);
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap()["error"]["code"],
-        "art_store_not_configured"
+        "naccount_signed_out"
     );
     fs::remove_dir_all(root).ok();
 }

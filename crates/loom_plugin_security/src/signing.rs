@@ -6,7 +6,6 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use loom_protocol::PackageSignatureDocument;
-use rand_core::OsRng;
 
 use crate::atomic::{read_bounded, write_bytes_atomic};
 use crate::digest::{canonical_package_digest, checked_package_output_path};
@@ -16,7 +15,7 @@ use crate::{
 };
 
 pub fn generate_signing_key(key_id: impl Into<String>) -> SigningKeyDocument {
-    let signing_key = SigningKey::generate(&mut OsRng);
+    let signing_key = SigningKey::from_bytes(&loom_security::os_random_bytes());
     SigningKeyDocument {
         schema_version: SIGNING_KEY_SCHEMA_VERSION,
         key_id: key_id.into(),

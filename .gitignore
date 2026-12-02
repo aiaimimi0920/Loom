@@ -8,6 +8,7 @@ capability-packages/*/launcher/target/
 # Desktop dependencies and generated frontend output
 /apps/desktop/node_modules/
 /apps/desktop/dist/
+/apps/desktop/web-bundle/.built
 /apps/desktop/.rsbuild/
 /apps/desktop/.playwright-cli/
 /apps/desktop/output/

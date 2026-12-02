@@ -50,7 +50,7 @@ impl SurfaceInstanceStore {
             instance
                 .event_acks
                 .insert(cancel_ack.event_id.clone(), cancel_ack.clone());
-            instance.updated_at_ms = unix_time_millis();
+            instance.touch_durable_event(&cancel_ack.event_id);
             Ok((event, cancel_ack))
         })
     }
@@ -83,7 +83,7 @@ impl SurfaceInstanceStore {
                     .pending_events
                     .retain(|event| event.event_id != ack.event_id);
             }
-            instance.updated_at_ms = unix_time_millis();
+            instance.touch_durable_event(&ack.event_id);
             Ok(ack)
         })
     }

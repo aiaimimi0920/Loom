@@ -155,6 +155,30 @@ try {
         [pscustomobject]@{ root = $archiveStage; source = $archiveSourceFile; relativePath = "nested\file.txt" }
     )
     Assert-Equal -Expected "nested\file.txt" -Actual (@(Get-LoomArchiveFileEntries -ZipPath $streamedZip) -join ",") -Message "Streaming ZIP helper must preserve validated relative paths."
+    $entries = @(foreach ($name in @("z", [char]0xE4, [char]0xE5)) {
+        [pscustomobject]@{ root = $archiveStage; source = $archiveSourceFile; relativePath = "nested/$name.txt" }
+    })
+    $culture = [Threading.Thread]::CurrentThread.CurrentCulture
+    try {
+        [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo("en-US")
+        $firstZip = Join-Path $packageRoot "first.zip"
+        Write-LoomZipArchive -ZipPath $firstZip -Entries $entries
+        [array]::Reverse($entries)
+        [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo("sv-SE")
+        $secondZip = Join-Path $packageRoot "second.zip"
+        Write-LoomZipArchive -ZipPath $secondZip -Entries $entries
+        Assert-Equal (Get-FileHash $firstZip).Hash (Get-FileHash $secondZip).Hash "ZIP bytes depend on input order or culture."
+    }
+    finally { [Threading.Thread]::CurrentThread.CurrentCulture = $culture }
+    $before = (Get-FileHash $streamedZip).Hash
+    Assert-Throws -ExpectedText "" -Action { Write-LoomZipArchive -ZipPath $streamedZip -Entries $entries }
+    Assert-Equal $before (Get-FileHash $streamedZip).Hash "Existing archive was overwritten."
+    $failedZip = Join-Path $packageRoot "failed.zip"
+    $locked = [IO.File]::Open($archiveSourceFile, 'Open', 'Read', 'None')
+    try { Assert-Throws -ExpectedText "" -Action { Write-LoomZipArchive -ZipPath $failedZip -Entries $entries } }
+    finally { $locked.Dispose() }
+    Assert-Equal $false (Test-Path -LiteralPath $failedZip) "Failed ZIP exposed a final filename."
+    Assert-Equal 0 @(Get-ChildItem -LiteralPath $packageRoot -Filter "*.partial").Count "ZIP staging leaked."
     Remove-Item -LiteralPath $streamedZip -Force
     Remove-LoomArchiveStage -Stage $archiveStage
     Assert-Equal -Expected $false -Actual (Test-Path -LiteralPath $archiveStage) -Message "Archive stage cleanup must delete ordinary descendants."

@@ -5,7 +5,7 @@ fn local_art_viewer_joint_real_otter_https_and_revocation() {
     let executable = PathBuf::from(std::env::var_os("OTTER_NATIVE_TEST_EXE").unwrap());
     assert!(executable.is_absolute() && executable.is_file());
     let mut f = Fixture::new();
-    let key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (device_id, token) =
         super::wall_http::pair_with_key(f.port, "Native Art viewer joint", &key);
     f.device = device_id;

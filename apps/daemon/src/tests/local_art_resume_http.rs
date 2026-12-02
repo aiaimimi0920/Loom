@@ -20,7 +20,7 @@ mod resume_tests {
     #[test]
     fn local_art_resume_http_signs_only_current_approved_device_key_and_exact_source() {
         let mut f = Fixture::new();
-        let key = SigningKey::generate(&mut OsRng);
+        let key = SigningKey::from_bytes(&loom_security::os_random_bytes());
         let (id, token) =
             super::super::wall_http::pair_with_key(f.port, "Resumable Art fixture", &key);
         f.device = id.clone();
@@ -86,7 +86,10 @@ mod resume_tests {
         assert_eq!(status, 200, "{response}");
         let proof = loom_plugin_security::local_art_grant::verify_visibility_package(
             &serde_json::to_vec(&response["package"]).unwrap(),
-            f.issuer["keyId"].as_str().unwrap(), f.issuer["publicKey"].as_str().unwrap()).unwrap();
+            f.issuer["keyId"].as_str().unwrap(),
+            f.issuer["publicKey"].as_str().unwrap(),
+        )
+        .unwrap();
         assert!(proof.package.device_public_key.is_empty());
         assert_eq!(proof.package.grant.offline_until_ms, 0);
         assert!(response.get("resume").is_none());

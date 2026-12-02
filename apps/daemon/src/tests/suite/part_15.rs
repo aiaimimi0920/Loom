@@ -121,6 +121,7 @@ fn otter_canvas_patch_migrates_legacy_session_and_persists_revision_across_reloa
     clear_otter_canvas_runtime_state(None);
     let root = unique_temp_dir("otter-session-revision-migration");
     let session_path = root.join("session.json");
+    let _source_guard = TestEnvOverride::canvas_session(&session_path);
     fs::write(
         &session_path,
         r#"{"stickers":[{"id":"node-1","params":{"strength":1}}],"links":[]}"#,
@@ -159,6 +160,7 @@ fn otter_canvas_patch_rejects_concurrent_otter_revision_and_preserves_otter_edit
     clear_otter_canvas_runtime_state(None);
     let root = unique_temp_dir("otter-session-concurrent-edit");
     let session_path = root.join("session.json");
+    let _source_guard = TestEnvOverride::canvas_session(&session_path);
     fs::write(
         &session_path,
         serde_json::to_vec(&json!({
@@ -228,6 +230,7 @@ fn otter_canvas_patch_rejects_future_session_schema_without_overwrite() {
     clear_otter_canvas_runtime_state(None);
     let root = unique_temp_dir("otter-session-future-schema");
     let session_path = root.join("session.json");
+    let _source_guard = TestEnvOverride::canvas_session(&session_path);
     let future = serde_json::to_vec(&json!({
         "documentSchemaVersion": 2,
         "documentRevision": 5,

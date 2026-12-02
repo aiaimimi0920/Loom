@@ -55,7 +55,7 @@ impl SurfaceInstanceStore {
             instance
                 .event_acks
                 .insert(event.event_id.clone(), ack.clone());
-            instance.updated_at_ms = unix_time_millis();
+            instance.touch_durable_event(&ack.event_id);
             Ok(ack)
         })
     }
@@ -153,7 +153,7 @@ impl SurfaceInstanceStore {
                     event,
                 },
             );
-            instance.updated_at_ms = unix_time_millis();
+            instance.touch_durable_event(&ack.event_id);
             Ok((ack, request))
         })
     }
@@ -221,8 +221,8 @@ impl SurfaceInstanceStore {
                     ack: ack.clone(),
                 }
             };
+            instance.touch_durable_event(&ack.event_id);
             instance.event_acks.insert(ack.event_id.clone(), ack);
-            instance.updated_at_ms = unix_time_millis();
             Ok(resolution)
         })
     }
@@ -269,7 +269,7 @@ impl SurfaceInstanceStore {
                     instance
                         .event_acks
                         .insert(ack.event_id.clone(), ack.clone());
-                    instance.updated_at_ms = now;
+                    instance.touch_durable_event(&ack.event_id);
                     expired.push(ack);
                 }
             }

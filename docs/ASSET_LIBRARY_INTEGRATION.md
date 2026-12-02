@@ -1,6 +1,6 @@
 # AssetLibrary (Trove), NAccount, Hosted Accounts, and Download Engine
 
-Loom integrates with **NAccount** (`https://naccount-auth.aiaimimi.com`), the **AssetLibrary / Trove** cloud catalog (`https://assetlibrary.aiaimimi.com`), unified local/cloud **Hosted Accounts** (`apps/daemon/src/hosted_accounts/`), and Loom's local multi-kind package store (`loom-art-store` and `GET /v1/store/catalog`). Cloud tokens, vault secrets, download tickets, and cryptographic package verifications stay inside `loom-daemon`; WebViews and CLI callers receive only sanitized summaries, catalog DTOs, and progress snapshots.
+Loom integrates with **NAccount** (`https://naccount-auth.aiaimimi.com`), the **AssetLibrary / Trove** cloud catalog (`https://assetlibrary.aiaimimi.com`), unified local/cloud **Hosted Accounts** (`apps/daemon/src/hosted_accounts/`), and Loom's local multi-kind package store (`loom-art-store` and `GET /v1/store/catalog`). Cloud authentication tokens and download tickets stay inside `loom-daemon`. Vault lists return summaries; an explicit administrator `reveal` returns plaintext secret fields to that caller.
 
 ## 1. NAccount OAuth PKCE authentication (`/v1/naccount/*`)
 
@@ -8,7 +8,7 @@ NAccount user authentication is separate from Neuro Platform QR-projection devic
 
 - **OIDC issuer & client**: `https://naccount-auth.aiaimimi.com` with public PKCE client `Loom Desktop` (`LOOM_NACCOUNT_CLIENT_ID` overrides only when registered for the same loopback callback and accepted by AssetLibrary).
 - **Loopback callback**: `GET http://127.0.0.1:8765/v1/naccount/callback`. Starting login when `loom-daemon` is not bound to `http://127.0.0.1:8765` fails closed with `409 / naccount_callback_port_required`. Cross-site top-level browser OAuth redirects (`Sec-Fetch-Site: cross-site`) are admitted solely on this exact GET callback route for PKCE `state`/`code` verification.
-- **Token storage & admin routes**: Authorization Code + `S256` PKCE (`openid profile offline_access`, 10-minute pending TTL) resolves `authId` via `/oauth2/v1/userinfo` and stores tokens under `<control-plane>/naccount-login` via `CredentialStore` (DPAPI on Windows). Administrator POST routes `/v1/naccount/{status,start,refresh,logout}` manage the session; `logout` revokes the upstream refresh token, clears local credentials, and cancels in-flight session downloads.
+- **Token storage & admin routes**: Authorization Code + `S256` PKCE (`openid profile offline_access`, 10-minute pending TTL) resolves `authId` via `/oauth2/v1/userinfo` and stores tokens under `<control-plane>/naccount-login` via `CredentialStore` (DPAPI on Windows). Administrator POST routes `/v1/naccount/{status,start,refresh,logout}` manage the session. Logout clears local credentials and cancels session downloads; upstream revocation is best effort (`remoteRevoked`).
 
 ## 2. Unified Hosted Accounts vault and MCP credential broker (`/v1/hosted-accounts/*`)
 
@@ -20,7 +20,7 @@ NAccount user authentication is separate from Neuro Platform QR-projection devic
 | `/v1/hosted-accounts/upsert` | `{ id?, provider, label, source: "local\|cloud", aiPolicy, secrets, ... }` | Creates or updates a local (`CredentialStore`) or cloud-synced account entry (`401 / naccount_login_required` if `cloud` while signed out). |
 | `/v1/hosted-accounts/reveal` | `{ id, source }` | Explicitly reveals secret fields for an administrator action (`404 / hosted_account_not_found` if absent). |
 | `/v1/hosted-accounts/delete` | `{ id, source }` | Removes the local or cloud entry and clears any in-memory AI session approval for `id`. |
-| `/v1/hosted-accounts/sync` | `{ id?, all? }` | Pushes one or all local hosted accounts to NAccount cloud storage. |
+| `/v1/hosted-accounts/sync` | `{ id }` or `{ all: true }` | Requires sign-in and **migrates** the selected local entries to NAccount. Only IDs acknowledged in upstream `syncedIds` are removed locally; this is not a backup. |
 | `/v1/hosted-accounts/approve` | `{ id, approved }` | Grants or revokes session-scoped AI/MCP consumption approval when `aiPolicy` requires explicit confirmation. |
 
 ## 3. Trove / AssetLibrary store, downloads, and native installation (`/v1/asset-library/*`)

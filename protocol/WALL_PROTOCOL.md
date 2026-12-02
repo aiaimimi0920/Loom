@@ -30,7 +30,7 @@ JSON mutation bodies are capped at `512 KiB`; paired-device calls require `Autho
 ## 4. Scheduled scene timing and `loom.wall.media.v1` (`NLWM`) streaming
 
 - **Boot clock & scene activation**: `timing` reports a boot-scoped monotonic `clockId`, `serverTimeMs`, and per-wall `{ wallId, revision, preparedAtMs, activateAtMs }`. Terminals estimate server time from the lowest-RTT sample (`<= 8` samples, RTT `<= 1000 ms`, 15 s expiry), preload visible assets hidden, activate when `estimatedServerTime - uncertainty >= activateAtMs`, and select Live frames at `target = estimatedServerTime - uncertainty - 80 ms`.
-- **WebSocket media (`GET /v1/walls/live/media`)**: upgrades to `loom.wall.media.v1` after verifying paired Device + nonce, active presenter lease, current layout revision, tile intersection, source 5-second freshness, and `format`:
+- **WebSocket media**: `GET /v1/walls/live/media?endpointId=<id>&leaseId=<lease>&sessionId=<session>&revision=<layoutRevision>&format=raw_bgra`. Send the Device authorization and fresh nonce plus a standard WebSocket handshake with `Sec-WebSocket-Protocol: loom.wall.media.v1`. The daemon returns `101` only after verifying the active presenter lease, current layout revision, tile intersection, and source freshness. Media formats:
   - `format=raw_bgra`: unscaled BGRA (`<= 16 MiB` payload, default 30 fps, `maxFps` `1..=60`).
   - `format=png`: aspect-preserving downscaled RGB8 PNG (default `<= 640x360` @ 10 fps, max `1280x720` / `4 MiB`). Each immutable source frame caches up to 4 `(maxWidth, maxHeight)` `Arc` PNG payloads (`<= 2` concurrent encoders, `32 MiB` cache cap) while verifying per-viewer authorization independently.
 - **80-byte big-endian `NLWM` header** ([wall-media.v1.json](fixtures/wall-media.v1.json)): magic `NLWM` + version `1` + keyframe `1` + header length `80` (`0..8`), `epoch` (`8..16`), `frameId` (`16..24`), source capture/encode ms (`24..40`), `width`/`height` (`40..48`), `droppedFrames`/`payloadLen` (`48..56`), `color=1` / `codec=1(BGRA)|2(PNG)` (`56..58`), 6 zero reserved bytes (`58..64`), common daemon receive ms (`64..72`), and per-viewer send ms (`72..80`), followed by payload bytes.
@@ -46,5 +46,5 @@ JSON mutation bodies are capped at `512 KiB`; paired-device calls require `Autho
 Verify Wall store, HTTP, input, Surface, and media contracts with:
 
 ```powershell
-.\scripts\Invoke-LoomFastCheck.ps1 -Domain wall -RunTests
+.\scripts\Invoke-LoomFastCheck.ps1 -Scope wall
 ```

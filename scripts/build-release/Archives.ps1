@@ -45,7 +45,7 @@ function Write-LoomZipArchive {
     Assert-LoomPathHasNoReparsePoints -RootPath $parentDir -Path $parentDir
 
     $seenEntries = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    $validated = [System.Collections.Generic.List[object]]::new()
+    $validated = [System.Collections.Generic.SortedDictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($item in @($Entries)) {
         $sourcePath = [System.IO.Path]::GetFullPath([string]$item.source)
         if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
@@ -63,29 +63,39 @@ function Write-LoomZipArchive {
             throw "Duplicate Loom archive entry: $safeRelative"
         }
         $zipEntryName = $safeRelative.Replace("\", "/")
-        $validated.Add([pscustomobject]@{
+        $validated.Add($zipEntryName, [pscustomobject]@{
             Source = $sourcePath
             EntryName = $zipEntryName
             Extension = [System.IO.Path]::GetExtension($safeRelative)
         })
     }
 
-    $fixedTimestamp = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
-    $zipStream = [System.IO.FileStream]::new(
-        $resolvedZipPath,
-        [System.IO.FileMode]::CreateNew,
-        [System.IO.FileAccess]::ReadWrite,
-        [System.IO.FileShare]::None,
-        64KB
-    )
-    $archive = $null
+    $partial = Join-Path $parentDir ([guid]::NewGuid().ToString("N") + ".partial")
+    $zipStream = [System.IO.FileStream]::new($partial, 'CreateNew', 'ReadWrite', 'None', 64KB)
     try {
-        $archive = [System.IO.Compression.ZipArchive]::new(
-            $zipStream,
-            [System.IO.Compression.ZipArchiveMode]::Create,
-            $false
-        )
-        foreach ($record in ($validated | Sort-Object EntryName)) {
+        try {
+            Write-LoomZipEntries -Stream $zipStream -Records $validated.Values
+        }
+        finally {
+            $zipStream.Dispose()
+        }
+        # Publish only a fully closed archive; File.Move never overwrites another candidate.
+        [System.IO.File]::Move($partial, $resolvedZipPath)
+    }
+    finally {
+        if ([System.IO.File]::Exists($partial)) {
+            Assert-LoomPathHasNoReparsePoints -RootPath $parentDir -Path $partial
+            [System.IO.File]::Delete($partial)
+        }
+    }
+}
+
+function Write-LoomZipEntries {
+    param([System.IO.Stream]$Stream, $Records)
+    $fixedTimestamp = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+    $archive = [System.IO.Compression.ZipArchive]::new($Stream, 'Create', $true)
+    try {
+        foreach ($record in $Records) {
             # Nested signed package ZIPs are already deflate-compressed; store them directly to avoid double compression.
             $level = if ([string]::Equals([string]$record.Extension, ".zip", [System.StringComparison]::OrdinalIgnoreCase)) {
                 [System.IO.Compression.CompressionLevel]::NoCompression
@@ -109,14 +119,13 @@ function Write-LoomZipArchive {
                 $inputStream.CopyTo($entryStream, 65536)
             }
             finally {
-                if ($null -ne $entryStream) { $entryStream.Dispose() }
-                $inputStream.Dispose()
+                try { if ($null -ne $entryStream) { $entryStream.Dispose() } }
+                finally { $inputStream.Dispose() }
             }
         }
     }
     finally {
-        if ($null -ne $archive) { $archive.Dispose() }
-        $zipStream.Dispose()
+        $archive.Dispose()
     }
 }
 

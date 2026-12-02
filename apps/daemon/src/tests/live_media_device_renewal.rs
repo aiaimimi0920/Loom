@@ -148,7 +148,7 @@ fn resume_body(id: &str, sequence: u64) -> Value {
 
 fn renewal_after_expiry(role: &str) {
     let f = Fixture::new();
-    let key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (owner, source_token) = if role == "source" {
         wall_http::pair_with_key(f.port, "Renewing source", &key)
     } else {
@@ -268,7 +268,7 @@ fn signed_viewer_renewal_after_expiry_preserves_membership_without_input_authori
 fn signed_viewer_rejoin_reads_only_its_cursor_and_gets_a_fresh_anchor() {
     let f = Fixture::new();
     let (owner, source_token) = wall_http::pair(f.port, "Retained source");
-    let key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (viewer, old) = wall_http::pair_with_key(f.port, "Rejoining viewer", &key);
     let (_, outsider) = wall_http::pair(f.port, "Unrelated viewer");
     f.create(&owner, &[&viewer]);
@@ -334,7 +334,7 @@ fn signed_viewer_rejoin_reads_only_its_cursor_and_gets_a_fresh_anchor() {
 #[test]
 fn signed_renewal_cannot_reopen_closed_session_or_admit_unrelated_device() {
     let f = Fixture::new();
-    let key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (owner, old) = wall_http::pair_with_key(f.port, "Source to close", &key);
     let (outsider, outsider_token) = wall_http::pair(f.port, "Unrelated device");
     f.create(&owner, &[]);
@@ -392,7 +392,7 @@ fn signed_renewal_cannot_reopen_closed_session_or_admit_unrelated_device() {
 #[test]
 fn disabled_device_cannot_issue_a_new_signed_session() {
     let f = Fixture::new();
-    let key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (owner, token) = wall_http::pair_with_key(f.port, "Disabled source", &key);
     f.create(&owner, &[]);
     let mut source = f.connect(&token, "source").unwrap();

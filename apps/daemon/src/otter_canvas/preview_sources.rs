@@ -291,10 +291,8 @@ fn revision_for(bytes: &[u8], preview_versions: &[String]) -> String {
     format!("{:016x}", hasher.finish())
 }
 
-// A cheap content version for a preview image derived from its size and last
-// modification time. This changes when Otter overwrites the file in place, which
-// lets the preview URL bust WebView/browser caching without reading the whole
-// image on every canvas read.
+// The canonical path distinguishes same-stamp files after a source switch. Size and mtime
+// also invalidate in-place writes without reading every image on a canvas poll.
 fn preview_source_version(source: &OtterCanvasPreviewSource) -> String {
     match source {
         OtterCanvasPreviewSource::File(path) => preview_file_content_version(path),
@@ -304,6 +302,7 @@ fn preview_source_version(source: &OtterCanvasPreviewSource) -> String {
 
 fn preview_file_content_version(path: &Path) -> String {
     let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
     if let Ok(metadata) = fs::metadata(path) {
         metadata.len().hash(&mut hasher);
         if let Ok(modified) = metadata.modified() {

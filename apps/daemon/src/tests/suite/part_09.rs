@@ -48,28 +48,6 @@ fn canonical_test_path(path: impl AsRef<Path>) -> PathBuf {
     fs::canonicalize(path).expect("canonicalize test path")
 }
 
-fn run_otter_bridge_text(runtime: &DaemonRuntime, request: &str) -> serde_json::Value {
-    let workflow_root = runtime
-        .hook_bridge
-        .lock()
-        .expect("lock hook bridge runtime for test")
-        .workflow_root
-        .clone();
-    let result = handle_otter_bridge_websocket_text(
-        request,
-        &runtime.mcp_servers,
-        &runtime.tool_registry,
-        &runtime.workflow_store,
-        &runtime.settings,
-        &runtime.shared_images,
-        &runtime.framework_registry,
-        &runtime.control_plane_root,
-        &workflow_root,
-        &runtime.run_store,
-    );
-    serde_json::from_str(&result.response).expect("hook bridge json response")
-}
-
 fn run_otter_bridge_text_with_intermediate(
     runtime: &DaemonRuntime,
     request: &str,
