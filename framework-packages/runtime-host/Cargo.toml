@@ -29,3 +29,25 @@ debug = 0
 [profile.test.build-override]
 opt-level = 3
 debug = 0
+
+[profile.dev.package]
+ring = { opt-level = 2 }
+ed25519-dalek = { opt-level = 2 }
+curve25519-dalek = { opt-level = 2 }
+rustls = { opt-level = 2 }
+sha2 = { opt-level = 2 }
+flate2 = { opt-level = 2 }
+miniz_oxide = { opt-level = 2 }
+crc32fast = { opt-level = 2 }
+zip = { opt-level = 2 }
+
+[profile.test.package]
+ring = { opt-level = 2 }
+ed25519-dalek = { opt-level = 2 }
+curve25519-dalek = { opt-level = 2 }
+rustls = { opt-level = 2 }
+sha2 = { opt-level = 2 }
+flate2 = { opt-level = 2 }
+miniz_oxide = { opt-level = 2 }
+crc32fast = { opt-level = 2 }
+zip = { opt-level = 2 }

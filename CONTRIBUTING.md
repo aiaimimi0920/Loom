@@ -6,7 +6,7 @@ documented in `docs/ARCHITECTURE.md`.
 
 ## Prerequisites
 
-- Rust 1.95.0 with Cargo and rustfmt
+- Rust 1.95.0 with Cargo, `cargo-nextest`, and `rustfmt`
 - Node.js 22 with npm
 - PowerShell 5.1 or newer on Windows
 - Tauri v2 platform prerequisites for desktop builds
@@ -51,17 +51,20 @@ the metric.
 
 ## Validation
 
-Run the checks that cover the files you changed. Before opening a pull request,
-run the complete local gate when the required platform dependencies are
-available:
+During iterative work, use domain-scoped daemon checks (`.\scripts\Invoke-LoomFastCheck.ps1`)
+or the diff-scoped slim test runner (`.\scripts\Invoke-LoomSlimTests.ps1`). Before
+opening a pull request, run the complete local gate when the required platform
+dependencies are available:
 
 ```powershell
 cargo fmt --all -- --check
 cargo check --locked --workspace --all-targets
-cargo test --locked --workspace
+cargo nextest run --locked --workspace --config-file .config/nextest.toml
+cargo test --doc --locked --workspace -- --test-threads=1
 
 Push-Location .\apps\desktop
 npm ci
+npm test
 npm run typecheck
 npm run build
 Pop-Location
@@ -123,22 +126,20 @@ checkout can provide its required destination explicitly:
   -OutputRoot C:\Users\Public\Project\Release\Loom
 ```
 
-The Windows desktop candidate has exactly one user-facing executable at its
-root: `Loom.exe`. The daemon and its resources belong under `runtime\`, with
-the daemon at `runtime\loom-daemon.exe`. The CLI is not copied into that
-candidate root; release automation publishes it as a separate
-`Loom-CLI-<versionId>-windows-x64.zip` containing only `loom.exe`. Both the
-desktop and CLI ZIPs must have matching `.sha256` sidecars and pass
-`scripts\verify-release.ps1`.
+The Windows desktop candidate has one user-facing executable at its root
+(`Loom.exe`) and the internal sidecar daemon at `runtime\loom-daemon.exe`.
+Release packaging emits separate archives for the desktop payload
+(`Loom-<versionId>-windows-x64.zip`), operator CLI (`Loom-CLI-<versionId>-windows-x64.zip`),
+and Plugin SDK (`Loom-Plugin-SDK-<versionId>-windows-x64.zip`), each with a matching
+`.sha256` sidecar verified by `scripts\verify-release.ps1`.
 
-Verification also rejects stale or extra root executables, mismatched CLI
-manifest/artifact metadata, ZIP payload drift, malformed sidecar content, and
-any file omitted from `checksums.sha256`. Keep the synthetic tamper contract
-green when changing release layout or packaging scripts.
+Verification rejects stale or extra root executables, mismatched CLI/SDK
+manifest metadata, ZIP payload drift, malformed sidecar content, and any file
+omitted from `checksums.sha256`. Keep the synthetic tamper contract green when
+changing release layout or packaging scripts.
 
-Docker follows a different, intentional server boundary. It remains
-daemon-first and keeps the CLI inside the image for operator scripts; it does
-not package the desktop shell.
+Docker follows a daemon-first server boundary (`web` or `api` edition) and keeps
+`loom` inside the image for operator scripts without packaging the Tauri shell.
 
 Do not commit generated packages, `target`, `node_modules`, desktop `dist`,
 runtime evidence, credentials, or local environment files.

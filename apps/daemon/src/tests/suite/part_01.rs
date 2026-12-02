@@ -1,37 +1,4 @@
 // Loom daemon tests fragment 1; included into the shared crate test module.
-use super::*;
-use base64::engine::general_purpose::STANDARD as BASE64;
-use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
-use std::fs;
-use std::io::{BufRead, Cursor, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc, Condvar, Mutex};
-use std::thread;
-use std::time::Duration;
-
-static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Take the process-wide test serialization lock, treating an earlier panic as no obstacle.
-///
-/// The mutex stops tests that mutate process-wide state — environment variables and the Otter canvas
-/// runtime — from running at the same time, and it carries no data that a
-/// panicking test could have left half-written. Poisoning is therefore the wrong signal here: the
-/// state each test depends on is state that test sets up itself, so the next holder of the lock is
-/// unaffected by whatever the previous one did before it panicked.
-///
-/// With `.expect(...)` at every site it was worse than merely wrong. One test panicking while holding
-/// the lock poisoned it for the rest of the run, so every later env-locked test failed on the poison
-/// rather than on anything of its own: a single flake was observed reporting as 38 or 39 simultaneous
-/// failures, which buries the one real fault in a wall of noise and makes a full-suite run useless as
-/// evidence. Recovering the guard from the poison keeps the failure count equal to the fault count.
-fn lock_ignoring_poison(
-    mutex: &'static std::sync::Mutex<()>,
-) -> std::sync::MutexGuard<'static, ()> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 #[cfg(windows)]
 #[test]
@@ -177,22 +144,6 @@ fn partial_request_can_read_a_bounded_refusal_without_a_reset() {
         elapsed < Duration::from_millis(500),
         "refusal drain exceeded its bounded grace: {elapsed:?}"
     );
-}
-
-fn otter_art_request(request_id: &str, node_id: &str, generation: u64) -> OtterArtExecuteRequest {
-    OtterArtExecuteRequest {
-        protocol_version: loom_protocol::HOOK_PROTOCOL_VERSION.to_owned(),
-        request_id: request_id.to_owned(),
-        node_id: node_id.to_owned(),
-        art_id: "neuro.official/art".to_owned(),
-        generation,
-        device_id: Some("device:local".to_owned()),
-        output_transports: vec![OtterTransportMode::SharedMemory],
-        inputs: BTreeMap::new(),
-        parameters: BTreeMap::new(),
-        disabled_parameters: Vec::new(),
-        deadline_at_ms: None,
-    }
 }
 
 #[test]

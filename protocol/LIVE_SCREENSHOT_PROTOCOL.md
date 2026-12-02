@@ -4,7 +4,7 @@
 
 `loom.surface.v1` remains the declarative UI/state protocol: `/v1/surfaces/stream` never carries video frame bytes or per-frame Base64. Live media flows over a dedicated binary WebSocket (`/v1/live/media` or `/v1/walls/live/media`) or negotiated same-host transport.
 
-This protocol does not establish runtime availability; clients must negotiate it. Public NAT relay is unavailable. Loopback WebSocket diagnostics are not physical two-device, WAN, or multi-screen acceptance. The local retention policy is not an external cloud audit.
+Clients negotiate runtime capabilities per session; public NAT relay is not part of `loom.live.v1`.
 
 ## Shared-Loom designated viewer
 

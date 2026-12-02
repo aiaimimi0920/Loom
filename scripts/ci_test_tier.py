@@ -72,20 +72,120 @@ LEAF_CRATE_CLAUSES = {
 }
 
 DAEMON_DOMAIN_PATTERNS = (
-    (("apps/daemon/src/otter_canvas/", "apps/daemon/src/runtime/otter_canvas", "apps/daemon/src/runtime/canvas_"), "otter_canvas|canvas"),
-    (("apps/daemon/src/otter_locale/", "apps/daemon/src/otter_shortcuts/", "apps/daemon/src/otter_sync", "apps/daemon/src/terminal_relay"), "otter_locale|otter_shortcut|otter_sync|relay|m4_outbound_mcp"),
-    (("apps/daemon/src/surface_", "apps/daemon/src/runtime/surface_"), "surface"),
-    (("apps/daemon/src/projection", "apps/daemon/src/offline_peers/", "apps/daemon/src/runtime/projection_"), "projection|offline_|wall"),
-    (("apps/daemon/src/naccount/", "apps/daemon/src/cloud_relay", "apps/daemon/src/mcp_share", "apps/daemon/src/runtime/mcp_"), "account_login|cloud_|mcp|m4_outbound_mcp"),
-    (("apps/daemon/src/ai_gateway",), "ai_gateway|gateway"),
-    (("apps/daemon/src/local_art/", "apps/daemon/src/runtime/otter_art_"), "local_art|otter_bridge"),
-    (("apps/daemon/src/lan_http", "apps/daemon/src/connection_policy", "apps/daemon/src/runtime/device_", "apps/daemon/src/runtime/otter_connection"), "device_|otter_connection|lan_|m4_outbound_mcp|live_media_device"),
+    (
+        (
+            "apps/daemon/src/otter_canvas/",
+            "apps/daemon/src/runtime/otter_canvas",
+            "apps/daemon/src/runtime/otter_live_",
+            "apps/daemon/src/runtime/canvas_",
+            "apps/daemon/src/tests/otter_canvas_",
+            "apps/daemon/src/tests/otter_live_",
+        ),
+        "otter_canvas|otter_live|canvas",
+    ),
+    (
+        (
+            "apps/daemon/src/otter_locale/",
+            "apps/daemon/src/otter_shortcuts/",
+            "apps/daemon/src/otter_sync",
+            "apps/daemon/src/terminal_relay",
+        ),
+        "otter_locale|otter_shortcut|otter_sync|relay|m4_outbound_mcp",
+    ),
+    (
+        (
+            "apps/daemon/src/surface_",
+            "apps/daemon/src/runtime/surface_",
+        ),
+        "surface",
+    ),
+    (
+        (
+            "apps/daemon/src/projection",
+            "apps/daemon/src/offline_peers/",
+            "apps/daemon/src/runtime/projection_",
+            "apps/daemon/src/tests/projection_",
+            "apps/daemon/src/tests/offline_",
+        ),
+        "projection|offline_|wall",
+    ),
+    (
+        (
+            "apps/daemon/src/wall_store/",
+            "apps/daemon/src/runtime/wall_",
+            "apps/daemon/src/lan_http_wall",
+            "apps/daemon/src/tests/wall_",
+            "apps/daemon/src/tests/tile_",
+        ),
+        "wall|tile_",
+    ),
+    (
+        (
+            "apps/daemon/src/runtime/live_",
+            "apps/daemon/src/lan_http_live",
+            "apps/daemon/src/tests/live_",
+        ),
+        "live_|tile_live",
+    ),
+    (
+        (
+            "apps/daemon/src/naccount/",
+            "apps/daemon/src/account_login",
+            "apps/daemon/src/connected_users",
+            "apps/daemon/src/hosted_accounts/",
+            "apps/daemon/src/cloud_relay",
+            "apps/daemon/src/mcp_share",
+            "apps/daemon/src/runtime/mcp_",
+            "apps/daemon/src/runtime/settings_mcp_",
+            "apps/daemon/src/asset_library/",
+            "apps/daemon/src/runtime/asset_library_",
+            "apps/daemon/src/runtime/unified_store_",
+            "apps/daemon/src/runtime/art_store_",
+            "apps/daemon/src/runtime/publisher_",
+        ),
+        "account_login|hosted_account|connected_user|asset_library|unified_store|cloud_|mcp|m4_outbound_mcp|publisher",
+    ),
+    (
+        (
+            "apps/daemon/src/ai_gateway",
+            "apps/daemon/src/runtime/ai_gateway_",
+        ),
+        "ai_gateway|gateway",
+    ),
+    (
+        (
+            "apps/daemon/src/runtime/management_ui_",
+            "apps/daemon/src/tests/management_ui_",
+        ),
+        "management_ui",
+    ),
+    (
+        (
+            "apps/daemon/src/local_art/",
+            "apps/daemon/src/runtime/otter_art_",
+            "apps/daemon/src/tests/local_art_",
+        ),
+        "local_art|otter_bridge",
+    ),
+    (
+        (
+            "apps/daemon/src/lan_http",
+            "apps/daemon/src/lan_listener",
+            "apps/daemon/src/connection_discovery",
+            "apps/daemon/src/connection_policy",
+            "apps/daemon/src/runtime/device_",
+            "apps/daemon/src/runtime/otter_connection",
+        ),
+        "device_|otter_connection|lan_|m4_outbound_mcp|live_media_device",
+    ),
 )
 
 
 def normalize_path(raw):
-    text = raw.lstrip("\ufeff").strip().replace("\\", "/").lstrip("./")
-    return text
+    text = raw.lstrip("\ufeff").strip().replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    return text.lstrip("/")
 
 
 def is_documentation(path):

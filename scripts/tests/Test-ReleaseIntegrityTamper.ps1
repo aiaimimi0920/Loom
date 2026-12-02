@@ -220,9 +220,6 @@ function New-IntegrityFixture {
         @{ path = "sdk/capability/templates/typescript/runtime.ts"; content = "export {};" },
         @{ path = "docs/plugin-development.md"; content = "development" },
         @{ path = "docs/plugin-security.md"; content = "security" },
-        @{ path = "docs/plugin-permissions.md"; content = "permissions" },
-        @{ path = "docs/plugin-signing-and-trust.md"; content = "signing" },
-        @{ path = "docs/plugin-migration.md"; content = "migration" },
         @{ path = "docs/release-provenance.md"; content = "provenance" }
     )
     New-FixtureZip -PackageDir $packageDir -RelativeZipPath $pluginSdkZipRelative -Entries $pluginSdkEntries

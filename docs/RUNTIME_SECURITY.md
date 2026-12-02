@@ -1,6 +1,6 @@
 # Loom Runtime Security Boundaries
 
-This document consolidates the daemon HTTP request-body admission rules, native image workflow resource budgets, and Linux managed-process containment guarantees. For plugin manifest permissions, signing, and trust policies, see [plugin security](plugin-security.md), [plugin permissions](plugin-permissions.md), and [plugin signing and trust](plugin-signing-and-trust.md).
+This document consolidates the daemon HTTP request-body admission rules, native image workflow resource budgets, and Linux managed-process containment guarantees. For plugin manifest permissions, Ed25519 signing, `CredentialStore`, and trust policies, see [plugin security, permissions, and trust](plugin-security.md).
 
 ## 1. HTTP request-body admission
 

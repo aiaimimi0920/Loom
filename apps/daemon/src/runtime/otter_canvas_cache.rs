@@ -96,7 +96,8 @@ fn load_active_otter_canvas_document() -> Result<Arc<otter_canvas::OtterCanvasDo
         .lock()
         .map_err(|_| anyhow::anyhow!("Otter live snapshot lock poisoned"))?;
     let persisted_base = if let Some(snapshot) = live.get(HOOK_LIVE_WORKFLOW_ID) {
-        let disk_is_newer = session_path.is_file()
+        let disk_is_newer = snapshot.source_path == session_path
+            && session_path.is_file()
             && fs::read_to_string(&session_path)
                 .ok()
                 .and_then(|text| serde_json::from_str::<Value>(&text).ok())

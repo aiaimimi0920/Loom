@@ -1,4 +1,4 @@
-// libaria2 的 C ABI 边界；调用方必须在同一个专用线程串行调用。
+// C ABI boundary for libaria2; callers must serialize invocations on one dedicated thread.
 #include <aria2/aria2.h>
 #include <cstdint>
 #include <memory>
@@ -51,8 +51,8 @@ extern "C" __declspec(dllexport) void loom_aria2_close() noexcept {
   }
 }
 
-// 回调返回 0=继续、1=取消、2=暂停；暂停后返回 0 即恢复。
-// 返回 0=完成、1=取消、负数=失败。C++ 异常绝不越过 Rust FFI 边界。
+// Progress callback returns 0=continue, 1=cancel, 2=pause; returning 0 while paused resumes.
+// Function returns 0=completed, 1=cancelled, negative=failed. C++ exceptions never cross Rust FFI.
 extern "C" __declspec(dllexport) int loom_aria2_download(
     const char *url, const char *directory, Progress progress,
     void *context) noexcept {
@@ -105,7 +105,7 @@ extern "C" __declspec(dllexport) int loom_aria2_download(
       auto completed = handle->getCompletedLength();
       auto speed = handle->getDownloadSpeed();
       aria2::deleteDownloadHandle(handle);
-      // handle 不能跨越下一次 run 存活。
+      // The download handle must not outlive the next run iteration.
       int control =
           progress(context, total < 0 ? 0 : total,
                    completed < 0 ? 0 : completed, speed < 0 ? 0 : speed);

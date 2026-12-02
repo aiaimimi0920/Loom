@@ -4,12 +4,12 @@ Loom is an independent Rust workspace and daemon-first personal/home control hub
 
 ## System boundaries
 
-- **Loom (`loom-daemon` and workspace crates)**: owns Art, Framework, Capability Plugin, and MCP server package lifecycles; outbound MCP server exposure (`/mcp` and `loom mcp-stdio`); Otter workflow synchronization, hybrid cross-end workflow relay, live streams, QR/peer projection, and Tile Walls; companion application configuration ownership; durable SQLite run/event evidence; and global AI Gateway relay calls. Cloud Relay configuration is reserved; cloud transport is not implemented.
+- **Loom (`loom-daemon` and workspace crates)**: owns Art, Framework, Capability Plugin, and MCP server package lifecycles; unified Hosted Accounts vault and MCP credential broker (`/v1/hosted-accounts/*`); outbound MCP server exposure (`/mcp` and `loom mcp-stdio`); Otter workflow synchronization, hybrid cross-end workflow relay, Live Otter Canvas projection, live streams, QR/peer projection, and Virtual Screens / Tile Walls; companion application configuration ownership; durable SQLite run/event evidence; and global AI Gateway relay calls. Cloud Relay configuration is reserved; cloud transport is not implemented.
 - **Neuro Gateway**: owns hosted model-provider routing, upstream credentials, quota accounting, and provider adapters. Loom forwards OpenAI-compatible requests via `loom_gateway` without embedding upstream provider secrets in capability child processes.
-- **NAccount & Neuro Platform**: own user authentication (`https://naccount-auth.aiaimimi.com`), AssetLibrary cloud package distribution (`https://assetlibrary.aiaimimi.com`), and central QR projection v2 coordination.
+- **NAccount & Neuro Platform**: own user authentication (`https://naccount-auth.aiaimimi.com`), Trove / AssetLibrary cloud package distribution (`https://assetlibrary.aiaimimi.com`), cloud Hosted Accounts sync, and central QR projection v2 coordination.
 - **Otter**: owns foreground desktop screen capture, canvas UI interaction, local `otter.art.v1` QuickJS execution under Loom-issued Ed25519 grants, and physical Tile display rendering.
 
-Loom enforces canonical-only wire contracts and publisher-qualified package layouts (`publisher/id`). Persisted daemon settings (`<control-plane>/settings/settings.json`) use canonical `snake_case`, while Tauri/Web DTOs use `camelCase` at the UI boundary. Historical NeuroLoom/ArtLoom migration mappings remain archived in Git (`ade6992:docs/MIGRATION_MAP.md` and `cleanup-base-20260928`).
+Loom enforces canonical-only wire contracts and publisher-qualified package layouts (`publisher/id`). Persisted daemon settings (`<control-plane>/settings/settings.json`) use canonical `snake_case`, while Tauri/Web DTOs use `camelCase` at the UI boundary.
 
 ## Editions and deployment topologies
 
@@ -43,7 +43,7 @@ The Tauri shell supports **local** sidecar and **remote HTTP** profiles. Native 
 - `loom_native_image`, `loom_image_io`, & `loom_shared_image`: bounded `core.image.*` operators, PNG validation/transcoding, and local shared-memory/file image transport.
 - `loom_otter_bridge` & `loom_local_channel`: native-only TLS 1.3 loopback WebSocket transport with pinned per-start certificates, private discovery manifests, and exporter-bound connection proofs.
 - `loom_projection`: central and peer-to-peer QR Projection v2 state machines and Iroh/HTTPS transport coordination.
-- `loom_ocr`: RapidOCR/PP-OCR ONNX inference, CTC timestep span alignment, conservative text/list-dash rescue, QR/barcode decoding (`rxing`), and golden-dataset quality evaluation (see [OCR contract](OCR_CONTRACT.md)).
+- `loom_ocr`: RapidOCR/PP-OCR ONNX inference, CTC timestep span alignment, conservative text/list-dash rescue, QR/barcode decoding (`rxing`), and golden-dataset quality evaluation (see [official capabilities](OFFICIAL_CAPABILITIES.md)).
 - `loom_perf`: monotonic timing and bounded diagnostic helpers.
 
 ### Applications (`apps/`)

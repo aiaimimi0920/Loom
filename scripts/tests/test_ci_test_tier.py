@@ -31,6 +31,8 @@ class CiTestTierTests(unittest.TestCase):
         ]:
             plan = mod.classify_paths([path])
             self.assertEqual(plan["tier"], "full", f"expected full tier for {path}")
+            if path == ".github/workflows/ci.yml":
+                self.assertEqual(plan["reason"], "shared-or-build-input:.github/workflows/ci.yml")
             self.assertTrue(plan["run_rust_workspace"])
             self.assertTrue(plan["run_plugin_security"])
             self.assertTrue(plan["run_linux"])
@@ -63,6 +65,25 @@ class CiTestTierTests(unittest.TestCase):
         self.assertFalse(plan["run_plugin_security"])
         self.assertIn("package(loom_core)", plan["filter"])
         self.assertIn("otter_locale", plan["filter"])
+
+    def test_newly_mapped_daemon_domains_stay_in_slim_without_plugin_sdk_vm(self):
+        cases = [
+            ("apps/daemon/src/runtime/otter_live_chrome_links.rs", "otter_live"),
+            ("apps/daemon/src/wall_store/layout.rs", "wall|tile_"),
+            ("apps/daemon/src/runtime/live_session_routes.rs", "live_|tile_live"),
+            ("apps/daemon/src/hosted_accounts/routes.rs", "hosted_account"),
+            ("apps/daemon/src/asset_library/install.rs", "asset_library"),
+            ("apps/daemon/src/runtime/management_ui_routes.rs", "management_ui"),
+        ]
+        for path, expected_token in cases:
+            with self.subTest(path=path):
+                plan = mod.classify_paths([path])
+                self.assertEqual(plan["tier"], "slim")
+                self.assertTrue(plan["run_rust_workspace"])
+                self.assertFalse(plan["run_desktop_ui"])
+                self.assertFalse(plan["run_tauri"])
+                self.assertFalse(plan["run_plugin_sdk"])
+                self.assertIn(expected_token, plan["filter"])
 
     def test_fifth_release_milestone_forces_full_suite(self):
         tags = ["V0.1.0", "V0.1.1", "V0.2.0", "V0.2.1"]

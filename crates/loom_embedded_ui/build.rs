@@ -2,7 +2,6 @@
 
 use std::env;
 use std::fs;
-use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 fn content_type_for(relative: &str) -> &'static str {
@@ -40,10 +39,16 @@ fn content_type_for(relative: &str) -> &'static str {
     }
 }
 
-fn collect_files(root: &Path, current: &Path, out: &mut Vec<(String, PathBuf)>) {
+fn collect_files(
+    root: &Path,
+    current: &Path,
+    dirs: &mut Vec<PathBuf>,
+    out: &mut Vec<(String, PathBuf)>,
+) {
     let Ok(entries) = fs::read_dir(current) else {
         return;
     };
+    dirs.push(current.to_path_buf());
     let mut sorted = entries.filter_map(Result::ok).collect::<Vec<_>>();
     sorted.sort_by_key(|entry| entry.file_name());
     for entry in sorted {
@@ -63,7 +68,7 @@ fn collect_files(root: &Path, current: &Path, out: &mut Vec<(String, PathBuf)>) 
                 // Skip nested `dist/web` when scanning `dist` directly.
                 continue;
             }
-            collect_files(root, &path, out);
+            collect_files(root, &path, dirs, out);
         } else if file_type.is_file() {
             let rel = path
                 .strip_prefix(root)
@@ -87,25 +92,29 @@ fn collect_files(root: &Path, current: &Path, out: &mut Vec<(String, PathBuf)>) 
 fn resolve_dist_dir(repo_root: &Path) -> Option<PathBuf> {
     if let Some(explicit) = env::var_os("LOOM_EMBEDDED_UI_DIST_DIR").filter(|v| !v.is_empty()) {
         let dir = PathBuf::from(explicit);
-        watch_candidate(&dir);
-        if dir.join("index.html").is_file() {
-            return Some(dir);
+        if dir.is_dir() {
+            println!("cargo:rerun-if-changed={}", dir.display());
         }
-        return None;
+        return dir.join("index.html").is_file().then_some(dir);
     }
+    // Do not watch `apps/desktop` or `apps/desktop/dist` when `dist/web` is absent:
+    // Tauri desktop builds (`rsbuild build`) rewrite `apps/desktop/dist` and would
+    // otherwise invalidate `loom_embedded_ui` + `loom-daemon` on every release/dev build.
     let candidate = repo_root.join("apps/desktop/dist/web");
-    watch_candidate(&candidate);
     candidate.join("index.html").is_file().then_some(candidate)
 }
 
-fn watch_candidate(path: &Path) {
-    // Watching the nearest existing parent detects the first frontend build too.
-    if let Some(existing) = path.ancestors().find(|candidate| candidate.is_dir()) {
-        println!("cargo:rerun-if-changed={}", existing.display());
+fn write_if_changed(path: &Path, content: &str) {
+    if let Ok(existing) = fs::read_to_string(path) {
+        if existing == content {
+            return;
+        }
     }
+    fs::write(path, content).expect("write generated embedded UI source");
 }
 
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=LOOM_EMBEDDED_UI_DIST_DIR");
     println!("cargo:rerun-if-env-changed=LOOM_REQUIRE_PREBUILT_WEB_UI");
 
@@ -122,20 +131,25 @@ fn main() {
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
     let generated_path = out_dir.join("loom_embedded_ui_assets.rs");
-    let mut file = fs::File::create(&generated_path).expect("create generated embedded UI source");
+    let mut rendered = String::new();
 
     if let Some(dist_dir) = resolve_dist_dir(repo_root) {
         let canonical_dist = fs::canonicalize(&dist_dir).unwrap_or(dist_dir);
-        println!("cargo:rerun-if-changed={}", canonical_dist.display());
+        let mut dirs = Vec::new();
         let mut assets = Vec::new();
-        collect_files(&canonical_dist, &canonical_dist, &mut assets);
+        collect_files(&canonical_dist, &canonical_dist, &mut dirs, &mut assets);
+        for dir in &dirs {
+            println!("cargo:rerun-if-changed={}", dir.display());
+        }
+        for (_, abs_path) in &assets {
+            println!("cargo:rerun-if-changed={}", abs_path.display());
+        }
         assert!(
             assets.iter().any(|(rel, _)| rel == "index.html"),
             "embedded Web UI dist directory is missing index.html"
         );
-        writeln!(file, "pub const PREBUILT_BUNDLE: bool = true;").expect("write const");
-        writeln!(file, "pub static ASSETS: &[(&str, &str, bool, &[u8])] = &[")
-            .expect("write header");
+        rendered.push_str("pub const PREBUILT_BUNDLE: bool = true;\n");
+        rendered.push_str("pub static ASSETS: &[(&str, &str, bool, &[u8])] = &[\n");
         for (rel, abs_path) in &assets {
             let escaped_abs = abs_path
                 .to_string_lossy()
@@ -143,13 +157,11 @@ fn main() {
                 .replace('"', "\\\"");
             let mime = content_type_for(rel);
             let immutable = rel.starts_with("static/") && !rel.ends_with(".html");
-            writeln!(
-                file,
-                "    ({rel:?}, {mime:?}, {immutable}, include_bytes!(\"{escaped_abs}\")),"
-            )
-            .expect("write asset row");
+            rendered.push_str(&format!(
+                "    ({rel:?}, {mime:?}, {immutable}, include_bytes!(\"{escaped_abs}\")),\n"
+            ));
         }
-        writeln!(file, "];").expect("write footer");
+        rendered.push_str("];\n");
     } else {
         if require_prebuilt {
             panic!(
@@ -166,12 +178,12 @@ fn main() {
             "run <code>npm run build:web</code> in <code>apps/desktop</code> and rebuild <code>loom-daemon</code>.</p>",
             "</body></html>"
         );
-        writeln!(file, "pub const PREBUILT_BUNDLE: bool = false;").expect("write const");
-        writeln!(
-            file,
-            "pub static ASSETS: &[(&str, &str, bool, &[u8])] = &[(\"index.html\", \"text/html; charset=utf-8\", false, {:?}.as_bytes())];",
+        rendered.push_str("pub const PREBUILT_BUNDLE: bool = false;\n");
+        rendered.push_str(&format!(
+            "pub static ASSETS: &[(&str, &str, bool, &[u8])] = &[(\"index.html\", \"text/html; charset=utf-8\", false, {:?}.as_bytes())];\n",
             fallback_html
-        )
-        .expect("write fallback");
+        ));
     }
+
+    write_if_changed(&generated_path, &rendered);
 }

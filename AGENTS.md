@@ -88,12 +88,14 @@ approver, review date, and protecting tests. An agent must not invent approval.
   after the slice compiles cleanly, and reuse the built test binary in
   `target/debug/deps/` when running additional filters on unchanged Rust source.
   For `loom-daemon` submodule iteration, pass
-  `--no-default-features --features runtime-defaults,scoped-tests` to skip
-  linking the embedded Web bundle and the 65-file crate-level HTTP suite while
+  `--no-default-features --features runtime-defaults,scoped-tests` (or a domain
+  slice such as `test-canvas`, `test-live`, `test-wall`, `test-projection`,
+  `test-art`, `test-cloud`, or `test-suite` via `.\scripts\Invoke-LoomFastCheck.ps1`)
+  to skip linking the embedded Web bundle and unrelated HTTP suites while
   keeping default unflagged `cargo nextest` / CI runs covering 100% of tests.
   Use `.config/nextest.toml` (`cargo nextest run --locked --workspace --config-file .config/nextest.toml`)
-  for process-isolated parallel test execution and `python scripts/ci_test_tier.py --local-diff`
-  to inspect the diff-scoped `slim` / `full` CI tier.
+  for process-isolated parallel test execution and `.\scripts\Invoke-LoomSlimTests.ps1`
+  (`python scripts/ci_test_tier.py --local-diff`) to run the diff-scoped `slim` / `full` tier.
 - Keep one Cargo writer per checkout and reuse `target/` incremental caches; never
   create disposable cold `CARGO_TARGET_DIR` directories in `linshi/` or poll
   terminals in tight `sleep` / `write_stdin` loops.

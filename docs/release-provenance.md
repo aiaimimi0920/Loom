@@ -60,6 +60,6 @@ Formal manifests must record `gitDirty=false`, `sourceGitDirty=false`, and `sour
 - Trusted repository verification fetches the draft by exact release ID, confirms asset completeness, byte counts, and streaming SHA-256 digests, and only then flips `draft` to `false`.
 - `.github/workflows/release-recovery.yml` opens or updates a tracking issue on failed tag runs and permits at most one automatic failed-job rerun strictly for transient infrastructure steps (checkout, toolchain setup, cache, or read-only preflight)—never for security, compile, test, smoke, or digest mismatches.
 
-## Joint release acceptance
+## Cross-product release qualification
 
-Before claiming full cross-product Otter + Loom joint release acceptance, retain commit-bound evidence for clean-source builds in both repositories, strict effective-code-line compliance, OSV dependency scans, packaged `verify-release.ps1 -RunSmoke -RequireCleanSource`, native Otter Surface/Bridge runs, and any applicable [Tile Wall multi-machine checks](TILE_WALL.md). Dirty worktree candidates remain local diagnostic evidence and never substitute for a clean formal release.
+For coordinated Otter + Loom releases, retain commit-bound evidence for clean-source builds in both repositories, strict effective-code-line compliance, OSV dependency scans, packaged `verify-release.ps1 -RunSmoke -RequireCleanSource`, native Otter Surface/Bridge runs, and applicable [Tile Wall protocol checks](../protocol/WALL_PROTOCOL.md). Dirty worktree candidates (`-DevelopmentOnly`) remain local diagnostic builds and never substitute for a clean formal release.

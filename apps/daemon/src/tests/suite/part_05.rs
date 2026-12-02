@@ -1,41 +1,4 @@
 // Loom daemon tests fragment 5; included into the shared crate test module.
-fn art_package_zip(id: &str, version: &str, payload: &[u8]) -> Vec<u8> {
-    let manifest = serde_json::json!({
-        "id": id,
-        "name": "Daemon package Art",
-        "description": "daemon package integrity fixture",
-        "enabled": true,
-        "execution": { "type": "framework_art", "framework": "process" },
-        "metadata": {
-            "dependencies": { "framework": "process" },
-            "art": { "qualifiedId": format!("publisher.test/{id}") },
-            "packageSecurity": {
-                "version": version,
-                "publisher": { "id": "publisher.test", "name": "Publisher Test" }
-            }
-        }
-    });
-    let mut bytes = Vec::new();
-    {
-        let mut writer = zip::ZipWriter::new(Cursor::new(&mut bytes));
-        let options: zip::write::SimpleFileOptions = zip::write::FileOptions::default();
-        writer.start_file("manifest.json", options).unwrap();
-        writer
-            .write_all(serde_json::to_string(&manifest).unwrap().as_bytes())
-            .unwrap();
-        writer.start_file("bin/tool.exe", options).unwrap();
-        writer.write_all(payload).unwrap();
-        writer.start_file("art.runtime.json", options).unwrap();
-        writer
-                .write_all(
-                    br#"{"protocolVersion":"loom.art.runtime.v1","entry":{"command":"bin/tool.exe","args":[]}}"#,
-                )
-                .unwrap();
-        writer.finish().unwrap();
-    }
-    bytes
-}
-
 fn workflow_art_package_zip(id: &str, workflow_id: &str) -> Vec<u8> {
     let manifest = serde_json::json!({
         "id": id,
@@ -63,76 +26,6 @@ fn workflow_art_package_zip(id: &str, workflow_id: &str) -> Vec<u8> {
         writer.start_file("workflow.yaml", options).unwrap();
         writer
             .write_all(b"name: Package Flow\nnodes: []\n")
-            .unwrap();
-        writer.finish().unwrap();
-    }
-    bytes
-}
-
-fn surface_art_package_zip(id: &str, version: &str, scene: &Value, instance_mode: &str) -> Vec<u8> {
-    let manifest = serde_json::json!({
-        "id": id,
-        "name": "Surface package Art",
-        "description": "declarative Surface fixture",
-        "enabled": true,
-        "execution": { "type": "framework_art", "framework": "process" },
-        "metadata": {
-            "dependencies": { "framework": "process" },
-            "art": { "qualifiedId": format!("publisher.test/{id}") },
-            "packageSecurity": {
-                "version": version,
-                "publisher": { "id": "publisher.test", "name": "Publisher Test" }
-            },
-            "capabilities": {
-                "surface": {
-                    "protocolVersion": "loom.surface.v1",
-                    "apiVersion": "1.0",
-                    "instanceMode": instance_mode,
-                    "variants": [{
-                        "runtime": "declarative",
-                        "entry": "surface/main.json"
-                    }],
-                    "views": [{
-                        "id": "full",
-                        "label": "Full",
-                        "fullSize": { "width": 640, "height": 480 }
-                    }],
-                    "defaultViewId": "full",
-                    "requiredNodes": ["column", "text", "button"],
-                    "actions": [{
-                        "id": "refresh_price",
-                        "risk": "low",
-                        "offlinePolicy": "reject",
-                        "concurrency": "replace_latest",
-                        "idempotent": true,
-                        "confirmation": false,
-                        "cancelable": true,
-                        "timeoutMs": 5000,
-                        "progress": true
-                    }]
-                }
-            }
-        }
-    });
-    let mut bytes = Vec::new();
-    {
-        let mut writer = zip::ZipWriter::new(Cursor::new(&mut bytes));
-        let options: zip::write::SimpleFileOptions = zip::write::FileOptions::default();
-        writer.start_file("manifest.json", options).unwrap();
-        writer
-            .write_all(serde_json::to_string(&manifest).unwrap().as_bytes())
-            .unwrap();
-        writer.start_file("bin/tool.exe", options).unwrap();
-        writer.write_all(b"surface-fixture").unwrap();
-        writer.start_file("art.runtime.json", options).unwrap();
-        writer
-                .write_all(
-                    br#"{"protocolVersion":"loom.art.runtime.v1","entry":{"command":"bin/tool.exe","args":[]}}"#,
-                )
-                .unwrap();
-        writer.start_file("surface/main.json", options).unwrap();
-        writer
-            .write_all(serde_json::to_string(scene).unwrap().as_bytes())
             .unwrap();
         writer.finish().unwrap();
     }

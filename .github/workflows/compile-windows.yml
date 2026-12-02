@@ -16,6 +16,8 @@ jobs:
   compile:
     name: Compile Windows executables without packaging
     runs-on: windows-latest
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     defaults:
       run:
         working-directory: Project/Loom

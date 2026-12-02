@@ -1,15 +1,4 @@
-<# Owns one release-script responsibility. #>
-
-function New-LoomArchiveStage {
-    param([Parameter(Mandatory = $true)][string]$Prefix)
-
-    $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()).TrimEnd("\", "/")
-    Assert-LoomPathHasNoReparsePoints -RootPath $tempRoot -Path $tempRoot
-    $stage = Join-Path $tempRoot ($Prefix + [Guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Path $stage | Out-Null
-    Assert-LoomPathHasNoReparsePoints -RootPath $tempRoot -Path $stage
-    return $stage
-}
+<# Owns one release-script responsibility: deterministic streaming ZIP archive creation. #>
 
 function Remove-LoomArchiveStage {
     param([Parameter(Mandatory = $true)][string]$Stage)
@@ -43,22 +32,92 @@ function Remove-LoomArchiveStage {
     }
 }
 
-function Copy-LoomArchiveInput {
+function Write-LoomZipArchive {
     param(
-        [Parameter(Mandatory = $true)][string]$Source,
-        [Parameter(Mandatory = $true)][string]$Stage,
-        [Parameter(Mandatory = $true)][string]$RelativePath
+        [Parameter(Mandatory = $true)][string]$ZipPath,
+        [Parameter(Mandatory = $true)][object[]]$Entries
     )
 
-    if (-not (Test-Path -LiteralPath $Source -PathType Leaf)) {
-        throw "Required Loom archive input is missing: $Source"
+    Add-Type -AssemblyName System.IO.Compression
+    $resolvedZipPath = [System.IO.Path]::GetFullPath($ZipPath)
+    $parentDir = Split-Path -Parent $resolvedZipPath
+    New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
+    Assert-LoomPathHasNoReparsePoints -RootPath $parentDir -Path $parentDir
+
+    $seenEntries = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $validated = [System.Collections.Generic.List[object]]::new()
+    foreach ($item in @($Entries)) {
+        $sourcePath = [System.IO.Path]::GetFullPath([string]$item.source)
+        if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
+            throw "Required Loom archive input is missing: $sourcePath"
+        }
+        $trustedRoot = if ($null -ne $item.PSObject.Properties["root"] -and -not [string]::IsNullOrWhiteSpace([string]$item.root)) {
+            [System.IO.Path]::GetFullPath([string]$item.root)
+        }
+        else {
+            Split-Path -Parent $sourcePath
+        }
+        Assert-LoomPathHasNoReparsePoints -RootPath $trustedRoot -Path $sourcePath
+        $safeRelative = Assert-LoomSafeRelativePath -RelativePath ([string]$item.relativePath)
+        if (-not $seenEntries.Add($safeRelative)) {
+            throw "Duplicate Loom archive entry: $safeRelative"
+        }
+        $zipEntryName = $safeRelative.Replace("\", "/")
+        $validated.Add([pscustomobject]@{
+            Source = $sourcePath
+            EntryName = $zipEntryName
+            Extension = [System.IO.Path]::GetExtension($safeRelative)
+        })
     }
-    $target = Resolve-LoomPackageRelativePath -PackageDir $Stage -RelativePath $RelativePath
-    $parent = Split-Path -Parent $target
-    New-Item -ItemType Directory -Path $parent -Force | Out-Null
-    Assert-LoomPathHasNoReparsePoints -RootPath $Stage -Path $parent
-    Copy-LoomLockedFile -Source $Source -Destination $target
-    Assert-LoomPathHasNoReparsePoints -RootPath $Stage -Path $target
+
+    $fixedTimestamp = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+    $zipStream = [System.IO.FileStream]::new(
+        $resolvedZipPath,
+        [System.IO.FileMode]::CreateNew,
+        [System.IO.FileAccess]::ReadWrite,
+        [System.IO.FileShare]::None,
+        64KB
+    )
+    $archive = $null
+    try {
+        $archive = [System.IO.Compression.ZipArchive]::new(
+            $zipStream,
+            [System.IO.Compression.ZipArchiveMode]::Create,
+            $false
+        )
+        foreach ($record in ($validated | Sort-Object EntryName)) {
+            # Nested signed package ZIPs are already deflate-compressed; store them directly to avoid double compression.
+            $level = if ([string]::Equals([string]$record.Extension, ".zip", [System.StringComparison]::OrdinalIgnoreCase)) {
+                [System.IO.Compression.CompressionLevel]::NoCompression
+            }
+            else {
+                [System.IO.Compression.CompressionLevel]::Optimal
+            }
+            $entry = $archive.CreateEntry([string]$record.EntryName, $level)
+            $entry.LastWriteTime = $fixedTimestamp
+            $inputStream = [System.IO.FileStream]::new(
+                [string]$record.Source,
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::Read,
+                [System.IO.FileShare]::Read,
+                64KB,
+                [System.IO.FileOptions]::SequentialScan
+            )
+            $entryStream = $null
+            try {
+                $entryStream = $entry.Open()
+                $inputStream.CopyTo($entryStream, 65536)
+            }
+            finally {
+                if ($null -ne $entryStream) { $entryStream.Dispose() }
+                $inputStream.Dispose()
+            }
+        }
+    }
+    finally {
+        if ($null -ne $archive) { $archive.Dispose() }
+        $zipStream.Dispose()
+    }
 }
 
 function New-PayloadZip {
@@ -71,43 +130,41 @@ function New-PayloadZip {
     $packageDir = Resolve-LoomPackageRelativePath -PackageDir $Destination -RelativePath "packages"
     New-Item -ItemType Directory -Path $packageDir -Force | Out-Null
     Assert-LoomPathHasNoReparsePoints -RootPath $Destination -Path $packageDir
-    $stage = New-LoomArchiveStage -Prefix "loom-package-"
-    try {
-        foreach ($record in $PayloadRecords) {
-            $relativePath = Assert-LoomSafeRelativePath -RelativePath ([string]$record.path)
-            $source = Resolve-LoomPackageRelativePath -PackageDir $Destination -RelativePath $relativePath
-            Assert-LoomPathHasNoReparsePoints -RootPath $Destination -Path $source
-            Copy-LoomArchiveInput -Source $source -Stage $stage -RelativePath $relativePath
+
+    $entries = foreach ($record in $PayloadRecords) {
+        $relativePath = Assert-LoomSafeRelativePath -RelativePath ([string]$record.path)
+        $source = Resolve-LoomPackageRelativePath -PackageDir $Destination -RelativePath $relativePath
+        [pscustomobject]@{
+            root = $Destination
+            source = $source
+            relativePath = $relativePath
         }
-        $zipName = "Loom-$ResolvedVersionId-$targetName.zip"
-        $zipPath = Resolve-LoomPackageRelativePath -PackageDir $packageDir -RelativePath $zipName
-        Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -CompressionLevel Optimal
-        $zipDigest = Get-LoomFileDigest -Path $zipPath
-        $zipHash = $zipDigest.sha256
-        $zipShaPath = "$zipPath.sha256"
-        Write-Ascii -Path $zipShaPath -Value "$zipHash  $zipName`r`n"
-        $sidecarDigest = Get-LoomFileDigest -Path $zipShaPath
-        return @(
-            [ordered]@{
-                kind = "desktop-zip"
-                role = "desktop"
-                name = $zipName
-                path = "packages\$zipName"
-                bytes = [int64]$zipDigest.bytes
-                sha256 = $zipHash
-            }
-            [ordered]@{
-                kind = "zip-sha256"
-                name = "$zipName.sha256"
-                path = "packages\$zipName.sha256"
-                bytes = [int64]$sidecarDigest.bytes
-                sha256 = $sidecarDigest.sha256
-            }
-        )
     }
-    finally {
-        Remove-LoomArchiveStage -Stage $stage
-    }
+    $zipName = "Loom-$ResolvedVersionId-$targetName.zip"
+    $zipPath = Resolve-LoomPackageRelativePath -PackageDir $packageDir -RelativePath $zipName
+    Write-LoomZipArchive -ZipPath $zipPath -Entries @($entries)
+    $zipDigest = Get-LoomFileDigest -Path $zipPath
+    $zipHash = $zipDigest.sha256
+    $zipShaPath = "$zipPath.sha256"
+    Write-Ascii -Path $zipShaPath -Value "$zipHash  $zipName`r`n"
+    $sidecarDigest = Get-LoomFileDigest -Path $zipShaPath
+    return @(
+        [ordered]@{
+            kind = "desktop-zip"
+            role = "desktop"
+            name = $zipName
+            path = "packages\$zipName"
+            bytes = [int64]$zipDigest.bytes
+            sha256 = $zipHash
+        }
+        [ordered]@{
+            kind = "zip-sha256"
+            name = "$zipName.sha256"
+            path = "packages\$zipName.sha256"
+            bytes = [int64]$sidecarDigest.bytes
+            sha256 = $sidecarDigest.sha256
+        }
+    )
 }
 
 function New-CliZip {
@@ -120,42 +177,40 @@ function New-CliZip {
     $packageDir = Resolve-LoomPackageRelativePath -PackageDir $Destination -RelativePath "packages"
     New-Item -ItemType Directory -Path $packageDir -Force | Out-Null
     Assert-LoomPathHasNoReparsePoints -RootPath $Destination -Path $packageDir
-    $stage = New-LoomArchiveStage -Prefix "loom-cli-package-"
-    try {
-        if (-not (Test-Path -LiteralPath $CliArtifact.source -PathType Leaf)) {
-            throw "Required Loom CLI build input is missing: $($CliArtifact.source)"
+    if (-not (Test-Path -LiteralPath $CliArtifact.source -PathType Leaf)) {
+        throw "Required Loom CLI build input is missing: $($CliArtifact.source)"
+    }
+    $zipName = "Loom-CLI-$ResolvedVersionId-$targetName.zip"
+    $zipPath = Resolve-LoomPackageRelativePath -PackageDir $packageDir -RelativePath $zipName
+    Write-LoomZipArchive -ZipPath $zipPath -Entries @(
+        [pscustomobject]@{
+            source = [string]$CliArtifact.source
+            relativePath = [string]$CliArtifact.entryName
         }
-        Copy-LoomArchiveInput -Source $CliArtifact.source -Stage $stage -RelativePath ([string]$CliArtifact.entryName)
-        $zipName = "Loom-CLI-$ResolvedVersionId-$targetName.zip"
-        $zipPath = Resolve-LoomPackageRelativePath -PackageDir $packageDir -RelativePath $zipName
-        Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -CompressionLevel Optimal
-        $zipDigest = Get-LoomFileDigest -Path $zipPath
-        $zipHash = $zipDigest.sha256
-        $zipShaPath = "$zipPath.sha256"
-        Write-Ascii -Path $zipShaPath -Value "$zipHash  $zipName`r`n"
-        $sidecarDigest = Get-LoomFileDigest -Path $zipShaPath
-        return @(
-            [ordered]@{
-                kind = "cli-zip"
-                role = "cli"
-                name = $zipName
-                path = "packages\$zipName"
-                bytes = [int64]$zipDigest.bytes
-                sha256 = $zipHash
-            }
-            [ordered]@{
-                kind = "cli-zip-sha256"
-                role = "cli"
-                name = "$zipName.sha256"
-                path = "packages\$zipName.sha256"
-                bytes = [int64]$sidecarDigest.bytes
-                sha256 = $sidecarDigest.sha256
-            }
-        )
-    }
-    finally {
-        Remove-LoomArchiveStage -Stage $stage
-    }
+    )
+    $zipDigest = Get-LoomFileDigest -Path $zipPath
+    $zipHash = $zipDigest.sha256
+    $zipShaPath = "$zipPath.sha256"
+    Write-Ascii -Path $zipShaPath -Value "$zipHash  $zipName`r`n"
+    $sidecarDigest = Get-LoomFileDigest -Path $zipShaPath
+    return @(
+        [ordered]@{
+            kind = "cli-zip"
+            role = "cli"
+            name = $zipName
+            path = "packages\$zipName"
+            bytes = [int64]$zipDigest.bytes
+            sha256 = $zipHash
+        }
+        [ordered]@{
+            kind = "cli-zip-sha256"
+            role = "cli"
+            name = "$zipName.sha256"
+            path = "packages\$zipName.sha256"
+            bytes = [int64]$sidecarDigest.bytes
+            sha256 = $sidecarDigest.sha256
+        }
+    )
 }
 
 function New-PluginSdkZip {
@@ -168,46 +223,47 @@ function New-PluginSdkZip {
     $packageDir = Resolve-LoomPackageRelativePath -PackageDir $Destination -RelativePath "packages"
     New-Item -ItemType Directory -Path $packageDir -Force | Out-Null
     Assert-LoomPathHasNoReparsePoints -RootPath $Destination -Path $packageDir
-    $stage = New-LoomArchiveStage -Prefix "loom-plugin-sdk-"
-    try {
-        if (-not (Test-Path -LiteralPath $PluginSdkArtifact.pluginCliSource -PathType Leaf)) {
-            throw "Required Loom plugin CLI build input is missing: $($PluginSdkArtifact.pluginCliSource)"
-        }
-        Copy-LoomArchiveInput -Source $PluginSdkArtifact.pluginCliSource -Stage $stage -RelativePath ([string]$PluginSdkArtifact.pluginCliEntryName)
-        foreach ($file in $PluginSdkArtifact.files) {
-            if (-not (Test-Path -LiteralPath $file.source -PathType Leaf)) {
-                throw "Required Loom plugin SDK file is missing: $($file.source)"
-            }
-            Copy-LoomArchiveInput -Source $file.source -Stage $stage -RelativePath ([string]$file.destinationRelativePath)
-        }
-        $zipName = "Loom-Plugin-SDK-$ResolvedVersionId-$targetName.zip"
-        $zipPath = Resolve-LoomPackageRelativePath -PackageDir $packageDir -RelativePath $zipName
-        Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath -CompressionLevel Optimal
-        $zipDigest = Get-LoomFileDigest -Path $zipPath
-        $zipHash = $zipDigest.sha256
-        $zipShaPath = "$zipPath.sha256"
-        Write-Ascii -Path $zipShaPath -Value "$zipHash  $zipName`r`n"
-        $sidecarDigest = Get-LoomFileDigest -Path $zipShaPath
-        return @(
-            [ordered]@{
-                kind = "plugin-sdk-zip"
-                role = "plugin-sdk"
-                name = $zipName
-                path = "packages\$zipName"
-                bytes = [int64]$zipDigest.bytes
-                sha256 = $zipHash
-            }
-            [ordered]@{
-                kind = "plugin-sdk-zip-sha256"
-                role = "plugin-sdk"
-                name = "$zipName.sha256"
-                path = "packages\$zipName.sha256"
-                bytes = [int64]$sidecarDigest.bytes
-                sha256 = $sidecarDigest.sha256
-            }
-        )
+    if (-not (Test-Path -LiteralPath $PluginSdkArtifact.pluginCliSource -PathType Leaf)) {
+        throw "Required Loom plugin CLI build input is missing: $($PluginSdkArtifact.pluginCliSource)"
     }
-    finally {
-        Remove-LoomArchiveStage -Stage $stage
+    $entries = [System.Collections.Generic.List[object]]::new()
+    $entries.Add([pscustomobject]@{
+        source = [string]$PluginSdkArtifact.pluginCliSource
+        relativePath = [string]$PluginSdkArtifact.pluginCliEntryName
+    })
+    foreach ($file in $PluginSdkArtifact.files) {
+        if (-not (Test-Path -LiteralPath $file.source -PathType Leaf)) {
+            throw "Required Loom plugin SDK file is missing: $($file.source)"
+        }
+        $entries.Add([pscustomobject]@{
+            source = [string]$file.source
+            relativePath = [string]$file.destinationRelativePath
+        })
     }
+    $zipName = "Loom-Plugin-SDK-$ResolvedVersionId-$targetName.zip"
+    $zipPath = Resolve-LoomPackageRelativePath -PackageDir $packageDir -RelativePath $zipName
+    Write-LoomZipArchive -ZipPath $zipPath -Entries $entries.ToArray()
+    $zipDigest = Get-LoomFileDigest -Path $zipPath
+    $zipHash = $zipDigest.sha256
+    $zipShaPath = "$zipPath.sha256"
+    Write-Ascii -Path $zipShaPath -Value "$zipHash  $zipName`r`n"
+    $sidecarDigest = Get-LoomFileDigest -Path $zipShaPath
+    return @(
+        [ordered]@{
+            kind = "plugin-sdk-zip"
+            role = "plugin-sdk"
+            name = $zipName
+            path = "packages\$zipName"
+            bytes = [int64]$zipDigest.bytes
+            sha256 = $zipHash
+        }
+        [ordered]@{
+            kind = "plugin-sdk-zip-sha256"
+            role = "plugin-sdk"
+            name = "$zipName.sha256"
+            path = "packages\$zipName.sha256"
+            bytes = [int64]$sidecarDigest.bytes
+            sha256 = $sidecarDigest.sha256
+        }
+    )
 }

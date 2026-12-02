@@ -1,62 +1,64 @@
-# AssetLibrary, NAccount, and Unified Store Integration
+# AssetLibrary (Trove), NAccount, Hosted Accounts, and Download Engine
 
-Loom integrates with NAccount (`https://naccount-auth.aiaimimi.com`) and the AssetLibrary Workers service (`https://assetlibrary.aiaimimi.com`) alongside Loom's local multi-kind package store (`loom-art-store` and `GET /v1/store/catalog`). All cloud tokens, download tickets, and cryptographic package verifications stay inside `loom-daemon`; WebViews and external callers receive only sanitized status, catalog DTOs, and progress updates.
+Loom integrates with **NAccount** (`https://naccount-auth.aiaimimi.com`), the **AssetLibrary / Trove** cloud catalog (`https://assetlibrary.aiaimimi.com`), unified local/cloud **Hosted Accounts** (`apps/daemon/src/hosted_accounts/`), and Loom's local multi-kind package store (`loom-art-store` and `GET /v1/store/catalog`). Cloud tokens, vault secrets, download tickets, and cryptographic package verifications stay inside `loom-daemon`; WebViews and CLI callers receive only sanitized summaries, catalog DTOs, and progress snapshots.
 
-## 1. NAccount native authentication (`/v1/naccount/*`)
+## 1. NAccount OAuth PKCE authentication (`/v1/naccount/*`)
 
-NAccount credentials are stored independently from Neuro Platform projection-device credentials (`/v1/account/*` in [ACCOUNT_LOGIN.md](../protocol/ACCOUNT_LOGIN.md)):
+NAccount user authentication is separate from Neuro Platform QR-projection device keys (`/v1/account/*` in [QR_PROJECTION_V2.md](../protocol/QR_PROJECTION_V2.md)):
 
-- **OIDC issuer**: `https://naccount-auth.aiaimimi.com`
-- **Public SPA client**: `Loom Desktop` (`LOOM_NACCOUNT_CLIENT_ID` overrides the default client ID only when registered for the exact same loopback callback and accepted by AssetLibrary).
-- **Loopback callback**: `GET http://127.0.0.1:8765/v1/naccount/callback`. Starting a login when the daemon is not bound to `http://127.0.0.1:8765` fails closed with `409 / naccount_callback_port_required`. Top-level browser OAuth redirects (`Sec-Fetch-Site: cross-site` document navigation) are permitted solely on this exact GET callback route for PKCE `state`/`code` verification.
-- **Flow**: Authorization Code + `S256` PKCE (`openid profile offline_access`, 10-minute pending state TTL). The daemon exchanges the authorization code, resolves subject identity (`authId`) via `/oauth2/v1/userinfo`, and persists tokens under `<control-plane>/naccount-login` via `CredentialStore` (DPAPI on Windows).
-- **Admin control routes**: `POST /v1/naccount/status`, `POST /v1/naccount/start`, `POST /v1/naccount/refresh`, and `POST /v1/naccount/logout` (body `{}`). `logout` attempts remote refresh-token revocation before clearing local credentials and cancels any in-flight AssetLibrary downloads bound to that session.
+- **OIDC issuer & client**: `https://naccount-auth.aiaimimi.com` with public PKCE client `Loom Desktop` (`LOOM_NACCOUNT_CLIENT_ID` overrides only when registered for the same loopback callback and accepted by AssetLibrary).
+- **Loopback callback**: `GET http://127.0.0.1:8765/v1/naccount/callback`. Starting login when `loom-daemon` is not bound to `http://127.0.0.1:8765` fails closed with `409 / naccount_callback_port_required`. Cross-site top-level browser OAuth redirects (`Sec-Fetch-Site: cross-site`) are admitted solely on this exact GET callback route for PKCE `state`/`code` verification.
+- **Token storage & admin routes**: Authorization Code + `S256` PKCE (`openid profile offline_access`, 10-minute pending TTL) resolves `authId` via `/oauth2/v1/userinfo` and stores tokens under `<control-plane>/naccount-login` via `CredentialStore` (DPAPI on Windows). Administrator POST routes `/v1/naccount/{status,start,refresh,logout}` manage the session; `logout` revokes the upstream refresh token, clears local credentials, and cancels in-flight session downloads.
 
-## 2. AssetLibrary catalog, downloads, and native installation (`/v1/asset-library/*`)
+## 2. Unified Hosted Accounts vault and MCP credential broker (`/v1/hosted-accounts/*`)
 
-All local `/v1/asset-library/*` routes require Loom administrator authentication:
+`apps/daemon/src/hosted_accounts/` provides a unified third-party account and API-key vault backing the **Account** workspace and MCP/Art credential bindings across local DPAPI storage (`<control-plane>/hosted-accounts`) and NAccount cloud sync:
 
-| Local Route | Request Body | Upstream / Runtime Behavior |
+| Admin POST Route | Request Body | Behavior |
 | --- | --- | --- |
-| `POST /v1/asset-library/catalog` | `{ "after": "" }` | Reads public `GET /v1/catalog` publications (`nextAfter` cursor pagination). |
-| `POST /v1/asset-library/resources` | `{ "after": "" }` | Reads signed-in author `GET /v1/me/resources` (`nextCursor` pagination). |
-| `POST /v1/asset-library/library` | `{ "after": "" }` | Reads entitled `GET /v1/me/library` items. |
-| `POST /v1/asset-library/create` | `{ "operationId": "<uuid>", "kind": "art\|capability\|application", "title": "..." }` | Creates upstream resource metadata via `POST /v1/resources` with `Idempotency-Key`. |
-| `POST /v1/asset-library/download` | `{ "publicationId": "<uuid-v4>", "taskId"?: "<uuid-v4>" }` | Resolves publication metadata, requests a short-lived download ticket, and streams verified bytes into `<control-plane>/asset-library-downloads` via the [download engine](DOWNLOAD_ENGINE.md). |
-| `POST /v1/asset-library/download-control` | `{ "taskId": "<uuid-v4>", "action": "status\|pause\|resume\|cancel" }` | Controls active download tasks (up to 8 concurrent tasks). |
-| `POST /v1/asset-library/install` | `{ "publicationId": "<uuid-v4>", "kind": "art\|capability\|mcp", "sha256": "<hex>", "taskId"?: "<uuid-v4>" }` | Re-queries publication metadata, verifies `loom-{kind}-zip-*` format policy and SHA-256, downloads, re-verifies on disk, and invokes Loom's native package installer. |
+| `/v1/hosted-accounts/list` | `{}` | Merges local vault entries with signed-in NAccount cloud entries (`accounts`, `cloudSignedIn`, `cloudWarning`), sorted by `updatedAt`. |
+| `/v1/hosted-accounts/upsert` | `{ id?, provider, label, source: "local\|cloud", aiPolicy, secrets, ... }` | Creates or updates a local (`CredentialStore`) or cloud-synced account entry (`401 / naccount_login_required` if `cloud` while signed out). |
+| `/v1/hosted-accounts/reveal` | `{ id, source }` | Explicitly reveals secret fields for an administrator action (`404 / hosted_account_not_found` if absent). |
+| `/v1/hosted-accounts/delete` | `{ id, source }` | Removes the local or cloud entry and clears any in-memory AI session approval for `id`. |
+| `/v1/hosted-accounts/sync` | `{ id?, all? }` | Pushes one or all local hosted accounts to NAccount cloud storage. |
+| `/v1/hosted-accounts/approve` | `{ id, approved }` | Grants or revokes session-scoped AI/MCP consumption approval when `aiPolicy` requires explicit confirmation. |
+
+## 3. Trove / AssetLibrary store, downloads, and native installation (`/v1/asset-library/*`)
+
+Both the **MCP** and **Art** workbench store views query AssetLibrary (`https://assetlibrary.aiaimimi.com`) through administrator-authenticated `/v1/asset-library/*` POST routes (4 KiB JSON request cap, 256 KiB upstream response cap, 15-second timeout, zero redirects):
+
+| Local POST Route | Request Fields | Upstream / Runtime Behavior |
+| --- | --- | --- |
+| `/v1/asset-library/catalog` | `{ after?, kind?, section?, space?, q?, latest?, resourceId? }` | Queries public `GET /v1/catalog` (`limit=20`, `kind` in `art\|capability\|application\|mcp`, `section` in `applications\|loom\|assets`, `space` in `general\|loom\|otter\|framelab`, `latest=1` deduplication). |
+| `/v1/asset-library/library` | `{ after?, kind?, section?, space?, q?, latest?, resourceId? }` | Queries entitled `GET /v1/me/library` items for the signed-in NAccount user. |
+| `/v1/asset-library/resources` | `{ after? }` | Queries signed-in author `GET /v1/me/resources` (`nextCursor` pagination). |
+| `/v1/asset-library/create` | `{ operationId, kind: "art\|capability\|application\|mcp", title }` | Creates upstream resource metadata via `POST /v1/resources` with `Idempotency-Key`. |
+| `/v1/asset-library/download` | `{ publicationId, taskId? }` | Resolves publication metadata, obtains a short-lived ticket, and downloads verified bytes into `<control-plane>/asset-library-downloads`. |
+| `/v1/asset-library/download-control` | `{ taskId, action: "status\|pause\|resume\|cancel" }` | Inspects or controls active downloads (up to 8 concurrent tasks per daemon/session). |
+| `/v1/asset-library/install` | `{ publicationId, kind: "art\|capability\|mcp", sha256, taskId? }` | Re-queries publication metadata, verifies `loom-{kind}-zip-*` format and SHA-256, downloads, re-verifies on disk, and invokes Loom's native installer. |
 
 ### Native installation invariants
 
-- `/v1/asset-library/install` accepts `kind` values `art`, `capability`, and `mcp`. It never accepts caller-supplied local file paths, `bundledCatalog` flags, automatic permission grants, or automatic plugin activation.
-- Cloud scan metadata never substitutes for publisher trust, Ed25519 signature validation, framework readiness, or host permission approval:
-  - **Arts** install through `install_art` with an empty bundled-allowlist and broadcast updated `loom.hook.v1` capabilities.
-  - **Capabilities** install into `<control-plane>/capabilities/<publisher>/<id>/` without auto-enabling or bypassing digest-bound permission approval.
-  - **MCP server packages** install through `install_mcp_server_package`, preserving existing server-scoped `CredentialStore` bindings and enabled state across version upgrades while rolling back `active` pointers atomically if configuration validation fails.
-- Standard `art`, `capability`, and `mcp` archives are capped at 8 MiB; `application-large-zip-format-v1` archives allow up to 96,000,000 bytes for standalone portable software downloads (without performing live self-replacement of a running Loom process).
+- `/v1/asset-library/install` never accepts caller-supplied local file paths, `bundledCatalog` flags, automatic permission grants, or automatic plugin activation. Cloud scan status never substitutes for publisher trust, Ed25519 signature checks, framework readiness, or host permission approval:
+  - **Arts** install via `install_art` with an empty bundled-allowlist and broadcast updated `loom.hook.v1` capabilities.
+  - **Capabilities** unpack into `<control-plane>/capabilities/<publisher>/<id>/` without auto-enabling or bypassing digest-bound permission grants.
+  - **MCP server packages** install via `install_mcp_server_package`, preserving existing server-scoped `CredentialStore` bindings and enabled state across upgrades while rolling back `active` pointers atomically if validation fails.
+- Standard `art`, `capability`, and `mcp` archives enforce an 8 MiB payload cap and 75-second transfer deadline; `application-large-zip-format-v1` archives allow up to 96,000,000 bytes with chunked SHA-256 verification for standalone portable software downloads (never performing live self-replacement of a running Loom process).
 
-## 3. Unified multi-platform store (`GET /v1/store/catalog` & `loom-art-store`)
+## 4. Download engine and GPL corresponding-source rules
 
-In addition to cloud AssetLibrary publications, Loom provides a unified multi-platform catalog endpoint for local and self-hosted ecosystems:
+`apps/daemon/src/asset_library/` selects a platform-appropriate in-process downloader mediated by a short-lived loopback ticket relay (`aria2_relay.rs`):
 
-- `GET /v1/store/catalog` (admin-authenticated) returns:
-  - `hostPlatform` (`windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`, or `universal`) and `supportedPlatforms`;
-  - `installed`: unified inventories of installed `arts`, `capabilities`, and `mcpServers`;
-  - `remote`: optional catalog entries fetched from the configured `LOOM_ART_STORE_URL` base origin (without `/catalog`; no implicit store default), supporting `art`, `capability`, and `mcp_server` package kinds and platform compatibility matrices.
+1. **Windows x64 in-process `libaria2` (`aria2_native.rs`)**: loads `runtime/download-engine/loom_aria2.dll` (`native/libaria2/bridge.cpp` over `aria2` `1.37.0` with Windows Schannel TLS; BitTorrent, Metalink, WebSocket, NLS, and post-download hooks disabled) only after verifying its absolute path, regular-file status, byte length, and pinned SHA-256 in `security/libaria2-runtime.json` while holding a share-read file lock. No `aria2c.exe` child process or JSON-RPC port is spawned.
+2. **Linux and portable fallback (`aria2_portable.rs`)**: uses a bounded in-process `reqwest` downloader with `Range`/`If-Range` resume, zero redirects, no `.netrc` or proxy auto-discovery, and identical length + SHA-256 verification before atomic file handoff.
 
-## 4. Native package ZIP path compatibility
+Because `aria2` is licensed under `GPL-2.0-or-later`, any combined Windows distribution bundling `loom_aria2.dll` must ship complete corresponding source materials (`scripts/source-delivery.mjs`, `scripts/New-LoomLibAria2SourceBundle.ps1`, `native/libaria2/SOURCE_BUILD.md`, and `scripts/Get-LoomNativeSourceMaterials.ps1` for static MinGW/GCC runtime components). Loom's own source remains dual-licensed under `MIT OR Apache-2.0`. Formal releases require `releaseApproved = true` in `security/libaria2-runtime.json`; internal testing builds use `-DevelopmentOnly` with an `internal-` version prefix (see [release provenance](release-provenance.md)).
 
-AssetLibrary preflight and Linux hosts reject backslashes in ZIP entry names (`ZIP_PATH_INVALID`). Repository package builders (`scripts/Build-LoomSampleArtPackages.ps1`, `scripts/NativePackageArchive.ps1`) write file-only ZIP entries with normalized forward-slash (`/`) relative paths after Ed25519 signing, using `FileMode::CreateNew`, refusing symlinks/reparse points, and preserving exact payload and manifest bytes. Verify archive conformance with:
+## 5. Local unified store (`GET /v1/store/catalog`) and ZIP path rules
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-NativePackageArchive.ps1 -OutputRoot .\.tmp\native-package-archive-test
-```
+- `GET /v1/store/catalog` (admin-authenticated) returns `hostPlatform`, `supportedPlatforms`, `installed` (`arts`, `capabilities`, `mcpServers`), and optional `remote` catalog items fetched from `LOOM_ART_STORE_URL` (`loom-art-store`, no implicit remote default).
+- AssetLibrary preflight and Linux hosts reject backslashes in ZIP entry names (`ZIP_PATH_INVALID`). Repository builders (`scripts/NativePackageArchive.ps1`, `scripts/Build-LoomSampleArtPackages.ps1`) write file-only forward-slash (`/`) entries after Ed25519 signing, verified by `scripts/tests/Test-NativePackageArchive.ps1`.
 
-## 5. NAccount 3-tier Cloud Relay (`/v1/cloud-relay/*`)
+## 6. Reserved NAccount Cloud Relay (`/v1/cloud-relay/*`)
 
-The intended three-tier Internet relay is not implemented. `apps/daemon/src/cloud_relay.rs` exposes configuration and readiness, not a working cloud transport:
-
-- `GET /v1/cloud-relay/status`: returns relay enablement, configured `relayUrl`, projection/MCP exposure flags, and signed-in NAccount readiness.
-- `PUT /v1/cloud-relay/config` (admin-only): persists `settings/cloud-relay.json` (`enabled`, validated HTTPS/loopback `relayUrl`, `exposeMcp`, `exposeProjectionRelay`).
-- `POST /v1/cloud-relay/projection/send` & `GET /v1/cloud-relay/projection/inbox`: after applicable authentication/configuration checks, return `501 cloud_relay_transport_unavailable`, with `relayed: false`. Nothing is sent or queued; status reports `transportAvailable: false` and `active: false`.
-- `POST /v1/cloud-relay/mcp` verifies configuration, NAccount state, and a scoped share token before dispatching in the same daemon. It does not connect to `relayUrl` and is not a cloud tunnel.
+Internet three-tier relay transport is not implemented. `apps/daemon/src/cloud_relay.rs` persists configuration (`GET /v1/cloud-relay/status`, `PUT /v1/cloud-relay/config` -> `settings/cloud-relay.json` with `transportAvailable: false` and `active: false`), while `POST /v1/cloud-relay/projection/send` and `GET /v1/cloud-relay/projection/inbox` return `501 cloud_relay_transport_unavailable` (`relayed: false`). `POST /v1/cloud-relay/mcp` validates NAccount/share-token readiness and dispatches locally inside the same daemon rather than opening a remote tunnel.

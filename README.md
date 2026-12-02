@@ -10,12 +10,12 @@ Repository: https://github.com/aiaimimi0920/Loom
 
 Loom owns the runtime contracts for:
 
-- **Package & Plugin Lifecycles**: publisher-qualified Art, Framework, Capability Plugin, and cross-platform MCP server packages under immutable versioned storage, plus a unified multi-platform store (`GET /v1/store/catalog` and AssetLibrary integration).
-- **Inbound & Outbound MCP**: consuming packaged/external MCP servers inside Arts and exposing Loom's own authorized Arts, capabilities, devices, projections, and live screen contexts to external AI clients via `POST /mcp` and `loom mcp-stdio` with Scoped Share Tokens.
-- **Otter & Companion Coordination**: `loom.hook.v1` / `loom.surface.v1` native bridge, optional LAN HTTPS listener (`8766`, disabled by default; see [LAN connection](protocol/LAN_CONNECTION.md)), two-level Host Device -> App Sessions hierarchy (`GET /v1/devices/hierarchy`), multi-device Otter workflow sync and history archive (`/v1/otter-sync/*`), intra-workflow hybrid terminal relay (`/v1/otter/relay/*`), reserved NAccount Cloud Relay configuration (cloud transport is not implemented), Live Screenshot streaming, QR Projection, Tile Walls, and the Companion App Settings Hub (`/v1/configuration/companion-apps*`).
+- **Package, Store, & Hosted Account Lifecycles**: publisher-qualified Art, Framework, Capability Plugin, and cross-platform MCP server packages under immutable versioned storage; Trove / AssetLibrary cloud catalog & installation (`/v1/asset-library/*` over `https://assetlibrary.aiaimimi.com`); NAccount PKCE authentication (`/v1/naccount/*`); unified local DPAPI + cloud-synced Hosted Accounts (`/v1/hosted-accounts/*`); and a local multi-platform store (`GET /v1/store/catalog`).
+- **Inbound & Outbound MCP**: consuming packaged and external MCP servers inside Arts while exposing Loom's authorized Arts, capabilities, devices, projections, and live screen contexts to external AI clients via `POST /mcp` and `loom mcp-stdio` guarded by Scoped Share Tokens.
+- **Otter, Live Canvas, & Companion Coordination**: `loom.hook.v1` / `loom.surface.v1` native TLS 1.3 bridge, optional LAN HTTPS listener (`8766`, disabled by default; see [LAN connection](protocol/LAN_CONNECTION.md)), two-level Host Device -> App Sessions hierarchy (`GET /v1/devices/hierarchy`), Live Otter Canvas projection with directional ports and Bezier wires, multi-device Otter workflow sync and history archive (`/v1/otter-sync/*`), intra-workflow hybrid terminal relay (`/v1/otter/relay/*`), Live Screenshot streaming, QR/Peer Projection, Virtual Screens & Tile Walls, and the Companion App Settings Hub (`/v1/configuration/companion-apps*`).
 - **Global AI Gateway Relay & Durable Evidence**: OpenAI-compatible `/v1/ai/*` relay and `ai.chat.v1` / `loom.runtime.probe.v1` invocation backed by atomic SQLite run/event evidence (`runs/loom-runs.sqlite3`), plus an optional IP-loopback local model adapter for `text-translation`.
 
-Loom is not a replacement for Neuro Gateway (which owns upstream hosted-provider routing, credentials, and quotas) or Otter (which owns foreground desktop capture, canvas UI, and local `otter.art.v1` execution). Loom and Otter enforce canonical-only protocols and `publisher/id` package layouts; retired legacy aliases are rejected. See [public protocols](protocol/README.md), [architecture](docs/ARCHITECTURE.md), and [Otter integration](docs/OTTER_INTEGRATION.md).
+Loom is not a replacement for Neuro Gateway (which owns upstream hosted-provider routing, credentials, and quotas) or Otter (which owns foreground desktop capture, canvas UI, and local `otter.art.v1` QuickJS execution). Loom and Otter enforce canonical-only protocols and `publisher/id` package layouts; retired legacy aliases are rejected. See [public protocols](protocol/README.md), [architecture](docs/ARCHITECTURE.md), and [Otter integration](docs/OTTER_INTEGRATION.md).
 
 ## Workspace layout
 
@@ -37,13 +37,13 @@ Loom is not a replacement for Neuro Gateway (which owns upstream hosted-provider
 
 ## Build editions and client/server modes
 
-Loom supports three deployment editions from a single codebase:
+Loom builds from one codebase into three explicit deployment editions:
 
-1. **Desktop (`-Edition desktop`)**: Windows `Loom.exe` Tauri workbench paired with `runtime\loom-daemon.exe` and independent Framework, MCP server, and sample Art ZIP catalogs. `Loom.exe` can auto-start its local sidecar daemon on `http://127.0.0.1:8765` (**Local mode**) or connect to a remote `loom-daemon` hub (**Remote client mode**).
-2. **Server Web (`-Edition web` / Docker default `LOOM_EDITION=web`)**: `loom-daemon` compiled with `management-ui` (`loom_embedded_ui`), serving the full browser management console at `/ui/` alongside `loom` CLI—ideal for Linux/NAS/home servers without Tauri dependencies.
+1. **Desktop (`-Edition desktop`)**: Windows `Loom.exe` Tauri workbench (`MCP`, `Art`, `Canvas`, `Devices` & Virtual Screens, `Account`, and `Settings`) paired with `runtime\loom-daemon.exe` and independent Framework, MCP server, and sample Art ZIP catalogs. `Loom.exe` can auto-start its local sidecar daemon on `http://127.0.0.1:8765` (**Local mode**) or connect to a remote `loom-daemon` hub (**Remote client mode**).
+2. **Server Web (`-Edition web` / Docker default `LOOM_EDITION=web`)**: `loom-daemon` compiled with `management-ui` (`loom_embedded_ui`), serving the browser management console at `/ui/` alongside `loom` CLI—suited for Linux/NAS/home servers without Tauri dependencies.
 3. **Server API (`-Edition api` / Docker `LOOM_EDITION=api`)**: minimal headless `loom-daemon` (`runtime-defaults` only, `/ui/*` disabled) plus `loom` CLI.
 
-Native Remote mode currently supports HTTP only and rejects HTTPS without changing the profile. For HTTPS management, open the server's `/ui/` in a browser; the Web console always uses its own origin, not a switchable native profile. `GET /ui/` serves the login page and `POST /ui/` exchanges a form-body token for an `HttpOnly; SameSite=Strict` cookie. Plaintext LAN HTTP is not encrypted: use an authenticated TLS terminator or a trusted loopback tunnel. Container port publishing should bind host loopback unless intentionally exposed behind that protection.
+Native Remote mode supports HTTP only and rejects HTTPS without changing the profile. For HTTPS management, open the server's `/ui/` in a browser behind an authenticated TLS terminator; `GET /ui/` serves the login page and `POST /ui/` exchanges a form-body token for an `HttpOnly; SameSite=Strict` cookie. Plaintext LAN HTTP is not encrypted: bind container ports to host loopback unless protected by a TLS terminator or trusted tunnel.
 
 ### Quick start (CLI, daemon, and desktop)
 
@@ -70,7 +70,7 @@ $env:LOOM_DAEMON_PORT = "48766"
 .\target\debug\loom.exe ai status --daemon-url http://127.0.0.1:48766
 ```
 
-Non-public routes require `Authorization: Bearer <token>` (from `LOOM_DAEMON_TOKEN` or auto-generated `<control-plane>/daemon-token`) or a scoped `Authorization: Device <session>` / MCP share token where permitted. Non-loopback binds require an authenticated TLS terminator (`LOOM_TLS_TERMINATED=1`) or explicit LAN management configuration.
+Non-public routes require `Authorization: Bearer <token>` (from `LOOM_DAEMON_TOKEN` or auto-generated `<control-plane>/daemon-token`) or a scoped `Authorization: Device <session>` / MCP share token where permitted.
 
 Install, test, and build the frontend workbench (`apps/desktop`):
 
@@ -97,10 +97,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-LoomSamp
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install-LoomSampleArtPackage.ps1 -PackageName image-compress
 ```
 
-- **Cross-platform MCP server packages**: `neuro.official/neuro-image-search` (`runtime/image-search-mcp.ps1` on Windows, `runtime/image-search-mcp.mjs` on Linux; see [Image Search](docs/IMAGE_SEARCH.md)) and `neuro.official/stock-api` (`=2.9.0` with pinned Node runtime; see [Stock Monitor](docs/STOCK_MONITOR.md)) store API credentials exclusively in server-scoped `CredentialStore` bindings (`PUT /v1/mcp/servers/{id}/credentials`).
-- **Outbound MCP server & Scoped Share Tokens**: external MCP clients can connect to `POST /mcp` or spawn `loom mcp-stdio --daemon-url <url> --mcp-token <loom_mcp_...>` using scoped tokens created via `POST /v1/mcp-share/tokens` (`arts:execute`, `capabilities:invoke`, `screen:read`, `devices:control`, `projection:control`).
-- **Official OCR & Translation Capabilities**: `neuro.official/ocr` (text OCR + QR/barcode recognition; see [OCR contract](docs/OCR_CONTRACT.md)) and `neuro.official/text-translation` (see [translation hybrid mode](docs/TRANSLATION_HYBRID_MODE.md)) install as signed, digest-approved Capability Plugins without bundling model weights into the base Loom installer.
-- **Plugin SDK & Trust**: `Loom-Plugin-SDK-<version>-windows-x64.zip` ships `loom-plugin.exe`, all public v1 JSON Schemas, templates, and conformance harnesses. See [plugin development](docs/plugin-development.md), [plugin security](docs/plugin-security.md), [plugin permissions](docs/plugin-permissions.md), and [signing and trust](docs/plugin-signing-and-trust.md).
+- **Cross-platform MCP server & sample Art packages**: `neuro.official/neuro-image-search` (`runtime/image-search-mcp.ps1` on Windows, `runtime/image-search-mcp.mjs` on Linux) and `neuro.official/stock-api` (`=2.9.0` with pinned Node runtime) store API credentials exclusively in server-scoped `CredentialStore` bindings (`PUT /v1/mcp/servers/{id}/credentials`). See [sample packages](docs/SAMPLE_PACKAGES.md).
+- **Outbound MCP server & Scoped Share Tokens**: external MCP clients connect to `POST /mcp` or spawn `loom mcp-stdio --daemon-url <url> --mcp-token <loom_mcp_...>` using scoped tokens created via `POST /v1/mcp-share/tokens` (`arts:execute`, `capabilities:invoke`, `screen:read`, `devices:control`, `projection:control`).
+- **Official OCR & Translation Capabilities**: `neuro.official/ocr` (text OCR + QR/barcode recognition) and `neuro.official/text-translation` (Gateway/loopback hybrid paragraph broker) install as signed, digest-approved Capability Plugins without bundling model weights into the base Loom installer. See [official capabilities](docs/OFFICIAL_CAPABILITIES.md).
+- **Plugin SDK & Trust**: `Loom-Plugin-SDK-<version>-windows-x64.zip` ships `loom-plugin.exe`, all public v1 JSON Schemas, templates, and conformance harnesses. See [plugin development](docs/plugin-development.md) and [plugin security, permissions, and trust](docs/plugin-security.md).
 
 ## Global AI Gateway relay and durable runs
 
@@ -116,10 +116,10 @@ $env:LOOM_GATEWAY_TIMEOUT_SECS = "60"
 
 Direct relay endpoints (`GET /v1/ai/status`, `GET /v1/ai/models`, `POST /v1/ai/chat/completions`) and unified capability execution (`POST /v1/invoke` with `ai.chat.v1` or `loom.runtime.probe.v1`) run on bounded concurrent workers (`LOOM_DAEMON_WORKERS=4`, `LOOM_DAEMON_QUEUE_CAPACITY=32`). Run lifecycles (`GET /v1/runs/{id}`, `GET /v1/runs/{id}/events`, `POST /v1/runs/{id}/stop`, `POST /v1/runs/{id}/retry`) persist atomically in `<LOOM_CONTROL_PLANE_ROOT>\runs\loom-runs.sqlite3` without logging prompts or upstream bearer tokens. See [Gateway integration](docs/GATEWAY_INTEGRATION.md).
 
-## Otter, multi-device sync, and Companion App Settings Hub
+## Otter, Live Canvas, and Companion App Settings Hub
 
-- **Otter Canvas & Multi-Device Sync**: inspect live Otter graphs (`GET /v1/hook-bridge/canvas`), track active workflow execution across paired devices, and archive/restore up to 200 reusable workflows (`/v1/otter-sync/*`).
-- **Device Hierarchy & Display Language**: view Host Devices and their nested App Sessions (`GET /v1/devices/hierarchy`) and update an approved online Otter's display language (`POST /v1/devices/{id}/locale-requests`) with revision-checked confirmation.
+- **Live Otter Canvas & Multi-Device Sync**: inspect live Otter desktop stickers, directional input/output port anchors, and Bezier wires (`GET /v1/hook-bridge/canvas?target=...`), track active workflow execution across paired devices, and archive/restore up to 200 reusable workflows (`/v1/otter-sync/*`).
+- **Device Hierarchy, Virtual Screens, & Display Language**: view Host Devices and nested App Sessions (`GET /v1/devices/hierarchy`), manage unified Virtual Screens & Tile Walls (`/v1/walls/*`), and switch an approved online Otter's display language (`POST /v1/devices/{id}/locale-requests`).
 - **Companion App Settings Hub**: centralize configuration claims (`GET /v1/configuration/claims?app=tea`) and schema-driven revisioned settings (`GET/PUT /v1/configuration/companion-apps/{appId}`) for companion desktop tools. See [Otter integration](docs/OTTER_INTEGRATION.md).
 
 ## Container image and release packaging
@@ -146,26 +146,33 @@ Build and verify standalone Windows desktop or server release packages:
 .\scripts\build-release.ps1 -Edition api -VersionId local-api
 ```
 
-Passing `-RunSmoke` to `verify-release.ps1` executes the full packaged Windows smoke suite (`smoke-release.ps1`, `Invoke-LoomOtterCanvasUiSmoke.ps1`, `Invoke-LoomOtterErrorPreviewSmoke.ps1`, `Invoke-LoomFrameworkArtStoreOtterSmoke.ps1`, `Invoke-LoomPluginBoundarySmoke.ps1`, `Invoke-LoomSurfacePrototypeSmoke.ps1`, and `Invoke-LoomAuthoredArtCreationSmoke.ps1`). See [release provenance](docs/release-provenance.md).
+Passing `-RunSmoke` to `verify-release.ps1` executes the full packaged Windows smoke suite (`smoke-release.ps1`, `Invoke-LoomOtterCanvasUiSmoke.ps1`, `Invoke-LoomOtterErrorPreviewSmoke.ps1`, `Invoke-LoomFrameworkArtStoreOtterSmoke.ps1`, `Invoke-LoomPluginBoundarySmoke.ps1`, `Invoke-LoomSurfacePrototypeSmoke.ps1`, and `scripts/tests/Test-LoomAuthoredArtCreateExecution.ps1`). See [release provenance](docs/release-provenance.md).
 
 ## Validation
 
 ```powershell
+# Fast domain-scoped daemon check / diff-scoped slim test runner:
+.\scripts\Invoke-LoomFastCheck.ps1 -Domain canvas -RunTests
+.\scripts\Invoke-LoomSlimTests.ps1
+
+# Full workspace gate:
 cargo fmt --all -- --check
 cargo check --locked --workspace --all-targets
-cargo test --locked --workspace
+cargo nextest run --locked --workspace --config-file .config/nextest.toml
+cargo test --doc --locked --workspace -- --test-threads=1
 node .\scripts\effective-code-lines.mjs --mode strict --json .\.tmp\effective-code-lines.json
 ```
 
 ## Documentation
 
 - [Documentation index](docs/README.md)
+- [Public protocols and JSON Schemas](protocol/README.md)
 - `docs/DEVELOPMENT.md`
 - `docs/DEPENDENCY_SECURITY.md`
 - `docs/ARCHITECTURE.md`
 - `docs/OTTER_INTEGRATION.md`
-- `docs/WORKFLOW_CONTRACT.md`
 - `docs/GATEWAY_INTEGRATION.md`
 - `docs/ASSET_LIBRARY_INTEGRATION.md`
-- `docs/DOWNLOAD_ENGINE.md`
 - `docs/RUNTIME_SECURITY.md`
+- `docs/OFFICIAL_CAPABILITIES.md`
+- `docs/SAMPLE_PACKAGES.md`

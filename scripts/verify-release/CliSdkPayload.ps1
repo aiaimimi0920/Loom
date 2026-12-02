@@ -44,10 +44,7 @@ function Assert-PluginSdkZipPayload {
     $zipPath = Resolve-PackageRelativePath -BasePath $PackagePath -RelativePath ([string]$zipRecord[0].path)
     $expectedEntries = @(
         "docs/plugin-development.md",
-        "docs/plugin-migration.md",
-        "docs/plugin-permissions.md",
         "docs/plugin-security.md",
-        "docs/plugin-signing-and-trust.md",
         "docs/release-provenance.md",
         "loom-plugin.exe",
         "protocol/README.md",

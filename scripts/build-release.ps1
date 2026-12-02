@@ -58,7 +58,8 @@ $destination = Resolve-LoomPackageRelativePath -PackageDir $resolvedOutputRoot -
 $catalog = Get-LoomCatalog `
     -FrameworkPackageOutputRoot (Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePath "packages\frameworks") `
     -McpServerPackageOutputRoot (Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePath "packages\mcp-servers") `
-    -SampleArtPackageOutputRoot (Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePath "packages\arts")
+    -SampleArtPackageOutputRoot (Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePath "packages\arts") `
+    -DevelopmentOnly:$DevelopmentOnly
 $extensionCompatibility = $null
 if (-not [string]::IsNullOrWhiteSpace($ExtensionCompatibilityPath)) {
     $extensionCompatibility = Read-LoomExtensionCompatibility -Path $ExtensionCompatibilityPath

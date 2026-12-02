@@ -4,7 +4,8 @@ function Get-LoomCatalog {
     param(
         [string]$FrameworkPackageOutputRoot,
         [string]$McpServerPackageOutputRoot,
-        [string]$SampleArtPackageOutputRoot
+        [string]$SampleArtPackageOutputRoot,
+        [switch]$DevelopmentOnly
     )
 
     if ($env:CARGO_TARGET_DIR -and $env:CARGO_TARGET_DIR -notmatch '^[A-Za-z]:[\\/]') {
@@ -64,9 +65,6 @@ function Get-LoomCatalog {
             New-SupportSpec -Source (Join-Path $repoRoot "sdk\capability\templates\python\runtime.py") -DestinationRelativePath "sdk\capability\templates\python\runtime.py"
             New-SupportSpec -Source (Join-Path $repoRoot "docs\plugin-development.md") -DestinationRelativePath "docs\plugin-development.md"
             New-SupportSpec -Source (Join-Path $repoRoot "docs\plugin-security.md") -DestinationRelativePath "docs\plugin-security.md"
-            New-SupportSpec -Source (Join-Path $repoRoot "docs\plugin-permissions.md") -DestinationRelativePath "docs\plugin-permissions.md"
-            New-SupportSpec -Source (Join-Path $repoRoot "docs\plugin-signing-and-trust.md") -DestinationRelativePath "docs\plugin-signing-and-trust.md"
-            New-SupportSpec -Source (Join-Path $repoRoot "docs\plugin-migration.md") -DestinationRelativePath "docs\plugin-migration.md"
             New-SupportSpec -Source (Join-Path $repoRoot "docs\release-provenance.md") -DestinationRelativePath "docs\release-provenance.md"
         )
     }
@@ -99,6 +97,32 @@ function Get-LoomCatalog {
         expectedIds = @("neuro-image-search", "stock-api")
     }
 
+    $desktopDir = Join-Path $repoRoot "apps\desktop"
+    $desktopLockPath = Join-Path $desktopDir "package-lock.json"
+    $installedLockPath = Join-Path $desktopDir "node_modules\.package-lock.json"
+    $neuroUiDistIndex = Join-Path $desktopDir "node_modules\@neuro\ui\dist\index.js"
+    $canReuseDesktopDeps = (
+        $DevelopmentOnly -and
+        (Test-Path -LiteralPath $desktopLockPath -PathType Leaf) -and
+        (Test-Path -LiteralPath $installedLockPath -PathType Leaf) -and
+        (Test-Path -LiteralPath $neuroUiDistIndex -PathType Leaf) -and
+        ((Get-Item -LiteralPath $installedLockPath).LastWriteTimeUtc -ge (Get-Item -LiteralPath $desktopLockPath).LastWriteTimeUtc)
+    )
+    $desktopDepsCommand = if ($canReuseDesktopDeps) {
+        New-CommandSpec -Executable "node" `
+            -Arguments @("-e", "console.log('Reusing up-to-date apps/desktop/node_modules for DevelopmentOnly build')") `
+            -WorkingDirectory $desktopDir `
+            -Display "reuse up-to-date apps/desktop/node_modules (DevelopmentOnly)" `
+            -LogName "build-02.log"
+    }
+    else {
+        New-CommandSpec -Executable "cmd.exe" `
+            -Arguments @("/d", "/c", "npm ci --no-audit --no-fund --prefer-offline") `
+            -WorkingDirectory $desktopDir `
+            -Display "npm ci --no-audit --no-fund --prefer-offline" `
+            -LogName "build-02.log"
+    }
+
     return [ordered]@{
         app = "Loom"
         sourceProject = "Loom"
@@ -116,14 +140,10 @@ function Get-LoomCatalog {
                 -WorkingDirectory $repoRoot `
                 -Display "cargo build --locked --release -p loom-daemon -p loom-cli -p loom-plugin-cli" `
                 -LogName "build-01.log"
-            New-CommandSpec -Executable "cmd.exe" `
-                -Arguments @("/d", "/c", "npm ci --no-audit --no-fund --prefer-offline") `
-                -WorkingDirectory (Join-Path $repoRoot "apps\desktop") `
-                -Display "npm ci --no-audit --no-fund --prefer-offline" `
-                -LogName "build-02.log"
+            $desktopDepsCommand
             New-CommandSpec -Executable "cmd.exe" `
                 -Arguments @("/d", "/c", "npm run tauri build -- --no-bundle") `
-                -WorkingDirectory (Join-Path $repoRoot "apps\desktop") `
+                -WorkingDirectory $desktopDir `
                 -Display "npm run tauri build -- --no-bundle" `
                 -LogName "build-03.log"
             New-CommandSpec -Executable "powershell.exe" `

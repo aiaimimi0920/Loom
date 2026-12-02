@@ -30,9 +30,32 @@ permissions:
   contents: read
 
 jobs:
+  change-scope:
+    name: Classify candidate build scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tier: ${{ steps.tier.outputs.tier }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select build scope
+        id: tier
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: python3 scripts/ci_test_tier.py --force-full "false"
+
   build:
     name: Build and verify Windows candidate
+    needs: change-scope
+    if: github.event_name == 'workflow_dispatch' || needs.change-scope.outputs.tier != 'skip'
     runs-on: windows-latest
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     defaults:
       run:
         working-directory: Project/Loom
@@ -90,7 +113,15 @@ jobs:
         shell: powershell
         run: .\scripts\tests\Test-FrameworkSmokeCleanup.ps1
 
+      - name: Cache Neuro UI dependencies
+        id: neuro-ui-nm
+        uses: actions/cache@v4
+        with:
+          path: nas_home/NeuroDesign/node_modules
+          key: neuro-ui-nm-win-02420e8d-${{ hashFiles('nas_home/NeuroDesign/package-lock.json') }}
+
       - name: Install Neuro UI dependencies
+        if: steps.neuro-ui-nm.outputs.cache-hit != 'true'
         working-directory: nas_home/NeuroDesign
         run: npm ci --no-audit --no-fund
 
@@ -147,3 +178,25 @@ jobs:
           name: loom-windows-x64-${{ github.sha }}
           path: Project/Loom/release/Loom/${{ env.LOOM_VERSION }}
           if-no-files-found: error
+
+  build-windows-gate:
+    name: Windows candidate gate summary
+    needs: [change-scope, build]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify Windows candidate gate
+        env:
+          SCOPE: ${{ needs.change-scope.result }}
+          TIER: ${{ needs.change-scope.outputs.tier }}
+          EVENT: ${{ github.event_name }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          test "$SCOPE" = "success"
+          if [ "$EVENT" != "workflow_dispatch" ] && [ "$TIER" = "skip" ]; then
+            test "$BUILD" = "skipped"
+            echo "Documentation-only push; skipped Windows candidate build." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test "$BUILD" = "success"

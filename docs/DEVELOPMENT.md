@@ -4,19 +4,6 @@ This manual defines the permanent code-size, modularization, and post-split
 hardening rules for Loom. It applies to feature code, bug fixes, refactors,
 tests, scripts, release tooling, and styles.
 
-This document is the day-to-day development contract. Historical modularization
-records are available through Git tag `cleanup-base-20260928`; remaining joint
-release acceptance is described in [release provenance](release-provenance.md).
-The archived cross-repository review includes deferred suggestions as well as
-completed fixes. Archiving that diary does not close those suggestions or prove
-they still apply. Before reusing a finding, check the current implementation and
-tests; do not restore its obsolete paths, temporary ownership rules or release
-status as current facts. Retrieve the original review with:
-
-```powershell
-git show cleanup-base-20260928:docs/progress/phase-78-post-baseline-review.md
-```
-
 The machine-authoritative implementation is:
 
 - `scripts/effective-code-lines.mjs`
@@ -217,9 +204,9 @@ node .\scripts\effective-code-lines.mjs `
   --json .\.tmp\effective-code-lines.json
 ```
 
-CI may retain a ratchet command for migration compatibility, but new local
-feature work must pass strict mode. A task is incomplete when the report has a
-violation, a changed exception is stale, or any new/changed file exceeds 700.
+All new and modified files must pass `--mode strict`. A task is incomplete when
+the report has a violation, a changed exception is stale, or any new/changed
+file exceeds 700 effective lines.
 
 Per-batch minimum evidence is:
 
@@ -247,12 +234,16 @@ Pop-Location
 ```
 
 For fast local `loom-daemon` submodule iteration, pass
-`--no-default-features --features runtime-defaults,scoped-tests` so Cargo skips
-embedding Web UI assets and compiling the 65-file crate-level HTTP integration
-suite; default unflagged runs and CI continue to compile and execute 100% of
-tests. Daily CI uses `scripts/ci_test_tier.py` (`skip` / `slim` / `full`),
-prior-failure preflight (`scripts/ci_previous_failures.py`), and `.config/nextest.toml`
-process isolation (`profile = ci`).
+`--no-default-features --features runtime-defaults,scoped-tests` (or enable a
+focused domain feature such as `test-canvas`, `test-live`, `test-wall`,
+`test-projection`, `test-art`, `test-cloud`, or `test-suite` through
+`.\scripts\Invoke-LoomFastCheck.ps1`) so Cargo skips embedding Web UI assets and
+compiling unrelated HTTP integration suites; default unflagged runs and CI
+continue to compile and execute 100% of tests. Local diff-scoped verification is
+available via `.\scripts\Invoke-LoomSlimTests.ps1`, while daily CI uses
+`scripts/ci_test_tier.py` (`skip` / `slim` / `full`), prior-failure preflight
+(`scripts/ci_previous_failures.py`), and `.config/nextest.toml` process isolation
+(`profile = ci`).
 
 Run the relevant repository-owned PowerShell contracts and semantic smoke tests
 for the changed subsystem. Process exit zero alone is insufficient when the

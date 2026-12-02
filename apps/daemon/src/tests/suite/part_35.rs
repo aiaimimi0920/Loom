@@ -174,19 +174,7 @@ fn capability_api_fixture_version(
 }
 
 fn compile_capability_api_fixture(executable: &Path) {
-    let source = executable.with_extension("rs");
-    fs::write(&source, CAPABILITY_API_FIXTURE_SOURCE).expect("runtime source");
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let status = Command::new(rustc)
-        .arg(&source)
-        .arg("-O")
-        .arg("-o")
-        .arg(executable)
-        .status()
-        .expect("run rustc");
-    assert!(status.success(), "compile Capability API fixture runtime");
-    fs::remove_file(source).expect("remove runtime source");
-    let _ = fs::remove_file(executable.with_extension("pdb"));
+    compile_cached_rust_fixture(CAPABILITY_API_FIXTURE_SOURCE, executable);
 }
 
 const CAPABILITY_API_FIXTURE_SOURCE: &str = r###"

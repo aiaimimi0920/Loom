@@ -147,8 +147,15 @@ try {
 
     $archiveStage = Join-Path $fixtureRoot "archive-stage"
     $archiveStageChild = Join-Path $archiveStage "nested"
+    $archiveSourceFile = Join-Path $archiveStageChild "file.txt"
     New-Item -ItemType Directory -Path $archiveStageChild | Out-Null
-    [System.IO.File]::WriteAllText((Join-Path $archiveStageChild "file.txt"), "x", [System.Text.ASCIIEncoding]::new())
+    [System.IO.File]::WriteAllText($archiveSourceFile, "x", [System.Text.ASCIIEncoding]::new())
+    $streamedZip = Join-Path $packageRoot "streamed.zip"
+    Write-LoomZipArchive -ZipPath $streamedZip -Entries @(
+        [pscustomobject]@{ root = $archiveStage; source = $archiveSourceFile; relativePath = "nested\file.txt" }
+    )
+    Assert-Equal -Expected "nested\file.txt" -Actual (@(Get-LoomArchiveFileEntries -ZipPath $streamedZip) -join ",") -Message "Streaming ZIP helper must preserve validated relative paths."
+    Remove-Item -LiteralPath $streamedZip -Force
     Remove-LoomArchiveStage -Stage $archiveStage
     Assert-Equal -Expected $false -Actual (Test-Path -LiteralPath $archiveStage) -Message "Archive stage cleanup must delete ordinary descendants."
 }
