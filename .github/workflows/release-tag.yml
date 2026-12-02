@@ -129,6 +129,11 @@ jobs:
               "-VersionId", $env:LOOM_TAG, "-OutputRoot", ".\release\Loom", "-RequireCleanSource"
             )
 
+      - name: Checkout optional plugin smoke fixtures
+        uses: ./Project/Loom/.github/actions/checkout-plugin-fixtures
+        with:
+          path: Project/loom-plugin
+
       - name: Build authenticated native smoke probe
         shell: powershell
         run: cargo build --locked -p loom_local_channel --example bridge_probe
@@ -142,7 +147,7 @@ jobs:
             -Executable "powershell" `
             -CommandArguments @(
               "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\scripts\verify-release.ps1",
-              "-PackageDir", ".\release\Loom\$env:LOOM_TAG", "-RunSmoke", "-RequireCleanSource"
+              "-PackageDir", ".\release\Loom\$env:LOOM_TAG", "-RunSmoke", "-RunOptionalPluginSmoke", "-RequireCleanSource"
             )
 
       - name: Attest release build provenance

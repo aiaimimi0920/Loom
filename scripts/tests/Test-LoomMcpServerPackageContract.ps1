@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$ArtifactRoot = ".loom-art-store-data\mcp-servers"
+    [string]$ArtifactRoot = ".loom-art-store-data\mcp-servers",
+    [ValidateSet("All", "Desktop", "Stock")][string]$Selection = "All"
 )
 
 Set-StrictMode -Version Latest
@@ -51,7 +52,9 @@ $expected = [ordered]@{
         runtime = "runtime/stock-api-mcp.ps1"
     }
 }
-Assert-True ($servers.Count -eq $expected.Count) "Expected exactly $($expected.Count) bundled MCP server packages."
+if ($Selection -eq "Stock") { $expected.Remove("neuro-image-search") }
+if ($Selection -eq "Desktop") { $expected.Remove("stock-api") }
+Assert-True ($servers.Count -eq $expected.Count) "Expected exactly $($expected.Count) selected MCP server packages."
 $actualIds = @($servers | ForEach-Object { [string]$_.id } | Sort-Object)
 Assert-True (($actualIds -join ',') -eq (@($expected.Keys | Sort-Object) -join ',')) "Bundled MCP server id set mismatch."
 
@@ -87,6 +90,7 @@ foreach ($entry in $expected.GetEnumerator()) {
             Assert-True ((Get-Item -LiteralPath $zipPath).Length -le 64MB) "stock-api MCP ZIP exceeds the installer package limit."
             foreach ($requiredPath in @(
                 "runtime/stock-api-entry.js",
+                "runtime/stock-api.cdx.json",
                 "runtime/stock-api/constants.js",
                 "runtime/stock-api/executors.js",
                 "runtime/stock-api/helpers.js",
@@ -111,6 +115,11 @@ foreach ($entry in $expected.GetEnumerator()) {
             $nodeEntry = @($archive.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq "runtime/node/node.exe" })[0]
             $nodeHash = Get-ArchiveEntrySha256 -Entry $nodeEntry
             Assert-True ($nodeHash -eq "ae1a50511be58e987483fdbc12125407443926d2d394669ade2352776e920dd3") "Bundled Node.js SHA-256 mismatch."
+            $reader = [IO.StreamReader]::new($archive.GetEntry("runtime/stock-api.cdx.json").Open())
+            try { $sbom = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+            Assert-True ($sbom.bomFormat -eq "CycloneDX" -and $sbom.metadata.component.version -eq $server.version) "Stock SBOM identity mismatch."
+            $components = @($sbom.components | ForEach-Object { "$($_.name)@$($_.version)" } | Sort-Object)
+            Assert-True (($components -join ',') -ceq "nodejs@22.22.2,pysnowball@0.1.8,stock-api@2.7.3") "Stock SBOM component set mismatch."
         }
     }
     finally {
@@ -118,4 +127,4 @@ foreach ($entry in $expected.GetEnumerator()) {
     }
 }
 
-Write-Host "Independent MCP server package contract passed: packages=2 stock-api=2.9.0 upstream=2.7.3 pysnowball=0.1.8"
+Write-Host "Independent MCP server package contract passed: selection=$Selection packages=$($servers.Count)"

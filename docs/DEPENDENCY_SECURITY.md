@@ -52,12 +52,9 @@ new package manager, detached manifest, or lockfile is introduced, update the
 policy, GitHub workflow, Dependabot configuration, contract, and this document
 in the same pull request.
 
-`mcp-server-packages/stock-api/runtime/vendor/stock-api/package.json` is vendored
-source without a committed lockfile and is not covered by the lockfile scan. It
-currently declares development dependencies rather than installed runtime
-dependencies, but changes to that vendored snapshot still require provenance,
-license, source review, and package tests. Do not describe it as OSV-covered
-unless a reproducible committed dependency resolution is added.
+The optional packages in the separate `loom-plugin` repository are outside
+this host lockfile scan. Verify their lockfiles, vendored source provenance
+and runtime checksums separately.
 
 ## 3. Local scan
 

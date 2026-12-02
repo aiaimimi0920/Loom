@@ -43,7 +43,7 @@ test("removes Overview, Agents, descriptive heroes, and legacy Python compatibil
   assert.doesNotMatch(appSource, /createNavigationItem\("overview"|id:\s*"overview"|OverviewPanel/);
   assert.doesNotMatch(appSource, /createNavigationItem\("agents"|id:\s*"agents"|AgentsPanel/);
   assert.doesNotMatch(appSource, /art-hub__hero|Layer 2 · Art runtime|python_engine_status \/ prefetch_shader/);
-  assert.match(appSource, /bootstrapPackagedArts\(snapshot\.baseUrl\)/);
+  assert.match(appSource, /bootstrapPackagedFrameworks\(snapshot\.baseUrl\)/);
 });
 
 test("renders installed Arts as single-line rows with inline Publish, exception-only MCP badges, and direct Switches", () => {

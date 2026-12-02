@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-RUNTIME = ROOT / "art-packages/samples/color-transfer/runtime"
+RUNTIME = Path(os.environ.get("LOOM_PLUGIN_SOURCE_ROOT", ROOT.parent / "loom-plugin")) / "art/color-transfer/runtime"
 sys.path.insert(0, str(RUNTIME))
 import main as sample
 

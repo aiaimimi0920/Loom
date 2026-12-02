@@ -8,6 +8,7 @@ import { parseView, validPolicy, type Action, type Policy, type View } from "../
 import { postJson } from "../../services/loomApi/transport.ts";
 import { selectCanonicalOtterLocaleDevices } from "../../services/managedDeviceGroups.ts";
 import { randomId } from "../../services/randomId.ts";
+import { startDisplayPolling } from "../../services/displayPolling.ts";
 import { pushAppToast } from "../feedback/AppFeedback";
 import { useSettingsNavigation } from "./SettingsNavigation";
 
@@ -137,13 +138,10 @@ export function useOtterTargetSettings({
   useEffect(() => {
     epoch.current += 1;
     if (!active || !online) return;
-    void refreshDevices();
-    const timer = window.setInterval(() => {
-      void refreshDevices();
-    }, 3_000);
+    const stop = startDisplayPolling(refreshDevices, 3_000, refreshDevices);
     return () => {
       epoch.current += 1;
-      window.clearInterval(timer);
+      stop();
     };
   }, [active, online, refreshDevices]);
 

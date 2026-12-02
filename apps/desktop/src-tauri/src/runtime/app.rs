@@ -1,6 +1,7 @@
 //! Tauri application bootstrap, tray lifecycle, and command registration.
 
 use super::*;
+use tauri::Emitter;
 
 #[cfg(target_os = "windows")]
 pub(super) fn configured_webview2_browser_args() -> Option<String> {
@@ -41,11 +42,7 @@ pub fn run() {
     );
     if !allow_multiple_instances {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            tray::restore_main_window(app);
         }));
     }
 
@@ -79,7 +76,9 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if LOOM_CLOSE_TO_TRAY.load(Ordering::Relaxed) {
                     api.prevent_close();
-                    let _ = window.hide();
+                    if window.hide().is_ok() {
+                        let _ = window.emit(tray::LOOM_WINDOW_VISIBLE_EVENT, false);
+                    }
                 } else {
                     begin_desktop_exit();
                     window.app_handle().exit(0);
@@ -113,7 +112,7 @@ pub fn run() {
             account_login::open_loom_naccount_login,
             account_login::open_loom_naccount_center,
             commands::install_packaged_framework,
-            commands::bootstrap_packaged_arts,
+            commands::bootstrap_packaged_frameworks,
             commands::read_otter_canvas_preview
         ])
         .run(context);

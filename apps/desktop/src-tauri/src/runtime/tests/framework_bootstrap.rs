@@ -3,11 +3,29 @@
 use super::*;
 
 #[test]
-fn packaged_art_bootstrap_upgrades_changed_framework_version_after_art_catalog_applied() {
+fn legacy_business_catalogs_alone_do_not_trigger_any_request() {
     let _guard = ENV_LOCK.lock().expect("env lock");
-    let previous_art_catalog = std::env::var(ART_PACKAGE_CATALOG_ENV).ok();
+    let previous = std::env::var(FRAMEWORK_PACKAGE_CATALOG_ENV).ok();
+    std::env::remove_var(FRAMEWORK_PACKAGE_CATALOG_ENV);
+    let root = unique_temp_dir("legacy-business-catalogs");
+    for kind in ["arts", "mcp-servers", "capabilities"] {
+        let directory = root.join("packages").join(kind);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("summary.json"), b"legacy").unwrap();
+    }
+    let result =
+        bootstrap_packaged_frameworks_from_exe("http://127.0.0.1:1", &root.join("Loom.exe"))
+            .unwrap();
+    assert!(!result.applied);
+    assert!(result.framework_ids.is_empty());
+    restore_env(FRAMEWORK_PACKAGE_CATALOG_ENV, previous);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn bootstrap_installs_only_missing_frameworks_without_touching_legacy_packages() {
+    let _guard = ENV_LOCK.lock().expect("env lock");
     let previous_framework_catalog = std::env::var(FRAMEWORK_PACKAGE_CATALOG_ENV).ok();
-    std::env::remove_var(ART_PACKAGE_CATALOG_ENV);
     std::env::remove_var(FRAMEWORK_PACKAGE_CATALOG_ENV);
 
     let root = unique_temp_dir("framework-upgrade-bootstrap");
@@ -19,59 +37,30 @@ fn packaged_art_bootstrap_upgrades_changed_framework_version_after_art_catalog_a
     fs::create_dir_all(&framework_catalog_root).expect("create Framework catalog");
     fs::write(&desktop_exe, b"desktop").expect("write desktop placeholder");
 
-    let framework_package = b"mcp-framework-0.2.2";
-    let framework_hash = format!("{:x}", Sha256::digest(framework_package));
-    let framework_package_path = framework_catalog_root.join("mcp.zip");
-    fs::write(&framework_package_path, framework_package).expect("write Framework package");
-    fs::write(
-        framework_package_path.with_extension("zip.sha256"),
-        format!("{framework_hash}  mcp.zip\n"),
-    )
-    .expect("write Framework checksum");
     fs::write(
         framework_catalog_root.join("summary.json"),
         serde_json::to_vec_pretty(&serde_json::json!({
             "configuration": "Release",
-            "frameworks": [{
-                "id": "mcp",
-                "version": "0.2.2",
-            }],
+            "frameworks": [
+                {"id": "process", "version": "0.2.2"},
+                {"id": "mcp", "version": "0.2.2"},
+                {"id": "cloud_api", "version": "0.2.2"},
+                {"id": "workflow", "version": "0.2.2"}
+            ],
         }))
         .expect("serialize Framework catalog"),
     )
     .expect("write Framework catalog");
 
-    let art_package = b"custom-image-search-art";
-    let art_hash = format!("{:x}", Sha256::digest(art_package));
-    let art_package_path = art_catalog_root.join("custom-image-search.zip");
-    fs::write(&art_package_path, art_package).expect("write Art package");
-    fs::write(
-        art_package_path.with_extension("zip.sha256"),
-        format!("{art_hash}  custom-image-search.zip\n"),
-    )
-    .expect("write Art checksum");
-    let art_catalog = serde_json::to_vec_pretty(&serde_json::json!({
-        "configuration": "Release",
-        "packages": [{
-            "id": "custom-image-search",
-            "framework": "mcp",
-            "zip": "custom-image-search.zip",
-            "sha256": art_hash,
-        }],
-    }))
-    .expect("serialize Art catalog");
-    fs::write(art_catalog_root.join("summary.json"), &art_catalog).expect("write Art catalog");
+    fs::write(art_catalog_root.join("summary.json"), b"not json").unwrap();
+    let mcp_root = root.join("packages").join("mcp-servers");
+    fs::create_dir_all(&mcp_root).unwrap();
+    fs::write(mcp_root.join("summary.json"), b"stale").unwrap();
     let marker_path = control_plane_root
         .join("migrations")
         .join("packaged-arts.sha256");
-    fs::create_dir_all(marker_path.parent().expect("marker parent"))
-        .expect("create packaged Art migration directory");
-    fs::write(
-        &marker_path,
-        format!("{:x}\n", Sha256::digest(&art_catalog)),
-    )
-    .expect("write previously applied Art catalog marker");
-
+    fs::create_dir_all(marker_path.parent().unwrap()).unwrap();
+    fs::write(&marker_path, b"untouched").unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind upgrade fixture");
     let _origin = TestDaemonOrigin::bind(&listener);
     let address = listener.local_addr().expect("read upgrade fixture address");
@@ -80,13 +69,12 @@ fn packaged_art_bootstrap_upgrades_changed_framework_version_after_art_catalog_a
         for (status, body) in [
             (
                 "200 OK",
-                r#"{"frameworks":[{"id":"mcp","qualifiedId":"neuro.official/mcp","installed":true,"enabled":true,"ready":true,"version":"0.2.1"}]}"#,
+                r#"{"frameworks":[{"id":"mcp","qualifiedId":"neuro.official/mcp","installed":true,"enabled":true,"ready":true,"version":"0.2.1"},{"id":"cloud_api","installed":true,"enabled":false},{"id":"workflow","installed":true,"enabled":true,"ready":false},{"id":"process","installed":false}]}"#,
             ),
             (
                 "200 OK",
-                r#"{"framework":{"id":"mcp","installed":true,"ready":true,"version":"0.2.2"}}"#,
+                r#"{"framework":{"id":"process","installed":true,"ready":true,"version":"0.2.2"}}"#,
             ),
-            ("200 OK", r#"{"tool":{"id":"custom-image-search"}}"#),
         ] {
             let (mut stream, _) = listener.accept().expect("accept upgrade request");
             request_tx
@@ -97,28 +85,21 @@ fn packaged_art_bootstrap_upgrades_changed_framework_version_after_art_catalog_a
     });
 
     let base_url = format!("http://127.0.0.1:{}", address.port());
-    let result = bootstrap_packaged_arts_from_exe(&base_url, &desktop_exe, &control_plane_root)
-        .expect("upgrade packaged Framework and reinstall Art");
+    let result = bootstrap_packaged_frameworks_from_exe(&base_url, &desktop_exe)
+        .expect("bootstrap missing framework");
     server.join().expect("join upgrade fixture");
 
-    assert!(result.available);
     assert!(result.applied);
-    assert_eq!(result.framework_ids, vec!["mcp"]);
-    assert_eq!(result.art_ids, vec!["custom-image-search"]);
+    assert_eq!(result.framework_ids, vec!["process"]);
     let requests = [
         request_rx.recv().expect("framework listing request"),
-        request_rx.recv().expect("framework upgrade request"),
-        request_rx.recv().expect("Art reinstall request"),
+        request_rx.recv().expect("framework install request"),
     ];
     assert!(requests[0].starts_with("GET /v1/frameworks HTTP/1.1"));
-    assert!(requests[1].starts_with("POST /v1/frameworks/mcp/upgrade HTTP/1.1"));
-    assert!(requests[1].contains("\"zipBase64\""));
-    assert!(requests[2].starts_with("POST /v1/arts/install HTTP/1.1"));
-    assert!(requests[2].contains("\"bundledCatalog\":true"));
-    assert!(marker_path.is_file());
+    assert!(requests[1].starts_with("POST /v1/frameworks/process/install HTTP/1.1"));
+    assert_eq!(fs::read(marker_path).unwrap(), b"untouched");
 
     fs::remove_dir_all(root).expect("cleanup upgrade fixture");
-    restore_env(ART_PACKAGE_CATALOG_ENV, previous_art_catalog);
     restore_env(FRAMEWORK_PACKAGE_CATALOG_ENV, previous_framework_catalog);
 }
 

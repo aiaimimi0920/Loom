@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  bootstrapPackagedArts,
+  bootstrapPackagedFrameworks,
   installFramework,
   listFrameworks,
   uninstallFramework,
@@ -133,13 +133,10 @@ test("framework helpers call the framework management routes", async (context) =
   assert.equal(seen[3]?.body, "{}");
 });
 
-test("browser mode leaves packaged Art bootstrap to the desktop host", async () => {
-  assert.deepEqual(await bootstrapPackagedArts("http://127.0.0.1:18770"), {
-    available: false,
+test("browser mode leaves packaged framework bootstrap to the desktop host", async () => {
+  assert.deepEqual(await bootstrapPackagedFrameworks("http://127.0.0.1:18770"), {
     applied: false,
-    catalogHash: null,
     frameworkIds: [],
-    artIds: [],
   });
 });
 

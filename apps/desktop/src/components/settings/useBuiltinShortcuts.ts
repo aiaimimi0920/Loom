@@ -4,6 +4,7 @@ import { listManagedDevices } from "../../services/loomApi/otter.ts";
 import { postJson } from "../../services/loomApi/transport.ts";
 import { observe, parseView, samePolicy, validReceipt, type Policy, type View, type Receipt } from "../../services/loomApi/shortcutPolicy.ts";
 import { randomId } from "../../services/randomId.ts";
+import { startDisplayPolling } from "../../services/displayPolling.ts";
 
 interface Device { id: string; name: string; view: View }
 interface Draft { deviceId: string; generation: string; revision: number; policy: Policy }
@@ -61,11 +62,11 @@ export function useBuiltinShortcuts(baseUrl: string, online: boolean) {
     submitting.current = false;
     if (!online) setTracked(p => p?.status === "pending" ? { ...p, status: "unknown" } : p);
     void refresh();
-    const timer = online ? window.setInterval(() => {
+    const stop = online ? startDisplayPolling(() => {
       setTracked(p => p?.status === "pending" && performance.now() >= p.until ? { ...p, status: "unknown" } : p);
       void refresh();
     }, 2000) : undefined;
-    return () => { epoch.current++; window.clearInterval(timer); };
+    return () => { epoch.current++; stop?.(); };
   }, [online, refresh]);
   const applied = tracked?.status === "applied" && tracked.deviceId === selected
     && draft?.revision === tracked.revision && draft.generation === tracked.generation && samePolicy(draft.policy, tracked.policy);

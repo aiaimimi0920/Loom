@@ -136,9 +136,8 @@ Commands, PowerShell and Python Arts use the process framework; adding a third-p
 Art does not require an Art-ID execution branch in Loom or Otter. Package operations
 must not edit either repository's source.
 
-`art-packages/samples` and `art-packages/surface-prototypes` have distinct catalogs.
-The latter are separately built test/development packages; a passing prototype
-smoke does not imply that every prototype ships in the formal sample catalog.
+The separate `loom-plugin` repository maintains both sample Arts and Surface
+prototypes. A passing acceptance smoke does not install these packages for users.
 Use the actual release manifest to establish payload membership and trust state.
 Bundled availability or a checksum alone does not establish a trusted signature.
 

@@ -26,8 +26,6 @@ Loom is not a replacement for Neuro Gateway (which owns upstream hosted-provider
 │   ├── cli/                   # loom (operator HTTP CLI & mcp-stdio bridge)
 │   ├── plugin-cli/            # loom-plugin (standalone Plugin SDK CLI)
 │   ├── art-store/             # loom-art-store (multi-kind package store)
-│   ├── ocr-host/              # neuro.official/ocr capability runtime
-│   ├── text-translation-host/ # neuro.official/text-translation capability runtime
 │   └── desktop/               # React + @neuro/ui workbench & Windows Tauri shell (Loom.exe)
 ├── crates/                    # Reusable runtime, protocol, security, MCP, workflow & UI crates
 ├── protocol/                  # Public JSON Schemas, fixtures, and wire specifications
@@ -39,7 +37,7 @@ Loom is not a replacement for Neuro Gateway (which owns upstream hosted-provider
 
 Loom builds from one codebase into three explicit deployment editions:
 
-1. **Desktop (`-Edition desktop`)**: Windows `Loom.exe` Tauri workbench (`MCP`, `Art`, `Canvas`, `Devices` & Virtual Screens, `Account`, and `Settings`) paired with `runtime\loom-daemon.exe` and independent Framework, MCP server, and sample Art ZIP catalogs. `Loom.exe` can auto-start its local sidecar daemon on `http://127.0.0.1:8765` (**Local mode**) or connect to a remote `loom-daemon` hub (**Remote client mode**).
+1. **Desktop (`-Edition desktop`)**: Windows `Loom.exe` Tauri workbench paired with `runtime\loom-daemon.exe` and four runtime frameworks. Business Arts, MCP servers and capability packages are not preinstalled. `Loom.exe` can auto-start its local sidecar daemon on `http://127.0.0.1:8765` (**Local mode**) or connect to a remote hub (**Remote client mode**).
 2. **Server Web (`-Edition web` / Docker default `LOOM_EDITION=web`)**: `loom-daemon` compiled with `management-ui` (`loom_embedded_ui`), serving the browser management console at `/ui/` alongside `loom` CLI—suited for Linux/NAS/home servers without Tauri dependencies.
 3. **Server API (`-Edition api` / Docker `LOOM_EDITION=api`)**: minimal headless `loom-daemon` (`runtime-defaults` only, `/ui/*` disabled) plus `loom` CLI.
 
@@ -97,7 +95,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-LoomSamp
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install-LoomSampleArtPackage.ps1 -PackageName image-compress
 ```
 
-- **Cross-platform MCP server & sample Art packages**: `neuro.official/neuro-image-search` (`runtime/image-search-mcp.ps1` on Windows, `runtime/image-search-mcp.mjs` on Linux) and `neuro.official/stock-api` (`=2.9.0` with pinned Node runtime) store API credentials exclusively in server-scoped `CredentialStore` bindings (`PUT /v1/mcp/servers/{id}/credentials`). See [sample packages](docs/SAMPLE_PACKAGES.md).
+- **Optional plugins**: [loom-plugin](https://github.com/aiaimimi0920/loom-plugin) maintains the Arts, prototype packages, MCP servers, OCR and text translation. None is required to start Loom. See [plugin installation and dependencies](docs/SAMPLE_PACKAGES.md).
 - **Outbound MCP server & Scoped Share Tokens**: external MCP clients connect to `POST /mcp` or spawn `loom mcp-stdio --daemon-url <url> --mcp-token <loom_mcp_...>` using scoped tokens created via `POST /v1/mcp-share/tokens` (`arts:execute`, `capabilities:invoke`, `screen:read`, `devices:control`, `projection:control`).
 - **Official OCR & Translation Capabilities**: `neuro.official/ocr` (text OCR + QR/barcode recognition) and `neuro.official/text-translation` (Gateway/loopback hybrid paragraph broker) install as signed, digest-approved Capability Plugins without bundling model weights into the base Loom installer. See [official capabilities](docs/OFFICIAL_CAPABILITIES.md).
 - **Plugin SDK & Trust**: `Loom-Plugin-SDK-<version>-windows-x64.zip` ships `loom-plugin.exe`, all public v1 JSON Schemas, templates, and conformance harnesses. See [plugin development](docs/plugin-development.md) and [plugin security, permissions, and trust](docs/plugin-security.md).

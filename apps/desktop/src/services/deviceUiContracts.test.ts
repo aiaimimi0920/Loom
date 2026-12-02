@@ -73,8 +73,8 @@ test("device mutations retain trimming, sequential approvals, local-host protect
   );
   assert.match(controller, /if \(!editingDevice \|\| editingDevice\.isLocal\) return/);
   assert.match(controller, /enabled: editingDevice\.enabled \?\? true/);
-  assert.match(controller, /window\.setInterval\(\(\) => void refreshDevices\(true\), 4000\)/);
-  assert.match(controller, /window\.clearInterval\(timer\)/);
+  assert.match(controller, /startDisplayPolling\(\(\) => void refreshDevices\(true\), 4000\)/);
+  assert.match(controller, /stop\?\.\(\)/);
   assert.match(controller, /if \(!accepted \|\| version !== generation\.current\) return/);
   assert.match(dialogs, /onClick=\{\(\) => void removeDevice\(editingDevice\)\}/);
   assert.match(dialogs, /loading=\{busyId === "approve-selected"\}/);
@@ -104,7 +104,7 @@ test("daemon identity changes invalidate late reads, writes and approvals withou
     /const response = await listManagedDevices\(baseUrl\);\s*if \(version === generation\.current\) applyResponse\(response\)/,
   );
   assert.match(controller, /if \(refreshInFlight\.current === version\) refreshInFlight\.current = null/);
-  assert.match(controller, /return \(\) => \{\s*generation\.current \+= 1;\s*window\.clearInterval\(timer\)/);
+  assert.match(controller, /return \(\) => \{\s*generation\.current \+= 1;\s*stop\?\.\(\)/);
   assert.match(
     controller,
     /response = await approveManagedDevice\(baseUrl, deviceId\);\s*if \(version !== generation\.current\) return/,

@@ -5,7 +5,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
-$sourceRoot = Join-Path $repoRoot "art-packages\surface-prototypes"
+. (Join-Path $PSScriptRoot "LoomPluginSource.ps1")
+$sourceRoot = Join-Path (Get-LoomPluginSourceRoot) "art"
 if ([string]::IsNullOrWhiteSpace($OutputDir)) {
     $OutputDir = Join-Path $repoRoot "target\surface-prototypes"
 }
@@ -23,8 +24,9 @@ if (-not (Test-Path -LiteralPath $PluginCli -PathType Leaf)) {
 
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 $records = @()
-foreach ($name in @("stock-card", "dashboard", "form")) {
-    $source = Join-Path $sourceRoot $name
+$packages = [ordered]@{"stock-card" = "surface-stock-card"; "dashboard" = "surface-device-dashboard"; "form" = "surface-project-form"}
+foreach ($name in $packages.Keys) {
+    $source = Join-Path $sourceRoot $packages[$name]
     $zip = Join-Path $OutputDir ("surface-prototype-$name.zip")
     $sha = "$zip.sha256"
     Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue

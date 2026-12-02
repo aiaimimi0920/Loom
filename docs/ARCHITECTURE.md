@@ -43,7 +43,6 @@ The Tauri shell supports **local** sidecar and **remote HTTP** profiles. Native 
 - `loom_native_image`, `loom_image_io`, & `loom_shared_image`: bounded `core.image.*` operators, PNG validation/transcoding, and local shared-memory/file image transport.
 - `loom_otter_bridge` & `loom_local_channel`: native-only TLS 1.3 loopback WebSocket transport with pinned per-start certificates, private discovery manifests, and exporter-bound connection proofs.
 - `loom_projection`: central and peer-to-peer QR Projection v2 state machines and Iroh/HTTPS transport coordination.
-- `loom_ocr`: RapidOCR/PP-OCR ONNX inference, CTC timestep span alignment, conservative text/list-dash rescue, QR/barcode decoding (`rxing`), and golden-dataset quality evaluation (see [official capabilities](OFFICIAL_CAPABILITIES.md)).
 - `loom_perf`: monotonic timing and bounded diagnostic helpers.
 
 ### Applications (`apps/`)
@@ -52,7 +51,7 @@ The Tauri shell supports **local** sidecar and **remote HTTP** profiles. Native 
 - `apps/cli` (`loom`): lightweight operator CLI (`status`, `health`, `frameworks list`, `arts list`, `workflows list`, `mcp list`, `ai status`, and `mcp-stdio` bridge).
 - `apps/plugin-cli` (`loom-plugin`): standalone Plugin SDK CLI for scaffolding, signing, validating, packing, conformance testing, and trust-store management.
 - `apps/art-store` (`loom-art-store`): local/self-hosted multi-kind package registry (`art`, `capability`, `mcp_server`) with `NU` publisher key rotation.
-- `apps/ocr-host` & `apps/text-translation-host`: out-of-process Capability Plugin executables for `neuro.official/ocr` and `neuro.official/text-translation`.
+- OCR and translation are out-of-process optional capabilities maintained by `loom-plugin`. Loom owns their generic host protocol, permissions and model broker (see [official capabilities](OFFICIAL_CAPABILITIES.md)).
 - `apps/desktop`: React + `@neuro/ui` workbench compiled both into the Windows Tauri `Loom.exe` shell and into the embedded Web console (`npm run build:web`).
 
 ## Key runtime subsystems

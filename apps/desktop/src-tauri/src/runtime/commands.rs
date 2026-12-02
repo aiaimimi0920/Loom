@@ -36,18 +36,14 @@ pub(super) async fn install_packaged_framework(
 }
 
 #[tauri::command]
-pub(super) async fn bootstrap_packaged_arts(
+pub(super) async fn bootstrap_packaged_frameworks(
     base_url: String,
-) -> Result<PackagedArtBootstrapResult, String> {
+) -> Result<PackagedFrameworkBootstrapResult, String> {
     run_blocking_command(move || {
         let resolved_base_url = resolve_command_base_url(base_url);
         let current_exe = std::env::current_exe()
             .map_err(|error| format!("Failed to locate Loom.exe: {error}"))?;
-        bootstrap_packaged_arts_from_exe(
-            &resolved_base_url,
-            &current_exe,
-            &desktop_control_plane_root(),
-        )
+        bootstrap_packaged_frameworks_from_exe(&resolved_base_url, &current_exe)
     })
     .await
 }

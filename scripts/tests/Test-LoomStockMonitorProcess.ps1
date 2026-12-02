@@ -4,14 +4,18 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot "stock-monitor-art/Helpers.ps1")
 if ([string]::IsNullOrWhiteSpace($ArtDirectory)) {
-    $ArtDirectory = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "art-packages/samples/stock-monitor"
+    . (Join-Path $PSScriptRoot "../LoomPluginSource.ps1")
+    $ArtDirectory = Join-Path (Get-LoomPluginSourceRoot) "art/stock-monitor"
+    $sourceOnly = $true
+} else {
+    $sourceOnly = $false
 }
 
 # Check the exact source bytes before Windows PowerShell can interpret them as ANSI.
 foreach ($source in Get-ChildItem -LiteralPath (Join-Path $ArtDirectory "runtime") -Filter *.ps1 -File -Recurse) {
     $bytes = [IO.File]::ReadAllBytes($source.FullName)
     $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
-    if ($source.Name -in @("common.ps1", "image-runtime-bitmap.ps1")) {
+    if ($sourceOnly -or $source.Name -in @("common.ps1", "image-runtime-bitmap.ps1")) {
         # Shared image helpers contain no localized literals and follow the UTF-8 no-BOM policy.
         Assert-True (-not $hasBom) "Shared image runtime must use UTF-8 without BOM: $($source.Name)"
         $null = [Text.UTF8Encoding]::new($false, $true).GetString($bytes)
@@ -21,7 +25,7 @@ foreach ($source in Get-ChildItem -LiteralPath (Join-Path $ArtDirectory "runtime
     }
     $tokens = $null
     $parseErrors = $null
-    $null = [Management.Automation.Language.Parser]::ParseFile($source.FullName, [ref]$tokens, [ref]$parseErrors)
+    $null = [Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText($source.FullName), [ref]$tokens, [ref]$parseErrors)
     Assert-Equal 0 @($parseErrors).Count "Stock Monitor runtime source must parse: $($source.Name)"
 }
 
@@ -120,6 +124,12 @@ $null = [Console]::In.ReadToEnd()
     foreach ($iteration in 1..3) {
         $result = Invoke-StockRuntimeRequest $workRoot @{}
         Assert-True ([bool]$result.ok) "Runtime transport did not recover after child failures."
+    }
+    if ($sourceOnly) {
+        $stagedSource = Join-Path $workRoot "packaged-art"
+        Copy-Item -LiteralPath $ArtDirectory -Destination $stagedSource -Recurse
+        Set-LoomStockRuntimeEncoding (Join-Path $stagedSource "runtime")
+        $ArtDirectory = $stagedSource
     }
     $interval = Invoke-StockRuntime -ArtDirectory $ArtDirectory -ActionId "stock_interval_commit" -Payload @{ value = 120; requestId = $unicode } -AuthoritativeState @{} -FrameworkData (New-McpData -Skipped)
     $state = $interval.output.surfaceAction.patches[0].statePatch

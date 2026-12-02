@@ -4,7 +4,7 @@ Loom's optical character recognition, QR/barcode decoding, and paragraph transla
 
 ## 1. OCR and code recognition (`neuro.official/ocr`)
 
-Implemented in `apps/ocr-host` and `crates/loom_ocr`. Image inputs pass as bounded host-mediated resource references rather than unbounded inline Base64 strings. While an OCR command executes, the Otter Bridge connection continues serving control frames; closing the connection or stopping the bridge cancels the active invocation and releases staged resources (at most one follow-up command may be deferred per connection).
+Implemented in [loom-plugin/capability/ocr](https://github.com/aiaimimi0920/loom-plugin/tree/main/capability/ocr). Image inputs pass as bounded host-mediated resource references rather than unbounded inline Base64 strings. While an OCR command executes, the Otter Bridge connection continues serving control frames; closing the connection or stopping the bridge cancels the active invocation and releases staged resources (at most one follow-up command may be deferred per connection).
 
 ### Text attachment contract (`neuro.official/ocr.text.v1` / `ocr-text.v1`)
 
@@ -29,20 +29,17 @@ Implemented in `apps/ocr-host` and `crates/loom_ocr`. Image inputs pass as bound
 
 ### Golden quality evaluation and packaging
 
-Small human-reviewable fixtures live under `resources/ocr/fixtures/golden/` (no model weights or private screenshots). `loom_ocr` computes `characterErrorRate` (bounded to 4,096 chars / 4,194,304 edit cells), `punctuationRecall`, `blockBoxIou`, `readingOrderAccuracy`, `dimensionsMatch`, and cold/warm latency:
+Run OCR tests from the plugin's own `capability/ocr` workspace with the pinned external resources. Its `resources/ocr/fixtures/golden/` contains the human-reviewable fixture. `loom_ocr` computes `characterErrorRate`, `punctuationRecall`, `blockBoxIou`, `readingOrderAccuracy`, `dimensionsMatch`, and cold/warm latency:
 
 ```powershell
 cargo test --locked -p loom_ocr
 cargo run --locked -p loom_ocr --example measure_quality --quiet
 
-.\scripts\Build-LoomOcrCapabilityPackage.ps1 -OutputRoot <OCR_OUTPUT> -SigningKeyPath <KEY> -SigningPublisherId neuro.official
-.\scripts\Build-LoomOcrCapabilityCatalog.ps1 -PackageRoot <OCR_OUTPUT> -BaseUrl https://downloads.example/capabilities/ocr/ -SigningKeyPath <KEY> -SigningPublisherId neuro.official
-.\scripts\tests\Test-OcrCapabilityPackageContract.ps1 -ArtifactRoot <OCR_OUTPUT>
 ```
 
 ## 2. Hybrid paragraph translation (`neuro.official/text-translation`)
 
-Implemented in `apps/text-translation-host` with model routing brokered inside `crates/loom_capability_runtime`. The capability child process never receives upstream Gateway or local-model URLs or bearer tokens.
+Implemented in [loom-plugin/capability/text-translation](https://github.com/aiaimimi0920/loom-plugin/tree/main/capability/text-translation) with model routing brokered inside Loom's `crates/loom_capability_runtime`. The capability child process never receives upstream Gateway or local-model URLs or bearer tokens.
 
 ### Broker modes and configuration
 

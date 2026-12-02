@@ -48,8 +48,6 @@ LEAF_CRATE_CLAUSES = {
     "apps/cli/": ["package(loom-cli)", "binary(daemon_cli_contract)"],
     "apps/art-store/": ["package(loom-art-store)"],
     "apps/plugin-cli/": ["package(loom-plugin-cli)", "package(loom_tool_registry)"],
-    "apps/ocr-host/": ["package(loom-ocr-host)", "package(loom_ocr)", "package(loom_capability_runtime)"],
-    "apps/text-translation-host/": ["package(loom-text-translation-host)", "package(loom_capability_runtime)"],
     "crates/loom_durable/": ["package(loom_durable)", "package(loom-daemon) & test(/run|durable/)"],
     "crates/loom_embedded_ui/": ["package(loom_embedded_ui)", "package(loom-daemon) & test(/management_ui/)"],
     "crates/loom_gateway/": ["package(loom_gateway)", "package(loom-daemon) & test(/ai_gateway|gateway/)"],
@@ -63,14 +61,11 @@ LEAF_CRATE_CLAUSES = {
     "crates/loom_native_image/": ["package(loom_native_image)", "package(loom_image_io)"],
     "crates/loom_shared_image/": ["package(loom_shared_image)", "package(loom-daemon) & test(/shared_image|otter/)"],
     "crates/loom_image_io/": ["package(loom_image_io)", "package(loom_native_image)"],
-    "crates/loom_ocr/": ["package(loom_ocr)", "package(loom-ocr-host)"],
     "crates/loom_projection/": ["package(loom_projection)", "package(loom-daemon) & test(/projection/)"],
     "crates/loom_process/": ["package(loom_process)", "package(loom_tool_registry)", "package(loom_mcp)"],
     "crates/loom_perf/": ["package(loom_perf)"],
     "crates/loom_capability_runtime/": [
         "package(loom_capability_runtime)",
-        "package(loom-ocr-host)",
-        "package(loom-text-translation-host)",
         "package(loom-daemon) & test(/capability/)",
     ],
 }
@@ -292,7 +287,7 @@ def classify_paths(raw_paths, force_full=False, release_tag="", existing_tags=()
                     run_plugin_security = True
                 if prefix in {"crates/loom_process/", "crates/loom_mcp/"}:
                     run_runtime_host = True
-                if prefix in {"apps/plugin-cli/", "crates/loom_capability_runtime/", "apps/text-translation-host/"}:
+                if prefix in {"apps/plugin-cli/", "crates/loom_capability_runtime/"}:
                     run_plugin_sdk = True
                 break
         if matched_leaf:

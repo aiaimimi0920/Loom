@@ -6,6 +6,7 @@ import { OtterCanvasThumbnail } from "../src/components/otter/OtterCanvasThumbna
 import { LIVE_WORKFLOW_ID } from "../src/components/otter/otterCanvasThumbnailModel";
 import { setLanguage } from "../src/i18n/index";
 import { DEFAULT_LIVE_CANVAS_TARGET } from "../src/services/otterCanvas";
+import { setNativeDisplayVisible } from "../src/services/displayPolling";
 import { artNode, ioSnapshot } from "../src/services/otterCanvas.test-fixtures";
 import type { LoomToolDefinition } from "../src/services/loomApi";
 
@@ -35,7 +36,7 @@ function barrier() {
   return { wait, release };
 }
 const frozen = barrier(), sources = barrier(), remote = barrier(), switchedList = barrier();
-const calls = { frozen: 0, sources: 0, remote: 0, switchedList: 0 };
+const calls = { frozen: 0, sources: 0, remote: 0, selected: 0, switchedList: 0 };
 const writes: Array<{ path: string; method: string; body: string }> = [];
 const artRequests: string[] = [];
 const notices: AppToastEntry[] = [];
@@ -73,7 +74,7 @@ window.fetch = async (input, init) => {
   if (path.endsWith("?target=device%3Aremote")) {
     calls.remote++; await remote.wait; return Response.json(graph("late-remote-node"));
   }
-  if (path.endsWith("?target=device%3Anew")) return Response.json(graph("new-target-node"));
+  if (path.endsWith("?target=device%3Anew")) { calls.selected++; return Response.json(graph("new-target-node")); }
   throw Error(`Unexpected daemon read: ${path}`);
 };
 
@@ -106,7 +107,8 @@ async function until(condition: () => unknown, message: string) {
 }
 
 async function run() {
-  createRoot(document.getElementById("root")!).render(<LoomUiProvider><Fixture /></LoomUiProvider>);
+  const root = createRoot(document.getElementById("root")!);
+  root.render(<LoomUiProvider><Fixture /></LoomUiProvider>);
   await until(() => document.querySelector(`${workflow} option[value="atlas"]`), "workflow list did not load");
   choose(workflow, "atlas");
   await until(() => hasNode("atlas-node"), "first workflow did not load");
@@ -153,11 +155,37 @@ async function run() {
   await until(() => hasNode("new-target-node"), "new live target did not load");
   sources.release(); remote.release(); await tick(); await tick();
   check(hasNode("new-target-node") && !hasNode("late-remote-node"), "late poll replaced the selected target");
+  const baseline = { ...calls };
+  const domVisibility = (hidden: boolean) => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  // The host may restore before the WebView reports visibility, or vice versa.
+  setNativeDisplayVisible(false);
+  check(!polls.size && hasNode("new-target-node"), "tray hide discarded the snapshot or left display timers active");
+  domVisibility(true);
+  setNativeDisplayVisible(true);
+  check(!polls.size, "native restore ignored hidden document");
+  domVisibility(false);
+  domVisibility(false);
+  await until(() => calls.sources === baseline.sources + 1 && calls.selected === baseline.selected + 1,
+    "restore did not refresh the existing source and selected target exactly once");
+  check(polls.size === 2, "restore duplicated polling timers");
+  domVisibility(true);
+  check(!polls.size, "hidden browser tab retained polling timers");
+  setNativeDisplayVisible(false);
+  domVisibility(false);
+  check(!polls.size, "DOM visibility overrode native tray hide");
+  setNativeDisplayVisible(true);
+  Reflect.deleteProperty(document, "hidden");
   document.getElementById("switch-daemon")!.click();
   await until(() => calls.switchedList > 0, "second daemon list did not start");
   check(!hasNode("new-target-node") && !document.querySelector(`${workflow} option[value="birch"]`),
     "new daemon exposed the previous daemon's live target or workflow list");
   switchedList.release();
+  root.unmount();
+  setNativeDisplayVisible(false); setNativeDisplayVisible(true);
+  check(!polls.size, "unmounted polls were rearmed");
 }
 
 run().then(() => finish("PASS"), e => finish(String(e)));

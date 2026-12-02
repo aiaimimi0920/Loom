@@ -27,7 +27,8 @@ test("language polling is active-only, non-overlapping, and discards stale ident
   const controller = source("useOtterLanguageSettings.ts");
   assert.match(controller, /!active \|\| !online \|\| refreshInFlight\.current === version/);
   assert.match(controller, /version !== generation\.current \|\| readReceiptVersion !== receiptVersion\.current/);
-  assert.match(controller, /window\.clearInterval\(timer\)/);
+  assert.match(controller, /startDisplayPolling\(/);
+  assert.match(controller, /stop\?\.\(\)/);
   assert.match(controller, /setTracked\(current => current\?\.requestId === request\.requestId/);
   assert.match(controller, /expectedRevision: locale\.revision/);
   assert.equal((controller.match(/await requestOtterLocale\(/g) ?? []).length, 1);

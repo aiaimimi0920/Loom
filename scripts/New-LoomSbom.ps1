@@ -80,45 +80,6 @@ if (Test-Path -LiteralPath $packageLockPath -PathType Leaf) {
     }
 }
 
-$stockApiRoot = Join-Path $repoRoot "mcp-server-packages\stock-api\runtime"
-$stockApiMetadataPath = Join-Path $stockApiRoot "UPSTREAM.json"
-$pysnowballMetadataPath = Join-Path $stockApiRoot "PYSNOWBALL.json"
-$nodeMetadataPath = Join-Path $stockApiRoot "node-runtime.json"
-if (-not (Test-Path -LiteralPath $stockApiMetadataPath -PathType Leaf) -or
-    -not (Test-Path -LiteralPath $pysnowballMetadataPath -PathType Leaf) -or
-    -not (Test-Path -LiteralPath $nodeMetadataPath -PathType Leaf)) {
-    throw "Stock API supply-chain metadata is required for the Loom SBOM."
-}
-$stockApiMetadata = Get-Content -Raw -Encoding UTF8 -LiteralPath $stockApiMetadataPath | ConvertFrom-Json
-$stockApiPurl = Get-Purl -Type "npm" -Name ([string]$stockApiMetadata.name) -PackageVersion ([string]$stockApiMetadata.version)
-$componentsByRef[$stockApiPurl] = [ordered]@{
-    type = "library"
-    name = [string]$stockApiMetadata.name
-    version = [string]$stockApiMetadata.version
-    purl = $stockApiPurl
-    "bom-ref" = $stockApiPurl
-    licenses = @([ordered]@{ license = [ordered]@{ id = [string]$stockApiMetadata.license } })
-}
-$pysnowballMetadata = Get-Content -Raw -Encoding UTF8 -LiteralPath $pysnowballMetadataPath | ConvertFrom-Json
-$pysnowballPurl = Get-Purl -Type "pypi" -Name ([string]$pysnowballMetadata.name) -PackageVersion ([string]$pysnowballMetadata.version)
-$componentsByRef[$pysnowballPurl] = [ordered]@{
-    type = "library"
-    name = [string]$pysnowballMetadata.name
-    version = [string]$pysnowballMetadata.version
-    purl = $pysnowballPurl
-    "bom-ref" = $pysnowballPurl
-    licenses = @([ordered]@{ license = [ordered]@{ id = [string]$pysnowballMetadata.license } })
-}
-$nodeMetadata = Get-Content -Raw -Encoding UTF8 -LiteralPath $nodeMetadataPath | ConvertFrom-Json
-$nodePurl = Get-Purl -Type "generic" -Name "nodejs" -PackageVersion ([string]$nodeMetadata.version)
-$componentsByRef[$nodePurl] = [ordered]@{
-    type = "application"
-    name = "nodejs"
-    version = [string]$nodeMetadata.version
-    purl = $nodePurl
-    "bom-ref" = $nodePurl
-}
-
 $aria2 = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repoRoot 'security/libaria2-runtime.json') | ConvertFrom-Json
 $aria2Purl = Get-Purl -Type 'generic' -Name 'libaria2' -PackageVersion ([string]$aria2.version)
 $componentsByRef[$aria2Purl] = [ordered]@{

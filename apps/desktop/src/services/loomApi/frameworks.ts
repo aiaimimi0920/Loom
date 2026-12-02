@@ -131,27 +131,21 @@ export async function installFramework(baseUrl: string, id: string): Promise<Loo
   return response.framework ?? null;
 }
 
-export interface LoomPackagedArtBootstrapResult {
-  available: boolean;
+export interface LoomPackagedFrameworkBootstrapResult {
   applied: boolean;
-  catalogHash?: string | null;
   frameworkIds: string[];
-  artIds: string[];
 }
 
-export async function bootstrapPackagedArts(
+export async function bootstrapPackagedFrameworks(
   baseUrl: string,
-): Promise<LoomPackagedArtBootstrapResult> {
+): Promise<LoomPackagedFrameworkBootstrapResult> {
   if (!isTauri()) {
     return {
-      available: false,
       applied: false,
-      catalogHash: null,
       frameworkIds: [],
-      artIds: [],
     };
   }
-  return await invokeJsonViaTauri<LoomPackagedArtBootstrapResult>("bootstrap_packaged_arts", {
+  return await invokeJsonViaTauri<LoomPackagedFrameworkBootstrapResult>("bootstrap_packaged_frameworks", {
     baseUrl,
   });
 }

@@ -40,8 +40,6 @@ $moduleRoot = Join-Path $PSScriptRoot "build-release"
 . (Join-Path $moduleRoot "Plan.ps1")
 . (Join-Path $moduleRoot "Execution.ps1")
 . (Join-Path $moduleRoot "FrameworkPackages.ps1")
-. (Join-Path $moduleRoot "McpPackages.ps1")
-. (Join-Path $moduleRoot "ArtPackages.ps1")
 . (Join-Path $moduleRoot "Metadata.ps1")
 . (Join-Path $moduleRoot "Archives.ps1")
 
@@ -57,8 +55,6 @@ Assert-LoomBuildOutputRoot -OutputRoot $resolvedOutputRoot
 $destination = Resolve-LoomPackageRelativePath -PackageDir $resolvedOutputRoot -RelativePath $resolvedVersionId
 $catalog = Get-LoomCatalog `
     -FrameworkPackageOutputRoot (Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePath "packages\frameworks") `
-    -McpServerPackageOutputRoot (Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePath "packages\mcp-servers") `
-    -SampleArtPackageOutputRoot (Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePath "packages\arts") `
     -DevelopmentOnly:$DevelopmentOnly
 $extensionCompatibility = $null
 if (-not [string]::IsNullOrWhiteSpace($ExtensionCompatibilityPath)) {
@@ -203,16 +199,6 @@ $frameworkPackageRecords = @($frameworkArtifacts.packages)
 $frameworkCatalogRecord = $frameworkArtifacts.catalog
 $frameworkArtifactRecords = @($frameworkArtifacts.artifacts)
 $frameworkPayloadRecords = @($frameworkArtifacts.payload)
-$mcpServerArtifacts = Get-McpServerPackageArtifacts -McpCatalog $catalog.mcpServerPackageCatalog
-$mcpServerPackageRecords = @($mcpServerArtifacts.packages)
-$mcpServerCatalogRecord = $mcpServerArtifacts.catalog
-$mcpServerArtifactRecords = @($mcpServerArtifacts.artifacts)
-$mcpServerPayloadRecords = @($mcpServerArtifacts.payload)
-$sampleArtArtifacts = Get-SampleArtPackageArtifacts -ArtCatalog $catalog.sampleArtPackageCatalog
-$sampleArtPackageRecords = @($sampleArtArtifacts.packages)
-$sampleArtCatalogRecord = $sampleArtArtifacts.catalog
-$sampleArtArtifactRecords = @($sampleArtArtifacts.artifacts)
-$sampleArtPayloadRecords = @($sampleArtArtifacts.payload)
 
 $gitHead = Get-GitText -Arguments @("rev-parse", "HEAD")
 if ([string]::IsNullOrWhiteSpace($gitHead)) {
@@ -255,8 +241,8 @@ $buildInfo = [ordered]@{
     sha256 = $buildInfoDigest.sha256
 }
 
-$payloadRecords = @($exeRecords + $supportRecords + $frameworkPayloadRecords + $mcpServerPayloadRecords + $sampleArtPayloadRecords)
-$artifactRecords = @($frameworkArtifactRecords + $mcpServerArtifactRecords + $sampleArtArtifactRecords)
+$payloadRecords = @($exeRecords + $supportRecords + $frameworkPayloadRecords)
+$artifactRecords = @($frameworkArtifactRecords)
 $cliArtifactManifest = $null
 $pluginSdkArtifactManifest = $null
 if (-not $NoZip) {
@@ -267,9 +253,7 @@ if (-not $NoZip) {
         $desktopArtifactRecords +
         $cliArtifactRecords +
         $pluginSdkArtifactRecords +
-        $frameworkArtifactRecords +
-        $mcpServerArtifactRecords +
-        $sampleArtArtifactRecords
+        $frameworkArtifactRecords
     )
     $cliZipRecord = @($cliArtifactRecords | Where-Object { [string]$_.kind -eq "cli-zip" })[0]
     $cliArtifactManifest = [ordered]@{
@@ -375,10 +359,6 @@ $manifest = [ordered]@{
     pluginSdkArtifact = $pluginSdkArtifactManifest
     frameworkPackages = $frameworkPackageRecords
     frameworkCatalog = $frameworkCatalogRecord
-    mcpServerPackages = $mcpServerPackageRecords
-    mcpServerCatalog = $mcpServerCatalogRecord
-    sampleArtPackages = $sampleArtPackageRecords
-    sampleArtCatalog = $sampleArtCatalogRecord
     sbom = $sbomRecords
     provenance = $provenanceRecord
     buildInfo = $buildInfo
@@ -411,8 +391,6 @@ $result = [ordered]@{
     pluginSdkArtifact = $pluginSdkArtifactManifest
     frameworkPackages = $frameworkPackageRecords
     frameworkCatalog = $frameworkCatalogRecord
-    sampleArtPackages = $sampleArtPackageRecords
-    sampleArtCatalog = $sampleArtCatalogRecord
     sbom = $sbomRecords
     provenance = $provenanceRecord
     artifacts = $artifactRecords

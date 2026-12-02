@@ -345,6 +345,11 @@ try {
     }
     Assert-True ($null -ne $bridgeStatus -and [int]$bridgeStatus.subscribedClients -gt 0) "Loom desktop did not subscribe to isolated Otter Bridge."
 
+    $startupTools = Invoke-JsonGet -Uri "$daemonUrl/v1/tools"
+    $startupServers = Invoke-JsonGet -Uri "$daemonUrl/v1/mcp/servers"
+    Assert-Equal 0 @($startupTools.tools).Count "Fresh desktop must not preinstall optional Arts."
+    Assert-Equal 0 @($startupServers.servers).Count "Fresh desktop must not preinstall MCP servers."
+
     $canvas = Invoke-JsonGet -Uri "$daemonUrl/v1/hook-bridge/canvas"
     Assert-Equal $true ([bool]$canvas.available) "Initial Otter canvas was not available."
     Assert-Equal 3 @($canvas.nodes).Count "Initial Otter canvas node count mismatch."

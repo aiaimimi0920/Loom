@@ -196,3 +196,21 @@ test('non-UI jobs retain their independent root checkout', () => {
   assert.doesNotMatch(release, /NeuroDesign|Project\/Loom/);
   assert.equal(read('apps/desktop/.npmrc').trim(), 'install-links=true');
 });
+
+test('optional plugin sources are pinned test inputs, not desktop build inputs', () => {
+  const action = read('.github/actions/checkout-plugin-fixtures/action.yml');
+  assert.match(action, /repository: aiaimimi0920\/loom-plugin\r?\n\s+ref: [0-9a-f]{40}\r?\n/);
+  assert.match(action, /persist-credentials: false/);
+  const ci = read('.github/workflows/ci.yml');
+  const windows = jobBody(ci, 'windows');
+  assert.match(windows, /path: Project\/loom-plugin/);
+  assert.match(windows, /--run-ignored only --no-tests=fail -E 'test\(independent_image_search_server_executes_through_mcp_framework\)'/);
+  const sdk = jobBody(ci, 'plugin-sdk-clean-host');
+  assert.ok(sdk.indexOf('Checkout optional reference capability') > sdk.indexOf('Exercise capability SDK templates without source imports'));
+  assert.match(sdk, /-PackageSourceRoot "\$env:LOOM_PLUGIN_SOURCE_ROOT\\capability\\text-translation"/);
+  for (const [file, name] of [['build-windows.yml', 'build'], ['release-tag.yml', 'release']]) {
+    const body = jobBody(read(`.github/workflows/${file}`), name);
+    assert.ok(body.indexOf('Checkout optional plugin smoke fixtures') > body.indexOf('Build standalone Loom release'));
+    assert.match(body, /"-RunSmoke", "-RunOptionalPluginSmoke", "-RequireCleanSource"/);
+  }
+});

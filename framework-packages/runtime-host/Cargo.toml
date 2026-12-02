@@ -4,6 +4,25 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 description = "External process host for independently packaged Loom Art frameworks"
+default-run = "loom-framework-runtime-host"
+
+# Dedicated entry points are exercised by the package contract; the generic binary
+# owns the single MCP unit-test harness.
+[[bin]]
+name = "loom-framework-process"
+test = false
+
+[[bin]]
+name = "loom-framework-cloud-api"
+test = false
+
+[[bin]]
+name = "loom-framework-mcp"
+test = false
+
+[[bin]]
+name = "loom-framework-workflow"
+test = false
 
 [workspace]
 

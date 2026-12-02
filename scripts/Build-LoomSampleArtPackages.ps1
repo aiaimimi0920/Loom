@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputRoot = ".loom-art-store-data\arts",
+    [ValidateSet("All", "Desktop", "Stock")][string]$Selection = "All",
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
     [string]$SigningKeyPath = $env:LOOM_PACKAGE_SIGNING_KEY_PATH,
@@ -65,9 +66,11 @@ $signingContext = New-LoomPackageSigningContext `
     -RepoRoot $repoRoot `
     -KeyPath $SigningKeyPath `
     -PublisherId $SigningPublisherId
-$sourceRoot = Join-Path $repoRoot "art-packages\samples"
-$sharedRuntime = Join-Path $repoRoot "art-packages\shared\image-runtime-common.ps1"
-$sharedBitmapRuntime = Join-Path $repoRoot "art-packages\shared\image-runtime-bitmap.ps1"
+. (Join-Path $scriptRoot "LoomPluginSource.ps1")
+$pluginRoot = Get-LoomPluginSourceRoot
+$sourceRoot = Join-Path $pluginRoot "art"
+$sharedRuntime = Join-Path $pluginRoot "shared\image-runtime-common.ps1"
+$sharedBitmapRuntime = Join-Path $pluginRoot "shared\image-runtime-bitmap.ps1"
 $outputRootPath = if ([System.IO.Path]::IsPathRooted($OutputRoot)) {
     [System.IO.Path]::GetFullPath($OutputRoot)
 }
@@ -85,13 +88,10 @@ if (-not [string]::IsNullOrWhiteSpace($appDataRoot)) {
 }
 
 $packageNames = @(
-    "image-compress",
-    "remove-bg",
-    "image-search",
-    "color-transfer",
-    "image-blend",
-    "image-blend-compress",
-    "stock-monitor"
+    if ($Selection -ne "Stock") {
+        "image-compress", "remove-bg", "image-search", "color-transfer", "image-blend", "image-blend-compress"
+    }
+    if ($Selection -ne "Desktop") { "stock-monitor" }
 )
 
 if (-not (Test-Path -LiteralPath $sourceRoot -PathType Container)) {
@@ -125,6 +125,7 @@ try {
 
     foreach ($packageName in $packageNames) {
         $sourceDirectory = Join-Path $sourceRoot $packageName
+        Assert-LoomPluginFixtureInputs $pluginRoot $sourceDirectory
         $manifestPath = Join-Path $sourceDirectory "manifest.json"
         $runtimeManifestPath = Join-Path $sourceDirectory "art.runtime.json"
         $workflowPath = Join-Path $sourceDirectory "workflow.yaml"
@@ -169,7 +170,12 @@ try {
         Assert-PathInside -Path $stageDirectory -Root $stagingRoot -Label "Art stage directory"
         New-Item -ItemType Directory -Force -Path $stageDirectory | Out-Null
         Copy-DirectoryContents -Source $sourceDirectory -Destination $stageDirectory
+        if ($packageName -eq "stock-monitor") {
+            Set-LoomStockRuntimeEncoding (Join-Path $stageDirectory "runtime")
+        }
         if ($executionType -eq "framework_art") {
+            Assert-LoomPathHasNoReparsePoints -RootPath $pluginRoot -Path $sharedRuntime
+            Assert-LoomPathHasNoReparsePoints -RootPath $pluginRoot -Path $sharedBitmapRuntime
             Copy-Item -LiteralPath $sharedRuntime -Destination (Join-Path $stageDirectory "runtime\common.ps1") -Force
             Copy-Item -LiteralPath $sharedBitmapRuntime -Destination (Join-Path $stageDirectory "runtime\image-runtime-bitmap.ps1") -Force
         }
@@ -216,7 +222,7 @@ try {
             source = $packageName
             id = $artId
             framework = $framework
-            manifest = "art-packages/samples/$packageName/manifest.json"
+            manifest = "art/$packageName/manifest.json"
             zip = "$artId.zip"
             bytes = (Get-Item -LiteralPath $zipPath).Length
             sha256 = $hash

@@ -96,7 +96,8 @@ function Send-JsonRpcRequest {
 
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptRoot)
-$serverScript = Join-Path $repoRoot "mcp-server-packages\image-search\runtime\image-search-mcp.ps1"
+. (Join-Path $scriptRoot "../LoomPluginSource.ps1")
+$serverScript = Join-Path (Get-LoomPluginSourceRoot) "mcp\image-search\runtime\image-search-mcp.ps1"
 $tempBase = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()).TrimEnd('\') + '\'
 $workRoot = Join-Path $tempBase ("loom-image-search-mcp-test-" + [Guid]::NewGuid().ToString("N"))
 $fixtureScript = Join-Path $workRoot "fixture-http.ps1"

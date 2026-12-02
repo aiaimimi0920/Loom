@@ -40,18 +40,25 @@ mod tests {
 
     #[test]
     fn declared_context_cannot_read_without_permission_or_toggle_foreign_data() {
-        let bytes = include_bytes!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../capability-packages/text-translation/capability.manifest.json"
-        ));
+        let bytes = include_bytes!(
+            "../../../../protocol/examples/capability/minimal-capability.manifest.json"
+        );
         let mut manifest = crate::parse_capability_manifest(bytes).unwrap();
-        manifest.contributes.commands[0]
-            .permissions
-            .retain(|permission| permission != "hook.unit.attachments.read");
-        assert!(crate::validate_capability_manifest(&manifest).is_err());
-        let mut manifest: CapabilityPackageManifest = serde_json::from_slice(bytes).unwrap();
+        let permission = "hook.unit.attachments.read".to_owned();
+        manifest.contributes.commands[0].input_context =
+            Some(crate::CapabilityCommandInputContext::OcrTextV1);
+        assert!(matches!(
+            crate::validate_capability_manifest(&manifest),
+            Err(CapabilityValidationError::InvalidPermission(_))
+        ));
+        manifest.permissions = vec![permission.clone(), "hook.unit.attachments.write".to_owned()];
+        manifest.contributes.commands[0].permissions = manifest.permissions.clone();
+        crate::validate_capability_manifest(&manifest).expect("authorized read context");
         manifest.contributes.commands[0].toggle_attachment_type =
-            Some("neuro.official/ocr.result.v1".to_owned());
-        assert!(crate::validate_capability_manifest(&manifest).is_err());
+            Some("foreign.publisher/other.result".to_owned());
+        assert!(matches!(
+            crate::validate_capability_manifest(&manifest),
+            Err(CapabilityValidationError::InvalidNamespace(_))
+        ));
     }
 }

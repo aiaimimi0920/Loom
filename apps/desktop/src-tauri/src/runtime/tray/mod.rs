@@ -19,6 +19,7 @@ use tauri::Emitter;
 pub(super) const LOOM_TRAY_ID: &str = "loom";
 pub(super) const LOOM_TRAY_NAVIGATE_EVENT: &str = "loom://tray-navigate";
 pub(super) const LOOM_TRAY_LANGUAGE_EVENT: &str = "loom://tray-language";
+pub(super) const LOOM_WINDOW_VISIBLE_EVENT: &str = "loom://window-visible";
 
 static LOOM_TRAY_LANGUAGE: AtomicU8 = AtomicU8::new(0);
 
@@ -65,7 +66,9 @@ pub(super) fn restore_main_window(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    let _ = window.show();
+    if window.show().is_ok() {
+        let _ = window.emit(LOOM_WINDOW_VISIBLE_EVENT, true);
+    }
     let _ = window.unminimize();
     let _ = window.set_focus();
     #[cfg(target_os = "windows")]

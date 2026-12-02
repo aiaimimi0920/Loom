@@ -2,7 +2,7 @@
   "id": "process",
   "name": "Script",
   "description": "Executes command, script, and Python-backed Art packages through one local process boundary.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": {
     "id": "neuro.official",
     "name": "Neuro"

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { HOOK_CANVAS_POLL_INTERVAL_MS } from "../app/appShell.tsx";
 import { createSingleFlightGate } from "../../services/latestRequest.ts";
+import { startDisplayPolling } from "../../services/displayPolling.ts";
 import {
   DEFAULT_LIVE_CANVAS_TARGET,
   listOtterCanvasSources,
@@ -54,16 +55,16 @@ export function useOtterCanvasLiveTarget({
         // Keep last confirmed sources on transient read errors.
       }
     });
-    void loadSources();
     if (!isLive) {
+      void loadSources();
       return () => {
         cancelled = true;
       };
     }
-    const timer = window.setInterval(() => void loadSources(), SOURCES_POLL_INTERVAL_MS);
+    const stop = startDisplayPolling(loadSources, SOURCES_POLL_INTERVAL_MS, loadSources);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      stop();
     };
   }, [baseUrl, isLive]);
 
@@ -83,11 +84,10 @@ export function useOtterCanvasLiveTarget({
         // Retain prior snapshot across transient poll misses.
       }
     });
-    void loadTargetSnapshot();
-    const timer = window.setInterval(() => void loadTargetSnapshot(), HOOK_CANVAS_POLL_INTERVAL_MS);
+    const stop = startDisplayPolling(loadTargetSnapshot, HOOK_CANVAS_POLL_INTERVAL_MS, loadTargetSnapshot);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      stop();
     };
   }, [baseUrl, isDefaultTarget, isLive, selectedLiveTarget, targetOwner]);
 

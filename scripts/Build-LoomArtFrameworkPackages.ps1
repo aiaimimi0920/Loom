@@ -85,6 +85,9 @@ if ($env:CARGO_TARGET_DIR -and $env:CARGO_TARGET_DIR -notmatch '^[A-Za-z]:[\\/]'
     throw 'Framework builds require an absolute local CARGO_TARGET_DIR.'
 }
 $cargoArguments = @("build", "--locked", "--manifest-path", $runtimeHostManifest)
+foreach ($id in $expectedIds) {
+    $cargoArguments += @("--bin", "loom-framework-$($id.Replace('_', '-'))")
+}
 if ($Configuration -eq "Release") {
     $cargoArguments += "--release"
 }
@@ -95,10 +98,6 @@ if ($LASTEXITCODE -ne 0) {
 
 $profile = if ($Configuration -eq "Release") { "release" } else { "debug" }
 $hostTarget = if ($env:CARGO_TARGET_DIR) { [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR) } else { Join-Path $packagesRoot 'runtime-host/target' }
-$hostExecutable = Join-Path $hostTarget "$profile/loom-framework-runtime-host.exe"
-if (-not (Test-Path -LiteralPath $hostExecutable -PathType Leaf)) {
-    throw "External framework runtime host executable not found: $hostExecutable"
-}
 
 $summary = @()
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -118,9 +117,11 @@ try {
             throw "Framework manifest publisher id is required: $id"
         }
         $command = ([string]$manifest.entry.command).Replace('/', '\')
-        if ([string]::IsNullOrWhiteSpace($command)) {
-            throw "Framework manifest entry.command is empty: $id"
+        $exeName = "loom-framework-$($id.Replace('_', '-')).exe"
+        if ($command -cne "runtime\$exeName") {
+            throw "Framework manifest entry.command must reference its dedicated runtime: $id"
         }
+        $hostExecutable = Join-Path $hostTarget "$profile/$exeName"
 
         $stageDir = Join-Path $stagingRoot $id
         Assert-PathInside -Path $stageDir -Root $stagingRoot -Label "framework package staging directory"

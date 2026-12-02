@@ -35,8 +35,9 @@ import {
 } from "./services/otterCanvas";
 import { createLatestRequestGate, createSingleFlightGate } from "./services/latestRequest";
 import { refreshSharedSnapshot } from "./services/snapshotRefresh";
+import { startDisplayPolling } from "./services/displayPolling";
 import {
-  bootstrapPackagedArts,
+  bootstrapPackagedFrameworks,
   DEFAULT_LOOM_DAEMON_URL,
   getLoomSettings,
   LoomSnapshot,
@@ -61,7 +62,7 @@ export default function App() {
   const otterCanvasRequestGate = useRef(createLatestRequestGate());
   const otterCanvasSingleFlight = useRef(createSingleFlightGate());
   const otterCanvasFlightBaseUrl = useRef<string | null>(null);
-  const packagedArtsBootstrapBaseUrl = useRef<string | null>(null);
+  const packagedFrameworksBootstrapBaseUrl = useRef<string | null>(null);
   const accountRefreshRef = useRef<(() => void) | null>(null);
   const appMountedRef = useRef(true);
   const [activeSection, setActiveSection] = useState<SectionId>("mcp");
@@ -226,12 +227,9 @@ export default function App() {
     if (otterCanvasRefreshTrigger === null || activeSection !== "otter-bridge") {
       return;
     }
-    const interval = window.setInterval(() => {
+    return startDisplayPolling(() => {
       void refreshOtterCanvas(snapshot.baseUrl);
     }, HOOK_CANVAS_POLL_INTERVAL_MS);
-    return () => {
-      window.clearInterval(interval);
-    };
   }, [activeSection, otterCanvasRefreshTrigger, refreshOtterCanvas, snapshot.baseUrl]);
 
   useEffect(() => {
@@ -251,18 +249,18 @@ export default function App() {
     if (
       !isDesktopTauriShell() ||
       snapshot.connectionState !== "online" ||
-      packagedArtsBootstrapBaseUrl.current === snapshot.baseUrl
+      packagedFrameworksBootstrapBaseUrl.current === snapshot.baseUrl
     ) {
       return;
     }
-    packagedArtsBootstrapBaseUrl.current = snapshot.baseUrl;
+    packagedFrameworksBootstrapBaseUrl.current = snapshot.baseUrl;
     let cancelled = false;
     void (async () => {
       let lastError: unknown = null;
       for (let attempt = 0; attempt < 3; attempt += 1) {
         if (cancelled) return;
         try {
-          const result = await bootstrapPackagedArts(snapshot.baseUrl);
+          const result = await bootstrapPackagedFrameworks(snapshot.baseUrl);
           if (!cancelled && result.applied) {
             await refresh();
           }
@@ -277,14 +275,14 @@ export default function App() {
       if (!cancelled) {
         pushAppToast({
           level: "error",
-          text: lastError instanceof Error ? lastError.message : uiText("shell.packagedArtsBootstrapFailed"),
+          text: lastError instanceof Error ? lastError.message : uiText("shell.packagedFrameworksBootstrapFailed"),
         });
       }
     })();
     return () => {
       cancelled = true;
-      if (packagedArtsBootstrapBaseUrl.current === snapshot.baseUrl) {
-        packagedArtsBootstrapBaseUrl.current = null;
+      if (packagedFrameworksBootstrapBaseUrl.current === snapshot.baseUrl) {
+        packagedFrameworksBootstrapBaseUrl.current = null;
       }
     };
   }, [refresh, snapshot.baseUrl, snapshot.connectionState]);

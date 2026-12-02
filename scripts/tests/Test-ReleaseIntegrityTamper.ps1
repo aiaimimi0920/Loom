@@ -251,8 +251,8 @@ function New-IntegrityFixture {
     Write-Ascii -Path "$cliZipPath.sha256" -Value ($cliSidecarLine + $sidecarSuffix)
     Write-Ascii -Path "$pluginSdkZipPath.sha256" -Value ("$pluginSdkZipHash  $pluginSdkZipName" + [Environment]::NewLine)
 
-    $cycloneDxFixture = '{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"name":"stock-api","version":"2.7.3"},{"name":"pysnowball","version":"0.1.8","licenses":[{"license":{"id":"Apache-2.0"}}]},{"name":"nodejs","version":"22.22.2"}]}'
-    $spdxFixture = '{"spdxVersion":"SPDX-2.3","packages":[{"name":"stock-api","versionInfo":"2.7.3"},{"name":"pysnowball","versionInfo":"0.1.8","licenseDeclared":"Apache-2.0"},{"name":"nodejs","versionInfo":"22.22.2"}]}'
+    $cycloneDxFixture = '{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"name":"libaria2","version":"1.37.0","licenses":[{"license":{"id":"GPL-2.0-or-later"}}]}]}'
+    $spdxFixture = '{"spdxVersion":"SPDX-2.3","packages":[{"name":"libaria2","versionInfo":"1.37.0","licenseDeclared":"GPL-2.0-or-later"}]}'
     Write-FixtureFile -PackageDir $packageDir -RelativePath "sbom/Loom-integrity-fixture.cdx.json" -Content $cycloneDxFixture
     Write-FixtureFile -PackageDir $packageDir -RelativePath "sbom/Loom-integrity-fixture.spdx.json" -Content $spdxFixture
     Write-FixtureFile -PackageDir $packageDir -RelativePath "provenance/build-provenance.json" -Content '{"schemaVersion":1,"gitHead":"integrity-fixture","gitDirty":false,"subjects":[]}'
@@ -357,6 +357,11 @@ New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 try {
     $valid = New-IntegrityFixture -Name "valid"
     Invoke-VerifierSuccess -PackageDir $valid
+
+    $legacy = New-IntegrityFixture -Name "stale-plugin"
+    Write-FixtureFile -PackageDir $legacy -RelativePath "packages\arts\legacy.zip" -Content "stale"
+    Write-PackageChecksums -PackageDir $legacy
+    Invoke-VerifierFailure -PackageDir $legacy -ExpectedMessage "Default Loom release must not contain optional plugin payload"
 
     $noNewline = New-IntegrityFixture -Name "sidecar-no-newline" -SidecarMode no-newline
     Invoke-VerifierSuccess -PackageDir $noNewline

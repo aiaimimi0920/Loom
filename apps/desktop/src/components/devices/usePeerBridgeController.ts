@@ -1,6 +1,7 @@
 // Owns polling, pairing requests, approval/rejection, and removal of bridged peer Loom hubs.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { uiFormat, uiText } from "../../i18n/index.ts";
+import { startDisplayPolling } from "../../services/displayPolling.ts";
 import {
   connectProjectionPeer,
   decidePendingProjectionPeers,
@@ -50,11 +51,11 @@ export function usePeerBridgeController({ baseUrl, online }: { baseUrl: string; 
     setBusy(false);
     setSelectedPendingPeerIds([]);
     if (!online) return () => void (generation.current += 1);
-    void refresh(true);
-    const timer = window.setInterval(() => void refresh(true), 5000);
+    const load = () => void refresh(true);
+    const stop = startDisplayPolling(load, 5000, load);
     return () => {
       generation.current += 1;
-      window.clearInterval(timer);
+      stop();
     };
   }, [baseUrl, online, refresh]);
 

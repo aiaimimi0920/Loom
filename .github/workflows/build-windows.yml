@@ -7,6 +7,10 @@ on:
   pull_request:
     paths:
       - ".github/workflows/build-windows.yml"
+      - "scripts/build-release/**"
+      - "scripts/verify-release/**"
+      - "scripts/Build-Loom*Packages.ps1"
+      - "framework-packages/**"
       - "scripts/smoke-release.ps1"
       - "scripts/smoke-release/**"
       - "scripts/framework-art-store-otter-smoke/**"
@@ -148,6 +152,11 @@ jobs:
               "-VersionId", $env:LOOM_VERSION, "-OutputRoot", ".\release\Loom", "-RequireCleanSource"
             )
 
+      - name: Checkout optional plugin smoke fixtures
+        uses: ./Project/Loom/.github/actions/checkout-plugin-fixtures
+        with:
+          path: Project/loom-plugin
+
       - name: Build authenticated native smoke probe
         shell: powershell
         run: cargo build --locked -p loom_local_channel --example bridge_probe
@@ -161,7 +170,7 @@ jobs:
             -Executable "powershell" `
             -CommandArguments @(
               "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\scripts\verify-release.ps1",
-              "-PackageDir", ".\release\Loom\$env:LOOM_VERSION", "-RunSmoke", "-RequireCleanSource"
+              "-PackageDir", ".\release\Loom\$env:LOOM_VERSION", "-RunSmoke", "-RunOptionalPluginSmoke", "-RequireCleanSource"
             )
 
       - name: Upload bounded smoke phase diagnostics

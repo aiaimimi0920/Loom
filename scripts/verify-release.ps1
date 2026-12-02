@@ -2,11 +2,15 @@
 param(
     [Parameter(Mandatory = $true)][string]$PackageDir,
     [switch]$RunSmoke,
+    [switch]$RunOptionalPluginSmoke,
     [switch]$RequireCleanSource
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+if ($RunOptionalPluginSmoke -and -not $RunSmoke) {
+    throw "-RunOptionalPluginSmoke requires -RunSmoke."
+}
 
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $layoutPath = Join-Path $repoRoot "scripts\LoomReleaseLayout.ps1"
@@ -18,8 +22,6 @@ $moduleRoot = Join-Path $PSScriptRoot "verify-release"
 . (Join-Path $moduleRoot "DesktopPayload.ps1")
 . (Join-Path $moduleRoot "CliSdkPayload.ps1")
 . (Join-Path $moduleRoot "FrameworkPackages.ps1")
-. (Join-Path $moduleRoot "McpPackages.ps1")
-. (Join-Path $moduleRoot "ArtPackages.ps1")
 . (Join-Path $moduleRoot "SupplyChain.ps1")
 
 $packageFullPath = [System.IO.Path]::GetFullPath($PackageDir)
@@ -27,8 +29,13 @@ Assert-True -Condition (Test-Path -LiteralPath $packageFullPath -PathType Contai
 $layout = Get-LoomReleaseLayout -PackageDir $packageFullPath
 
 $forbiddenOptionalPayloadPrefixes = @(
+    "packages/arts/",
+    "packages/mcp-servers/",
+    "packages/capabilities/",
     "framework-packages/",
-    "art-packages/samples/",
+    "art-packages/",
+    "mcp-packages/",
+    "capability-packages/",
     "resources/script-arts/",
     "resources/workflow-arts/",
     "framework-runtimes/",
@@ -39,6 +46,7 @@ $packageFiles = Get-LoomSafeDescendantFiles -RootPath $packageFullPath | ForEach
     $_.FullName.Substring($packageFullPath.Length).TrimStart('\', '/').Replace('\', '/')
 }
 foreach ($relativePath in $packageFiles) {
+    Assert-True -Condition ($relativePath -ine "packages/official-art-certifications.json") -Message "Default Loom release must not contain optional plugin metadata: $relativePath"
     foreach ($forbiddenPrefix in $forbiddenOptionalPayloadPrefixes) {
         Assert-True -Condition (-not $relativePath.StartsWith($forbiddenPrefix, [System.StringComparison]::OrdinalIgnoreCase)) -Message "Default Loom release must not contain optional plugin payload: $relativePath"
     }
@@ -47,6 +55,9 @@ foreach ($relativePath in $packageFiles) {
 $manifestPath = Join-Path $packageFullPath "manifest.json"
 Assert-True -Condition (Test-Path -LiteralPath $manifestPath -PathType Leaf) -Message "Missing manifest.json."
 $manifest = $layout.manifest
+foreach ($field in @("mcpServerPackages", "mcpServerCatalog", "sampleArtPackages", "sampleArtCatalog")) {
+    Assert-True -Condition ($null -eq $manifest.PSObject.Properties[$field]) -Message "Default Loom release must not declare optional plugin catalog field: $field"
+}
 Assert-True -Condition ([int]$manifest.schemaVersion -in @(1, 2)) -Message "Manifest schema version mismatch."
 Assert-Equal -Expected "Loom" -Actual ([string]$manifest.app) -Message "Manifest app mismatch."
 Assert-Equal -Expected "Loom" -Actual ([string]$manifest.sourceProject) -Message "Manifest source project mismatch."
@@ -95,8 +106,6 @@ if ($null -ne $declaredExtensionCompatibility) {
     Assert-Equal -Expected 0 -Actual $extensionCompatibilityRecords.Count -Message "Undeclared extension compatibility evidence is forbidden."
 }
 $payloadPaths += @(Assert-FrameworkPackages -PackagePath $packageFullPath -Manifest $manifest)
-$payloadPaths += @(Assert-McpServerPackages -PackagePath $packageFullPath -Manifest $manifest)
-$payloadPaths += @(Assert-SampleArtPackages -PackagePath $packageFullPath -Manifest $manifest)
 
 $buildInfo = @(Get-ManifestRecord -Manifest $manifest -Name "buildInfo")
 Assert-Equal -Expected 1 -Actual $buildInfo.Count -Message "Manifest must contain one BUILD_INFO record."
@@ -106,6 +115,7 @@ $commands = @(Get-ManifestRecord -Manifest $manifest -Name "commands")
 Assert-True -Condition ($commands.Count -ge 2) -Message "Manifest must retain build command provenance."
 $artifactRecords = @(Get-ManifestRecord -Manifest $manifest -Name "artifacts")
 foreach ($artifact in $artifactRecords) {
+    Assert-True -Condition ([string]$artifact.kind -notmatch '^(sample-art|mcp-server)-package-') -Message "Default Loom release must not declare optional plugin artifact: $($artifact.kind)"
     [void](Assert-FileRecord -PackagePath $packageFullPath -Record $artifact)
 }
 $desktopZipRecord = @($artifactRecords | Where-Object { Test-LoomArtifactKind -Artifact $_ -Kind "desktop-zip" })
@@ -201,7 +211,9 @@ if ($RunSmoke) {
         throw "Otter error preview smoke failed: $($otterErrorPreviewSmokeOutput -join [Environment]::NewLine)"
     }
     $otterErrorPreviewSmokeStatus = "passed"
+}
 
+if ($RunOptionalPluginSmoke) {
     $frameworkArtStoreOtterSmokePath = Join-Path $repoRoot "scripts\Invoke-LoomFrameworkArtStoreOtterSmoke.ps1"
     Assert-True -Condition (Test-Path -LiteralPath $frameworkArtStoreOtterSmokePath -PathType Leaf) -Message "Missing framework art-store Otter smoke script: $frameworkArtStoreOtterSmokePath"
     $frameworkArtStoreEvidenceRoot = Join-Path $repoRoot "target\runtime-smoke\framework-art-store-hook"
@@ -218,7 +230,9 @@ if ($RunSmoke) {
         throw "Framework art-store Otter smoke failed: $($frameworkArtStoreOtterSmokeOutput -join [Environment]::NewLine)"
     }
     $frameworkArtStoreOtterSmokeStatus = "passed"
+}
 
+if ($RunSmoke) {
     $pluginBoundarySmokePath = Join-Path $repoRoot "scripts\Invoke-LoomPluginBoundarySmoke.ps1"
     Assert-True -Condition (Test-Path -LiteralPath $pluginBoundarySmokePath -PathType Leaf) -Message "Missing plugin boundary smoke script: $pluginBoundarySmokePath"
     $pluginBoundaryEvidenceRoot = Join-Path $repoRoot "target\runtime-smoke\plugin-boundary"
@@ -234,7 +248,10 @@ if ($RunSmoke) {
         throw "Plugin Art boundary smoke failed: $($pluginBoundarySmokeOutput -join [Environment]::NewLine)"
     }
     $pluginBoundarySmokeStatus = "passed"
+}
 
+if ($RunOptionalPluginSmoke) {
+    & (Join-Path $repoRoot "scripts\tests\Test-OptionalSurfacePrototypeContract.ps1")
     $surfacePrototypeSmokePath = Join-Path $repoRoot "scripts\Invoke-LoomSurfacePrototypeSmoke.ps1"
     Assert-True -Condition (Test-Path -LiteralPath $surfacePrototypeSmokePath -PathType Leaf) -Message "Missing Surface prototype smoke script: $surfacePrototypeSmokePath"
     $surfacePrototypeEvidenceRoot = Join-Path $repoRoot "target\runtime-smoke\surface-prototypes"
@@ -251,7 +268,9 @@ if ($RunSmoke) {
         throw "Surface prototype smoke failed: $($surfacePrototypeSmokeOutput -join [Environment]::NewLine)"
     }
     $surfacePrototypeSmokeStatus = "passed"
+}
 
+if ($RunSmoke) {
     $authoredArtCreationSmokePath = Join-Path $repoRoot "scripts\tests\Test-LoomAuthoredArtCreateExecution.ps1"
     Assert-True -Condition (Test-Path -LiteralPath $authoredArtCreationSmokePath -PathType Leaf) -Message "Missing authored Art creation smoke script: $authoredArtCreationSmokePath"
     $authoredArtCreationSmokeResult = Invoke-CapturedPowerShell -Arguments @(

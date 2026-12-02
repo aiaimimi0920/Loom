@@ -43,7 +43,9 @@ function Get-FileRecord {
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 . (Join-Path $PSScriptRoot "PackageSigning.ps1")
 . (Join-Path $PSScriptRoot "LoomReleaseLayout.ps1")
-$capabilitySourceRoot = Join-Path $repoRoot "capability-packages"
+. (Join-Path $PSScriptRoot "LoomPluginSource.ps1")
+$pluginSourceRoot = Get-LoomPluginSourceRoot
+$capabilitySourceRoot = Join-Path $pluginSourceRoot "capability"
 $sourceRoot = if ([System.IO.Path]::IsPathRooted($PackageSourceRoot)) {
     [System.IO.Path]::GetFullPath($PackageSourceRoot)
 } else {
@@ -63,6 +65,7 @@ $manifestPath = Join-Path $sourceRoot "capability.manifest.json"
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw "Capability manifest is missing: $manifestPath"
 }
+Assert-LoomPathHasNoReparsePoints -RootPath $sourceRoot -Path $manifestPath
 $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath $manifestPath | ConvertFrom-Json
 $packageId = [string]$manifest.id
 $publisherId = [string]$manifest.publisher.id
@@ -103,7 +106,8 @@ foreach ($path in @($stageRoot, $trustPath, $zipPath, "$zipPath.sha256", $reproZ
 }
 
 try {
-    $cargoArguments = @("build", "--locked", "-p", $RuntimeCargoPackage)
+    $targetDir = Join-Path $sourceRoot "target"
+    $cargoArguments = @("build", "--locked", "--manifest-path", (Join-Path $sourceRoot "Cargo.toml"), "--target-dir", $targetDir, "-p", $RuntimeCargoPackage)
     if ($Configuration -eq "Release") { $cargoArguments += "--release" }
     & cargo @cargoArguments
     if ($LASTEXITCODE -ne 0) { throw "Failed to build $RuntimeCargoPackage." }
@@ -112,12 +116,16 @@ try {
     $pluginCli = Join-Path $repoRoot "target\release\loom-plugin.exe"
     $signingContext = New-LoomPackageSigningContext -RepoRoot $repoRoot -KeyPath $SigningKeyPath -PublisherId $SigningPublisherId
     $profile = if ($Configuration -eq "Release") { "release" } else { "debug" }
-    $runtimePath = Join-Path $repoRoot "target\$profile\$RuntimeBinaryName.exe"
+    $runtimePath = Join-Path $targetDir "$profile\$RuntimeBinaryName.exe"
     if (-not (Test-Path -LiteralPath $runtimePath -PathType Leaf)) {
         throw "Capability runtime build output is missing: $runtimePath"
     }
 
-    foreach ($file in @(Get-ChildItem -LiteralPath $sourceRoot -Recurse -File)) {
+    # Package only public contract files; an external workspace may contain a target cache and keys.
+    $schemaRoot = Join-Path $sourceRoot "schemas"
+    Assert-LoomPathHasNoReparsePoints -RootPath $sourceRoot -Path $schemaRoot
+    foreach ($file in @((Get-Item -LiteralPath $manifestPath)) + @(Get-LoomSafeDescendantFiles -RootPath $schemaRoot)) {
+        if ($file.Extension -cne ".json") { throw "Non-schema payload in capability schemas: $($file.Name)" }
         Assert-LoomPathHasNoReparsePoints -RootPath $sourceRoot -Path $file.FullName
         $relative = $file.FullName.Substring($sourceRoot.TrimEnd('\').Length + 1)
         if ($relative -ieq "signature.json") { throw "Capability source must not contain a generated signature." }
@@ -171,8 +179,8 @@ try {
         qualifiedId = "$publisherId/$packageId"
         version = [string]$signedManifest.version
         target = "windows-x64"
-        gitHead = ((& git -C $repoRoot rev-parse HEAD) -join "").Trim()
-        gitDirty = @(& git -C $repoRoot status --porcelain).Count -gt 0
+        gitHead = ((& git -C $pluginSourceRoot rev-parse HEAD) -join "").Trim()
+        gitDirty = @(& git -C $pluginSourceRoot status --porcelain).Count -gt 0
         deterministic = $true
         subject = $zipRecord
         materials = $materials

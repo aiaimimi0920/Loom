@@ -91,6 +91,12 @@ jobs:
           path: Project/Loom
           persist-credentials: false
 
+      - name: Checkout optional plugin interoperability fixtures
+        if: needs.change-scope.outputs.tier == 'full' || needs.change-scope.outputs.run_runtime_host == 'true'
+        uses: ./Project/Loom/.github/actions/checkout-plugin-fixtures
+        with:
+          path: Project/loom-plugin
+
       - name: Checkout Neuro UI source
         id: neuro-ui-source
         if: needs.change-scope.outputs.run_desktop_ui == 'true'
@@ -302,6 +308,12 @@ jobs:
         if: needs.change-scope.outputs.run_runtime_host == 'true'
         run: cargo nextest run --locked --manifest-path .\framework-packages\runtime-host\Cargo.toml --config-file .config/nextest.toml --profile ci
 
+      - name: Exercise third-party image search through the framework
+        if: needs.change-scope.outputs.run_runtime_host == 'true'
+        env:
+          LOOM_PLUGIN_SOURCE_ROOT: ${{ github.workspace }}/Project/loom-plugin
+        run: cargo nextest run --locked --manifest-path .\framework-packages\runtime-host\Cargo.toml --config-file .config/nextest.toml --profile ci --run-ignored only --no-tests=fail -E 'test(independent_image_search_server_executes_through_mcp_framework)'
+
       - name: Run focused PowerShell contracts
         if: needs.change-scope.outputs.tier == 'full'
         shell: powershell
@@ -488,15 +500,22 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $cleanHost "capability\Test-Templates.ps1")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Checkout optional reference capability after clean-host tests
+        uses: ./.github/actions/checkout-plugin-fixtures
+        with:
+          path: .tmp/loom-plugin
+
       - name: Build and verify non-OCR reference capability
         shell: powershell
+        env:
+          LOOM_PLUGIN_SOURCE_ROOT: ${{ github.workspace }}/.tmp/loom-plugin
         run: |
           $root = Join-Path $env:RUNNER_TEMP "loom-text-translation"
           $key = Join-Path $env:RUNNER_TEMP "loom-capability-test-key.json"
           .\target\debug\loom-plugin.exe keygen $key neuro-official-capability-2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-LoomCapabilityPackage.ps1 `
-            -PackageSourceRoot .\capability-packages\text-translation `
+            -PackageSourceRoot "$env:LOOM_PLUGIN_SOURCE_ROOT\capability\text-translation" `
             -RuntimeCargoPackage loom-text-translation-host `
             -RuntimeBinaryName loom-text-translation-host `
             -OutputRoot $root -Configuration Debug `

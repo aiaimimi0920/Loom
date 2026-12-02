@@ -42,6 +42,8 @@ $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent $scriptRoot
 . (Join-Path $scriptRoot "PackageSigning.ps1")
 . (Join-Path $scriptRoot "LoomReleaseLayout.ps1")
+. (Join-Path $scriptRoot "LoomPluginSource.ps1")
+$pluginRoot = Get-LoomPluginSourceRoot
 $signingContext = New-LoomPackageSigningContext `
     -RepoRoot $repoRoot `
     -KeyPath $SigningKeyPath `
@@ -62,16 +64,15 @@ $stageRoot = Join-Path $outputRootPath ".staging-ocr"
 $trustPath = Join-Path $outputRootPath ".signing-trust.json"
 $zipPath = Join-Path $outputRootPath "ocr.zip"
 $reproZipPath = Join-Path $outputRootPath ".ocr-repro.zip"
-$sourceRoot = Join-Path $repoRoot "capability-packages\ocr"
+$sourceRoot = Join-Path $pluginRoot "capability\ocr"
 $resourceRoot = if ([string]::IsNullOrWhiteSpace($ResourceRoot)) {
-    Join-Path $repoRoot "resources\ocr"
+    Join-Path $sourceRoot "resources\ocr"
 } elseif ([System.IO.Path]::IsPathRooted($ResourceRoot)) {
     [System.IO.Path]::GetFullPath($ResourceRoot)
 } else {
     [System.IO.Path]::GetFullPath((Join-Path $repoRoot $ResourceRoot))
 }
 $resourceNames = @(
-    "README.txt",
     "ch_PP-OCRv4_det_infer.onnx",
     "ch_ppocr_mobile_v2.0_cls_infer.onnx",
     "ch_PP-OCRv4_rec_infer.onnx",
@@ -79,7 +80,22 @@ $resourceNames = @(
     "onnxruntime.dll",
     "onnxruntime_providers_shared.dll"
 )
+$resourceReadme = Join-Path $sourceRoot "resources\ocr\README.txt"
 
+$pins = @{}
+foreach ($line in [IO.File]::ReadAllLines((Join-Path $sourceRoot "resources.lock"))) {
+    if ($line -cnotmatch '^([0-9a-f]{64})  ([a-zA-Z0-9_.-]+)$' -or $pins.ContainsKey($Matches[2])) {
+        throw "Invalid OCR resource pin."
+    }
+    $pins[$Matches[2]] = $Matches[1]
+}
+if ($pins.Count -ne $resourceNames.Count) { throw "Incomplete OCR resource inventory." }
+foreach ($name in $resourceNames) {
+    $file = Join-Path $resourceRoot $name
+    if (-not $pins.ContainsKey($name) -or (Get-FileHash -LiteralPath $file).Hash -ne $pins[$name]) {
+        throw "OCR resource digest mismatch: $name"
+    }
+}
 New-Item -ItemType Directory -Force -Path $outputRootPath | Out-Null
 Assert-LoomPathHasNoReparsePoints -RootPath $outputRootPath -Path $outputRootPath
 Assert-PathInside -Path $stageRoot -Root $outputRootPath -Label "OCR staging root"
@@ -91,7 +107,8 @@ foreach ($path in @($stageRoot, $trustPath, $zipPath, "$zipPath.sha256", $reproZ
 }
 
 try {
-    $cargoArguments = @("build", "--locked", "-p", "loom-ocr-host")
+    $targetDir = Join-Path $sourceRoot "target"
+    $cargoArguments = @("build", "--locked", "--manifest-path", (Join-Path $sourceRoot "Cargo.toml"), "--target-dir", $targetDir, "-p", "loom-ocr-host")
     if ($Configuration -eq "Release") {
         $cargoArguments += "--release"
     }
@@ -100,7 +117,7 @@ try {
         throw "Failed to build loom-ocr-host."
     }
     $profile = if ($Configuration -eq "Release") { "release" } else { "debug" }
-    $hostPath = Join-Path $repoRoot "target\$profile\loom-ocr-host.exe"
+    $hostPath = Join-Path $targetDir "$profile\loom-ocr-host.exe"
     $manifestPath = Join-Path $sourceRoot "capability.manifest.json"
     $recognizeSchemaPath = Join-Path $sourceRoot "schemas\recognize-input.v1.schema.json"
     $ocrSchemaPath = Join-Path $sourceRoot "schemas\ocr-result.v1.schema.json"
@@ -110,6 +127,7 @@ try {
         $recognizeSchemaPath,
         $ocrSchemaPath,
         $codesSchemaPath,
+        $resourceReadme,
         $hostPath
     ) + @($resourceNames | ForEach-Object { Join-Path $resourceRoot $_ })
     foreach ($required in $requiredFiles) {
@@ -125,6 +143,7 @@ try {
     Copy-Item -LiteralPath $ocrSchemaPath -Destination (Join-Path $stageRoot "schemas\ocr-result.v1.schema.json")
     Copy-Item -LiteralPath $codesSchemaPath -Destination (Join-Path $stageRoot "schemas\ocr-codes.v1.schema.json")
     Copy-Item -LiteralPath $hostPath -Destination (Join-Path $stageRoot "runtime\loom-ocr-host.exe")
+    Copy-Item -LiteralPath $resourceReadme -Destination (Join-Path $stageRoot "runtime\resources\ocr\README.txt")
     foreach ($name in $resourceNames) {
         Copy-Item -LiteralPath (Join-Path $resourceRoot $name) -Destination (Join-Path $stageRoot "runtime\resources\ocr\$name")
     }
@@ -178,8 +197,8 @@ try {
     })
     $zipRecord = Get-FileRecord -Path $zipPath -Root $outputRootPath
     $provenancePath = Join-Path $outputRootPath "ocr.provenance.json"
-    $gitHead = ((& git -C $repoRoot rev-parse HEAD) -join "").Trim()
-    $gitDirty = @(& git -C $repoRoot status --porcelain).Count -gt 0
+    $gitHead = ((& git -C $pluginRoot rev-parse HEAD) -join "").Trim()
+    $gitDirty = @(& git -C $pluginRoot status --porcelain).Count -gt 0
     Write-Utf8NoBomFile -Path $provenancePath -Value ([ordered]@{
         schemaVersion = 1
         builder = "Loom scripts/Build-LoomOcrCapabilityPackage.ps1"

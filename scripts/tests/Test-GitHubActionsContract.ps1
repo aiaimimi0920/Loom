@@ -254,6 +254,9 @@ $publicFilesStart = $releaseWorkflowRaw.IndexOf('          files: |', [System.St
 $publicFilesEnd = $releaseWorkflowRaw.IndexOf('          fail_on_unmatched_files: true', $publicFilesStart, [System.StringComparison]::Ordinal)
 Assert-True -Condition ($publicFilesStart -ge 0 -and $publicFilesEnd -gt $publicFilesStart) -Message "Loom public release files block is missing."
 $publicFiles = $releaseWorkflowRaw.Substring($publicFilesStart, $publicFilesEnd - $publicFilesStart)
+foreach ($storeOnly in @('Build-LoomStockPlugins.ps1', 'stock-api.zip', 'custom-stock-monitor.zip')) {
+    Assert-True -Condition (-not $releaseWorkflowRaw.Contains($storeOnly)) -Message "Loom tag workflow must not build or publish independent store plugins: $storeOnly"
+}
 foreach ($hiddenAsset in @('Loom-CLI-', 'sbom/', 'provenance/', 'manifest.json', 'checksums.sha256')) {
     Assert-True -Condition (-not $publicFiles.Contains($hiddenAsset)) -Message "Loom public release must not upload maintainer asset: $hiddenAsset"
 }

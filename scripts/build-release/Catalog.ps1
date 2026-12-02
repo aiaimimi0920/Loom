@@ -3,8 +3,6 @@
 function Get-LoomCatalog {
     param(
         [string]$FrameworkPackageOutputRoot,
-        [string]$McpServerPackageOutputRoot,
-        [string]$SampleArtPackageOutputRoot,
         [switch]$DevelopmentOnly
     )
 
@@ -79,24 +77,6 @@ function Get-LoomCatalog {
         )
     }
 
-    $sampleArtPackageCatalog = [ordered]@{
-        outputRoot = [System.IO.Path]::GetFullPath($SampleArtPackageOutputRoot)
-        expected = @(
-            [ordered]@{ id = "custom-1770146354922"; framework = "process" }
-            [ordered]@{ id = "custom-remove-bg-cloud"; framework = "cloud_api" }
-            [ordered]@{ id = "custom-image-search"; framework = "mcp" }
-            [ordered]@{ id = "custom-1770131241684"; framework = "process" }
-            [ordered]@{ id = "custom-image-blend-script"; framework = "process" }
-            [ordered]@{ id = "custom-image-blend-compress-workflow"; framework = "workflow" }
-            [ordered]@{ id = "custom-stock-monitor"; framework = "mcp" }
-        )
-    }
-
-    $mcpServerPackageCatalog = [ordered]@{
-        outputRoot = [System.IO.Path]::GetFullPath($McpServerPackageOutputRoot)
-        expectedIds = @("neuro-image-search", "stock-api")
-    }
-
     $desktopDir = Join-Path $repoRoot "apps\desktop"
     $desktopDepsCommand = if ($DevelopmentOnly) {
         New-CommandSpec -Executable "node" `
@@ -122,8 +102,6 @@ function Get-LoomCatalog {
         cliArtifact = $cliArtifact
         pluginSdkArtifact = $pluginSdkArtifact
         frameworkPackageCatalog = $frameworkPackageCatalog
-        mcpServerPackageCatalog = $mcpServerPackageCatalog
-        sampleArtPackageCatalog = $sampleArtPackageCatalog
         commands = @(
             New-CommandSpec -Executable "cargo" `
                 -Arguments @("build", "--locked", "--release", "-p", "loom-daemon", "-p", "loom-cli", "-p", "loom-plugin-cli") `
@@ -147,27 +125,6 @@ function Get-LoomCatalog {
                 -WorkingDirectory $repoRoot `
                 -Display "Build-LoomArtFrameworkPackages.ps1 -OutputRoot packages\frameworks -Configuration Release" `
                 -LogName "build-04.log"
-            New-CommandSpec -Executable "powershell.exe" `
-                -Arguments @(
-                    "-NoProfile",
-                    "-ExecutionPolicy", "Bypass",
-                    "-File", (Join-Path $repoRoot "scripts\Build-LoomMcpServerPackages.ps1"),
-                    "-OutputRoot", $mcpServerPackageCatalog.outputRoot
-                ) `
-                -WorkingDirectory $repoRoot `
-                -Display "Build-LoomMcpServerPackages.ps1 -OutputRoot packages\mcp-servers" `
-                -LogName "build-05.log"
-            New-CommandSpec -Executable "powershell.exe" `
-                -Arguments @(
-                    "-NoProfile",
-                    "-ExecutionPolicy", "Bypass",
-                    "-File", (Join-Path $repoRoot "scripts\Build-LoomSampleArtPackages.ps1"),
-                    "-OutputRoot", $sampleArtPackageCatalog.outputRoot,
-                    "-Configuration", "Release"
-                ) `
-                -WorkingDirectory $repoRoot `
-                -Display "Build-LoomSampleArtPackages.ps1 -OutputRoot packages\arts -Configuration Release" `
-                -LogName "build-06.log"
         )
     }
 }

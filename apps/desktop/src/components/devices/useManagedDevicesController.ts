@@ -1,6 +1,7 @@
 // Owns device polling, drafts, and daemon mutations; presentation stays in the panels.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { uiFormat, uiText } from "../../i18n/index.ts";
+import { startDisplayPolling } from "../../services/displayPolling.ts";
 import {
   approveManagedDevice,
   listManagedDevices,
@@ -95,10 +96,10 @@ export function useManagedDevicesController({ baseUrl, online }: { baseUrl: stri
     setEditingDevice(null);
     setSelectedPendingIds([]);
     void refreshDevices();
-    const timer = online ? window.setInterval(() => void refreshDevices(true), 4000) : undefined;
+    const stop = online ? startDisplayPolling(() => void refreshDevices(true), 4000) : undefined;
     return () => {
       generation.current += 1;
-      window.clearInterval(timer);
+      stop?.();
     };
   }, [online, refreshDevices]);
 

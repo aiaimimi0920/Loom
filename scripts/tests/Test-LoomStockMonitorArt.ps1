@@ -18,7 +18,8 @@ $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $scriptRoot "stock-monitor-art\Helpers.ps1")
 $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptRoot)
 $workRoot = Join-Path ([IO.Path]::GetTempPath()) ("loom-stock-monitor-test-" + [Guid]::NewGuid().ToString("N"))
-$artDirectory = Join-Path $repoRoot "art-packages\samples\stock-monitor"
+. (Join-Path $scriptRoot "../LoomPluginSource.ps1")
+$artDirectory = Join-Path $workRoot "packaged-art"
 
 New-Item -ItemType Directory -Force -Path $workRoot | Out-Null
 try {
@@ -31,8 +32,10 @@ try {
         }
         $zipPath = Join-Path $artifactRootPath "custom-stock-monitor.zip"
         Assert-True (Test-Path -LiteralPath $zipPath -PathType Leaf) "Packaged Stock Monitor ZIP is missing: $zipPath"
-        $artDirectory = Join-Path $workRoot "packaged-art"
         Expand-Archive -LiteralPath $zipPath -DestinationPath $artDirectory -Force
+    } else {
+        Copy-Item -LiteralPath (Join-Path (Get-LoomPluginSourceRoot) "art/stock-monitor") -Destination $artDirectory -Recurse
+        Set-LoomStockRuntimeEncoding (Join-Path $artDirectory "runtime")
     }
 
     & (Join-Path $scriptRoot "Test-LoomStockMonitorProcess.ps1") -ArtDirectory $artDirectory

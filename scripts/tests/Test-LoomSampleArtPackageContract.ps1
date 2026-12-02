@@ -67,7 +67,8 @@ function Assert-ArtIdentityMetadata {
 
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptRoot)
-$packagesRoot = Join-Path $repoRoot "art-packages\samples"
+. (Join-Path $scriptRoot "../LoomPluginSource.ps1")
+$packagesRoot = Join-Path (Get-LoomPluginSourceRoot) "art"
 $buildScript = Join-Path $repoRoot "scripts\Build-LoomSampleArtPackages.ps1"
 $expected = [ordered]@{
     "image-compress" = [ordered]@{ id = "custom-1770146354922"; framework = "process"; executionType = "framework_art"; globalId = "NA20260802001"; version = "0.1.2" }
@@ -82,8 +83,6 @@ $expected = [ordered]@{
 Assert-True (Test-Path -LiteralPath $packagesRoot -PathType Container) "Sample Art package source directory is required: $packagesRoot"
 Assert-True (Test-Path -LiteralPath $buildScript -PathType Leaf) "Independent sample Art package build script is required: $buildScript"
 
-$sourceDirectories = @(Get-ChildItem -LiteralPath $packagesRoot -Directory)
-Assert-True ($sourceDirectories.Count -eq $expected.Count) "Expected exactly $($expected.Count) sample Art source directories, found $($sourceDirectories.Count)."
 $seenSourceGlobalIds = @{}
 
 foreach ($entry in $expected.GetEnumerator()) {
