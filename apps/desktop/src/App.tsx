@@ -29,8 +29,8 @@ import { maintainOtterBridgeAvailability } from "./services/otterBridgeAvailabil
 import { startOtterBridgeWorkflowSync } from "./services/otterBridgeWorkflowSync";
 import {
   getOtterCanvasRefreshTrigger,
-  type OtterCanvasSnapshot,
-  keepNewestOtterCanvasSnapshot,
+  type OwnedCanvasSnapshot,
+  updateOwnedCanvasSnapshot,
   readOtterCanvasSnapshot,
 } from "./services/otterCanvas";
 import { createLatestRequestGate, createSingleFlightGate } from "./services/latestRequest";
@@ -71,9 +71,11 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [autoStartAttempted, setAutoStartAttempted] = useState(false);
   const [pendingArtCreationRequest, setPendingArtCreationRequest] = useState<ArtCreationRequest | null>(null);
-  const [otterCanvas, setOtterCanvas] = useState<OtterCanvasSnapshot | null>(null);
+  const [canvasCache, setCanvasCache] = useState<OwnedCanvasSnapshot | null>(null);
+  const otterCanvas = canvasCache?.owner === snapshot.baseUrl ? canvasCache.snapshot : null;
   const [otterCanvasLoading, setOtterCanvasLoading] = useState(false);
-  const [otterCanvasError, setOtterCanvasError] = useState<string | null>(null);
+  const [canvasFailure, setCanvasFailure] = useState<{ baseUrl: string; message: string } | null>(null);
+  const otterCanvasError = canvasFailure?.baseUrl === snapshot.baseUrl ? canvasFailure.message : null;
   const [otterCanvasRefreshVersion, setOtterCanvasRefreshVersion] = useState(0);
   const [hookBridgeUrl, setOtterBridgeUrl] = useState(DEFAULT_OTTER_BRIDGE_URL);
   const otterCanvasRefreshTrigger = getOtterCanvasRefreshTrigger({
@@ -139,12 +141,12 @@ export default function App() {
       try {
         const next = await readOtterCanvasSnapshot(baseUrl);
         if (otterCanvasRequestGate.current.isCurrent(requestToken)) {
-          setOtterCanvas((previous) => keepNewestOtterCanvasSnapshot(previous, next));
-          setOtterCanvasError(null);
+          setCanvasCache((previous) => updateOwnedCanvasSnapshot(previous, baseUrl, next));
+          setCanvasFailure(null);
         }
       } catch (error) {
         if (otterCanvasRequestGate.current.isCurrent(requestToken)) {
-          setOtterCanvasError(error instanceof Error ? error.message : uiText("otter.canvas.readFailed"));
+          setCanvasFailure({ baseUrl, message: error instanceof Error ? error.message : uiText("otter.canvas.readFailed") });
         }
       } finally {
         if (otterCanvasRequestGate.current.isCurrent(requestToken)) {

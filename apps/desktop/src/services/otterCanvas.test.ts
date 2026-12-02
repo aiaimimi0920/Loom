@@ -9,6 +9,7 @@ import {
   getOtterCanvasRefreshTrigger,
   getOtterCanvasNodePresentation,
   keepNewestOtterCanvasSnapshot,
+  updateOwnedCanvasSnapshot,
   projectCanvasPortOverlays,
   retainOtterCanvasSelection,
   resolveOtterCanvasPreviewUrl,
@@ -74,6 +75,16 @@ test("retains the last valid snapshot when the daemon reports an unavailable ses
   };
   assert.equal(keepNewestOtterCanvasSnapshot(snapshot, unavailable), snapshot);
   assert.equal(keepNewestOtterCanvasSnapshot(null, unavailable), unavailable);
+});
+
+test("canvas revisions and offline fallback do not cross daemon or target identities", () => {
+  const first = updateOwnedCanvasSnapshot(null, "daemon-a", snapshot);
+  assert.equal(updateOwnedCanvasSnapshot(first, "daemon-a", { ...snapshot }), first);
+  const other = { ...snapshot, nodes: [] };
+  assert.equal(updateOwnedCanvasSnapshot(first, "daemon-b", other).snapshot, other);
+  const unavailable = { ...other, available: false };
+  assert.equal(updateOwnedCanvasSnapshot(first, "daemon-b", unavailable).snapshot, unavailable);
+  assert.equal(keepNewestOtterCanvasSnapshot(unavailable, other), other);
 });
 
 test("resolves preview paths against the daemon origin", () => {

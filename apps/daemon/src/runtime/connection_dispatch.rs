@@ -287,15 +287,17 @@ fn dispatch_connection(
                 write_response_safely(job.stream, status, &body);
                 return DispatchOutcome::Stop;
             }
+            let path = job.request.path.split('?').next().unwrap_or_default();
+            let is_control = matches!(
+                (job.request.method.as_str(), path),
+                (
+                    "POST",
+                    "/v1/invoke/cancel" | "/v1/otter/relay/register" | "/v1/otter/relay/results"
+                ) | ("GET", "/v1/otter/relay/pending")
+            );
             match executor.as_ref() {
-                _ if job
-                    .request
-                    .path
-                    .split('?')
-                    .next()
-                    .unwrap_or("")
-                    .starts_with("/v1/otter/relay/") =>
-                {
+                _ if is_control => {
+                    // Cancellation and relay replies must not wait behind their consuming jobs.
                     submit_request_job(job, relay_control_executor, runtime);
                 }
                 None => handle_request_job(job, runtime),

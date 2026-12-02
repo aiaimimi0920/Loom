@@ -62,13 +62,17 @@ The Tauri shell supports **local** sidecar and **remote HTTP** profiles. Native 
 Production `loom-daemon` runs a bounded worker pool (`LOOM_DAEMON_WORKERS=4`, `LOOM_DAEMON_QUEUE_CAPACITY=32` by default) over a single `TcpListener`:
 
 - `/health` and `/status` bypass the normal queue as reserved liveness probes.
-- Concurrent-safe routes (`/v1/capabilities`, `/v1/ai/*`, `/v1/invoke`, `/v1/invoke/cancel`, `/v1/runs/*`, `/v1/mcp/registry`, `/v1/hook-bridge/canvas*`, `/v1/asset-library/download*`) execute in parallel across workers.
+- Concurrent-safe routes (`/v1/capabilities`, `/v1/ai/*`, `/v1/invoke`, `/v1/runs/*`, `/v1/mcp/registry`, `/v1/hook-bridge/canvas*`, `/v1/asset-library/download*`) execute in parallel across workers.
+- `POST /v1/invoke/cancel` and the three Otter relay control routes share a bounded control pool, so a busy normal worker can still receive a cancellation or relay result. They use the normal authentication and route handlers.
 - Long-polling `/v1/surfaces/stream` and `/v1/live/sessions/*/events` run on a dedicated stream pool so they never starve request workers.
 - Queue saturation fails fast with HTTP `503` (`daemon_busy`, `retryable: true`) without blocking the accept loop. Header-only upload preflight is detailed in [runtime security](RUNTIME_SECURITY.md).
+- `POST /v1/shared-memory/buffers` validates dimensions before allocating a blank RGBA8 buffer. The per-request limit is 128 MiB, which fits a 7680×4320 frame; zero-sized and oversized requests return HTTP `400`.
 
 ### 2. Package model: Frameworks, Arts, Capabilities, and MCP servers
 
 All installable extensions live under `<LOOM_CONTROL_PLANE_ROOT>` (`frameworks/`, `arts/`, `capabilities/`, `mcp-servers/`) with read-only `versions/<version>-<digest>/` directories, atomic `active.json` pointers, lockfiles, and mutable `state/`/`cache/`/`outputs/` roots separated from code. Installing, executing, upgrading, rolling back, or uninstalling a package never modifies Loom or Otter source trees.
+
+MCP client discovery follows opaque `tools/list` cursors over stdio and HTTP. One catalog has a shared request timeout, a 32-page / 4096-tool / 8 MiB result budget, and a 4096-byte cursor limit. Invalid or repeated cursors fail discovery rather than returning a partial catalog. One-shot tests and direct tool calls close assigned sessions; a cleanup failure does not retry or reverse a completed tool call.
 
 ### 3. Outbound MCP server and Scoped Share Tokens
 

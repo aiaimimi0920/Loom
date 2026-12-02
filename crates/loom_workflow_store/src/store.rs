@@ -7,8 +7,8 @@ use std::{
 
 use crate::{
     helpers::{
-        is_live_workflow_id, now_string, sort_metadata, workflow_details_from_graph,
-        workflow_details_from_yaml,
+        is_live_storage_stem, is_live_workflow_id, now_string, sort_metadata,
+        workflow_details_from_graph, workflow_details_from_yaml,
     },
     storage::{
         ensure_private_root, ensure_regular_directory_entry, lock_store, read_bounded_utf8,
@@ -36,10 +36,8 @@ impl WorkflowStore {
     }
 
     pub fn save_workflow(&self, id: &str, yaml: &str) -> WorkflowStoreResult<WorkflowMetadata> {
-        let graph = workflow_yaml_to_graph_json(yaml)?;
         let path = self.workflow_path(id)?;
-        let _lock = lock_store(&self.root)?;
-        write_atomic(&path, yaml.as_bytes())?;
+        let graph = workflow_yaml_to_graph_json(yaml)?;
         let (name, node_count) = workflow_details_from_graph(&graph);
 
         let metadata = WorkflowMetadata {
@@ -49,7 +47,12 @@ impl WorkflowStore {
             updated_at: now_string(),
         };
 
-        if !is_live_workflow_id(id) {
+        let _lock = lock_store(&self.root)?;
+        // Validate the candidate index before touching the authoritative document.
+        // Publish the index last so a crash between writes remains recoverable by listing.
+        let index = if is_live_workflow_id(id) {
+            None
+        } else {
             let mut workflows = self.read_index()?;
             if let Some(existing) = workflows.iter_mut().find(|workflow| workflow.id == id) {
                 *existing = metadata.clone();
@@ -57,7 +60,11 @@ impl WorkflowStore {
                 workflows.push(metadata.clone());
             }
             sort_metadata(&mut workflows);
-            self.write_index(&workflows)?;
+            Some(Self::encode_index(&workflows)?)
+        };
+        write_atomic(&path, yaml.as_bytes())?;
+        if let Some(index) = index {
+            write_atomic(&self.index_path(), &index)?;
         }
 
         Ok(metadata)
@@ -86,7 +93,10 @@ impl WorkflowStore {
         let mut changed = false;
 
         for workflow in indexed {
-            if workflow.id.trim().is_empty() || is_live_workflow_id(&workflow.id) {
+            if workflow.id.trim().is_empty()
+                || is_live_workflow_id(&workflow.id)
+                || is_live_storage_stem(&workflow.id)
+            {
                 changed = true;
                 continue;
             }
@@ -112,7 +122,7 @@ impl WorkflowStore {
             let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
                 continue;
             };
-            if stem == "latest" {
+            if is_live_storage_stem(stem) {
                 let yaml = read_bounded_utf8(&path, MAX_WORKFLOW_YAML_BYTES)?;
                 let (name, node_count) = workflow_details_from_yaml(&yaml)?;
                 live_workflow = Some(WorkflowMetadata {
@@ -155,7 +165,7 @@ impl WorkflowStore {
         let mut workflows: Vec<_> = by_id.into_values().collect();
         sort_metadata(&mut workflows);
         if changed {
-            self.write_index(&workflows)?;
+            write_atomic(&self.index_path(), &Self::encode_index(&workflows)?)?;
         }
         if let Some(workflow) = live_workflow {
             workflows.push(workflow);
@@ -167,15 +177,19 @@ impl WorkflowStore {
     pub fn delete_workflow(&self, id: &str) -> WorkflowStoreResult<()> {
         let path = self.workflow_path(id)?;
         let _lock = lock_store(&self.root)?;
-        remove_regular_file(&path)?;
-
-        if !is_live_workflow_id(id) {
+        let index = if is_live_workflow_id(id) {
+            None
+        } else {
             let mut workflows = self.read_index()?;
             let before = workflows.len();
             workflows.retain(|workflow| workflow.id != id);
-            if workflows.len() != before {
-                self.write_index(&workflows)?;
-            }
+            (workflows.len() != before)
+                .then(|| Self::encode_index(&workflows))
+                .transpose()?
+        };
+        remove_regular_file(&path)?;
+        if let Some(index) = index {
+            write_atomic(&self.index_path(), &index)?;
         }
 
         Ok(())
@@ -222,7 +236,7 @@ impl WorkflowStore {
         Ok(workflows)
     }
 
-    fn write_index(&self, workflows: &[WorkflowMetadata]) -> WorkflowStoreResult<()> {
+    fn encode_index(workflows: &[WorkflowMetadata]) -> WorkflowStoreResult<Vec<u8>> {
         if workflows.len() > MAX_STORED_WORKFLOWS {
             return Err(std::io::Error::new(
                 ErrorKind::InvalidData,
@@ -230,7 +244,7 @@ impl WorkflowStore {
             )
             .into());
         }
-        let content = serde_json::to_string_pretty(workflows)?;
+        let content = serde_json::to_vec_pretty(workflows)?;
         if content.len() > MAX_WORKFLOW_INDEX_BYTES {
             return Err(std::io::Error::new(
                 ErrorKind::InvalidData,
@@ -238,7 +252,6 @@ impl WorkflowStore {
             )
             .into());
         }
-        write_atomic(&self.index_path(), content.as_bytes())?;
-        Ok(())
+        Ok(content)
     }
 }

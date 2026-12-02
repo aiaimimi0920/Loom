@@ -20,6 +20,13 @@ pub(super) fn is_live_workflow_id(id: &str) -> bool {
     id == "hook-live"
 }
 
+pub(super) fn is_live_storage_stem(stem: &str) -> bool {
+    // On Windows a differently cased alias must not reach the same live document.
+    // Preserve independent case-sensitive names on Linux.
+    stem == "latest"
+        || (cfg!(any(windows, target_os = "macos")) && stem.eq_ignore_ascii_case("latest"))
+}
+
 pub(super) fn now_string() -> String {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

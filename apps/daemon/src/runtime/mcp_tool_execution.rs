@@ -13,7 +13,7 @@ fn test_mcp_connection(body: &str) -> Result<(u16, String)> {
         }
     };
 
-    let mut client = match McpClient::connect(&config) {
+    let client = match McpClient::connect(&config) {
         Ok(client) => client,
         Err(error) => {
             return Ok((
@@ -26,6 +26,22 @@ fn test_mcp_connection(body: &str) -> Result<(u16, String)> {
             ));
         }
     };
+    with_one_shot_mcp(client, probe_connected_mcp)
+}
+
+fn with_one_shot_mcp(
+    mut client: McpClient,
+    operation: impl FnOnce(&mut McpClient) -> Result<(u16, String)>,
+) -> Result<(u16, String)> {
+    let outcome = operation(&mut client);
+    if client.close().is_err() {
+        // A failed cleanup cannot undo a tool call. Do not retry it or log peer data/credentials.
+        eprintln!("loom MCP one-shot session cleanup failed");
+    }
+    outcome
+}
+
+fn probe_connected_mcp(client: &mut McpClient) -> Result<(u16, String)> {
     let server_info = match client.initialize() {
         Ok(server_info) => server_info,
         Err(error) => {
@@ -101,7 +117,7 @@ fn call_mcp_tool(body: &str) -> Result<(u16, String)> {
     if let Err(error) = config.validate() {
         return invalid_request(error.to_string());
     }
-    let mut client = match McpClient::connect(&config) {
+    let client = match McpClient::connect(&config) {
         Ok(client) => client,
         Err(error) => {
             return structured_error(
@@ -113,6 +129,16 @@ fn call_mcp_tool(body: &str) -> Result<(u16, String)> {
             );
         }
     };
+    with_one_shot_mcp(client, |client| {
+        invoke_connected_mcp(client, tool_name, request.tool_args)
+    })
+}
+
+fn invoke_connected_mcp(
+    client: &mut McpClient,
+    tool_name: &str,
+    arguments: Value,
+) -> Result<(u16, String)> {
     if let Err(error) = client.initialize() {
         return structured_error(
             502,
@@ -122,7 +148,7 @@ fn call_mcp_tool(body: &str) -> Result<(u16, String)> {
             }),
         );
     }
-    let result = match client.call_tool(tool_name, request.tool_args) {
+    let result = match client.call_tool(tool_name, arguments) {
         Ok(result) => result,
         Err(error) => {
             return structured_error(

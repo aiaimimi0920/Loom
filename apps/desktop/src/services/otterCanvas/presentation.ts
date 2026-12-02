@@ -13,7 +13,23 @@ export function keepNewestOtterCanvasSnapshot(
   next: OtterCanvasSnapshot,
 ): OtterCanvasSnapshot {
   if (previous?.available && !next.available) return previous;
-  return previous?.revision === next.revision ? previous : next;
+  return previous?.revision === next.revision && previous.available === next.available ? previous : next;
+}
+
+export interface OwnedCanvasSnapshot {
+  owner: string;
+  snapshot: OtterCanvasSnapshot;
+}
+
+// Revisions and the last available canvas are meaningful only within one daemon/target.
+export function updateOwnedCanvasSnapshot(
+  previous: OwnedCanvasSnapshot | null,
+  owner: string,
+  next: OtterCanvasSnapshot,
+): OwnedCanvasSnapshot {
+  if (!previous || previous.owner !== owner) return { owner, snapshot: next };
+  const snapshot = keepNewestOtterCanvasSnapshot(previous.snapshot, next);
+  return snapshot === previous.snapshot ? previous : { owner, snapshot };
 }
 
 export function resolveOtterCanvasPreviewUrl(baseUrl: string, node: OtterCanvasNode): string | null {

@@ -27,6 +27,8 @@ npm test
 
 `.npmrc` keeps `install-links=true` so npm copies the built package artifacts rather than creating cross-drive symlinks. `npm run ui:sync` rebuilds only `@neuro/ui`, refreshes the installed package copy when build outputs or metadata change, and verifies single-instance `react` / `react-dom` resolution. Do not run concurrent `npm install`, `npm test`, or `npm run build` commands in `apps/desktop` at the same time. Compiled Loom desktop and web bundles are self-contained and do not read `NeuroDesign` at runtime.
 
+From `apps/desktop`, `npm run test:account-browser` checks account-session isolation and `node tests/run-account-browser.mjs canvas` checks workflow/daemon selection, mutations, and polling. Both mount the real React UI in local Chromium with synthetic daemon responses.
+
 ## Clean CI checkouts
 
 The four desktop UI workflow jobs (`ci.yml/windows`, `build-windows.yml/build`, `release-tag.yml/release`, and `compile-windows.yml/compile`) check out Loom at `Project/Loom` and `aiaimimi0920/NeuroDesign` at `nas_home/NeuroDesign` (pinned to an exact reviewed commit SHA with `persist-credentials: false`).

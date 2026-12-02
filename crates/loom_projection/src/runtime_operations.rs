@@ -24,7 +24,7 @@ impl ProjectionRuntime {
                         unit_id: String::new(),
                         source: false,
                         envelope,
-                        snapshot,
+                        snapshot: snapshot.into(),
                         pending_snapshot: None,
                         pending: None,
                         view: Some(view),
@@ -123,7 +123,7 @@ impl ProjectionRuntime {
                     height: next.height,
                     byte_length: next.png.len(),
                 });
-                entry.pending_snapshot = Some(next);
+                entry.pending_snapshot = Some(next.into());
                 self.store.lock().await.save(entry.clone()).await?;
                 let entry = self.flush(entry).await?;
                 Ok(response(&entry, false))
@@ -194,7 +194,7 @@ impl ProjectionRuntime {
             unit_id,
             source: true,
             envelope,
-            snapshot,
+            snapshot: snapshot.into(),
             pending_snapshot: None,
             pending: Some(pending),
             view: None,
@@ -260,7 +260,7 @@ impl ProjectionRuntime {
             unit_id,
             source: false,
             envelope,
-            snapshot,
+            snapshot: snapshot.into(),
             pending_snapshot: None,
             pending: Some(pending),
             view: Some(view),
@@ -400,6 +400,6 @@ pub(super) fn response(entry: &Entry, include_image: bool) -> Value {
     };
     json!({"envelope":entry.envelope, "revision":entry.snapshot.revision, "digest":entry.snapshot.digest,
         "linked":!entry.stopped, "receiverDeviceId":receiver.map(|r| &r.device_id), "receiverUnitId":receiver.map(|r| &r.unit_id),
-        "snapshot":include_image.then(|| LocalImage::from(&entry.snapshot)), "transport":transport,
+        "snapshot":include_image.then(|| LocalImage::from(&*entry.snapshot)), "transport":transport,
         "error":entry.last_error})
 }

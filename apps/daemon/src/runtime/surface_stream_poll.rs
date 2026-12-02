@@ -28,16 +28,20 @@ fn poll_surface_stream(
     } else {
         Vec::new()
     };
-    loop {
+    while messages.len() < HOOK_BRIDGE_POLL_MAX_MESSAGES {
         let remaining = if messages.is_empty() {
             deadline.saturating_duration_since(Instant::now())
         } else {
             Duration::ZERO
         };
         let (next, batch_reset, entries) = hub.wait_after(cursor, remaining);
-        cursor = next;
+        if entries.is_empty() {
+            cursor = next; // A history gap can require reset without a retained entry.
+        }
         reset |= batch_reset;
         for entry in entries {
+            // Filtered entries may be acknowledged; entries beyond this response's budget may not.
+            cursor = entry.sequence;
             let Ok(message) = serde_json::from_str::<Value>(&entry.message) else {
                 continue;
             };
@@ -52,7 +56,7 @@ fn poll_surface_stream(
                 break;
             }
         }
-        if !messages.is_empty() || Instant::now() >= deadline || (cursor == after && !reset) {
+        if !messages.is_empty() || reset || Instant::now() >= deadline || cursor == after {
             break;
         }
     }
@@ -76,4 +80,3 @@ fn poll_surface_stream(
         }))?,
     ))
 }
-

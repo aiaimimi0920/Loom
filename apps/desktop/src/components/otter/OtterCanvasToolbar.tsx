@@ -85,6 +85,7 @@ export function OtterCanvasToolbar({
             compact
             aria-label={t("otter.toolbar.workflowLabel")}
             value={selectedWorkflow}
+            disabled={saving || workflowBusy}
             onChange={(event) => {
               focusAfterDelete.current = false;
               onWorkflowChange(event.target.value);
@@ -104,6 +105,7 @@ export function OtterCanvasToolbar({
               compact
               aria-label={t("otter.toolbar.targetLabel")}
               value={selectedLiveTarget}
+              disabled={saving}
               onChange={(event) => onLiveTargetChange?.(event.target.value)}
             >
               {liveDevices.length > 0 ? (

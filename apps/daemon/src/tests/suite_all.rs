@@ -12,6 +12,7 @@ include!("suite/part_10.rs");
 include!("suite/part_11.rs");
 include!("suite/part_12.rs");
 include!("suite/part_13.rs");
+include!("mcp_one_shot_session.rs");
 include!("suite/part_14.rs");
 include!("suite/part_17.rs");
 include!("suite/part_18.rs");

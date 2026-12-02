@@ -5,7 +5,7 @@ use std::path::Path;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
-use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
+use image::{codecs::png::PngEncoder, DynamicImage, ExtendedColorType, ImageEncoder, ImageFormat};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -210,9 +210,13 @@ pub fn rgba8_to_png_data_url(width: u32, height: u32, data: &[u8]) -> ImageIoRes
             actual: data.len(),
         });
     }
-    let image = ImageBuffer::<Rgba<u8>, Vec<u8>>::from_raw(width, height, data.to_vec())
-        .ok_or_else(|| ImageIoError::Encode("invalid RGBA8 image buffer".to_owned()))?;
-    dynamic_image_to_png_data_url(DynamicImage::ImageRgba8(image))
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png)
+        .write_image(data, width, height, ExtendedColorType::Rgba8)
+        .map_err(|error| ImageIoError::Encode(error.to_string()))?;
+    let mut url = String::from("data:image/png;base64,");
+    BASE64.encode_string(png, &mut url);
+    Ok(url)
 }
 
 fn dynamic_image_to_png_data_url(image: DynamicImage) -> ImageIoResult<String> {
