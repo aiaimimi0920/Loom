@@ -89,8 +89,7 @@ fn main() -> Result<()> {
             config = config.with_manifest_dir(manifest_dir);
         }
     }
-    let daemon = LoomDaemon::bind(config)?;
-    install_shutdown_handler(daemon.shutdown_handle())?;
+    let daemon = LoomDaemon::bind_with_shutdown_handler(config, install_shutdown_handler)?;
     let address = daemon.local_addr()?;
     loom_daemon::runtime_log_info(format!(
         "loom-daemon {} listening on http://{}",
