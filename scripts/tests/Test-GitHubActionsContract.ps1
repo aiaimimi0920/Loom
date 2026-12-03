@@ -170,9 +170,9 @@ Assert-Workflow -Name "codeql.yml" -RequiredText @(
     'language: rust',
     'language: actions',
     'build-mode: none',
-    'github/codeql-action/init@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2',
+    'github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea',
     'queries: security-extended',
-    'github/codeql-action/analyze@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2'
+    'github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea'
 )
 
 Assert-Workflow -Name "build-windows.yml" -RequiredText @(
