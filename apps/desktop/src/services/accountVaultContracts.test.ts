@@ -54,19 +54,19 @@ test("Platform preset catalog exposes 18+ grouped platforms and parseNAccount ac
     principal: "usr_mimi96",
     name: "Mimi96",
     email: "mimi@example.com",
-    avatarUrl: "https://naccount-auth.aiaimimi.com/avatar.png",
+    avatarUrl: "https://auth.aiaimimi.com/avatar.png",
   });
   assert.equal(signedIn.status, "signed_in");
   if (signedIn.status === "signed_in") {
     assert.equal(signedIn.principal, "usr_mimi96");
-    assert.equal(signedIn.avatarUrl, "https://naccount-auth.aiaimimi.com/avatar.png");
+    assert.equal(signedIn.avatarUrl, "https://auth.aiaimimi.com/avatar.png");
   }
 
   const stateId = "A".repeat(43);
   const pending = parseNAccount({
     status: "pending",
     requestId: stateId,
-    authorizationUrl: `https://naccount-auth.aiaimimi.com/login?state=${stateId}&client_id=abc`,
+    authorizationUrl: `https://auth.aiaimimi.com/login?state=${stateId}&client_id=abc`,
   });
   assert.equal(pending.status, "pending");
 });

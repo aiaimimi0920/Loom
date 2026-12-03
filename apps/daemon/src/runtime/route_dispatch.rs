@@ -3,15 +3,6 @@ fn route_with_runtime(
     runtime: &DaemonRuntime,
     request: &ParsedHttpRequest,
 ) -> Result<(u16, String)> {
-    if request.method == "GET" && request.path.split('?').next() == Some("/v1/naccount/callback") {
-        return match naccount::callback(&runtime.control_plane_root, &request.path) {
-            Ok(value) => Ok((200, serde_json::to_string(&value)?)),
-            Err(error) => structured_error(
-                error.status,
-                json!({"code":error.code, "message":error.code}),
-            ),
-        };
-    }
     runtime_log_debug(format!("{} {}", request.method, request.path));
     if let Some(response) = route_outbound_mcp_http(runtime, request) {
         return response;

@@ -138,7 +138,7 @@ fn offline_catalog_logged_in_users_map_only_local_and_direct_peer_devices() {
         CredentialStore::new(root.0.join("naccount-login")).upsert(CredentialInput {
             name: "naccount".into(), value_type: CredentialValueType::Json,
             scope: CredentialScope::default(), expires_at: None,
-            value: json!({"client_id":"fixture","state":"","verifier":"","started":0,
+            value: json!({"issuer":crate::naccount::ISSUER,"client_id":"fixture","state":"","verifier":"","started":0,
                 "access_token":"test-only-not-a-real-token","refresh_token":"","principal":format!("account-{index}"),
                 "name":if index == 0 { "" } else { "Same display name" }}).to_string(),
         }).unwrap();

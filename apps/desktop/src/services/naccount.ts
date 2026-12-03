@@ -56,7 +56,7 @@ export function parseNAccount(value: unknown): NAccountView {
   ) {
     const url = new URL(v.authorizationUrl);
     if (
-      url.origin === "https://naccount-auth.aiaimimi.com" &&
+      url.origin === "https://auth.aiaimimi.com" &&
       (url.pathname === "/oauth2/v1/authorize" || url.pathname === "/login") &&
       !url.username &&
       !url.password &&

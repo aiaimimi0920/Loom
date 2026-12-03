@@ -33,6 +33,7 @@ base64.workspace = true
 ed25519-dalek.workspace = true
 fs2.workspace = true
 image = { workspace = true, features = ["jpeg"] }
+jsonwebtoken = { version = "=10.4.0", default-features = false, features = ["aws_lc_rs"] }
 loom_capability_runtime.workspace = true
 loom_configuration.workspace = true
 loom_core.workspace = true

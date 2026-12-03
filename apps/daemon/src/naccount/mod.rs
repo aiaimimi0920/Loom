@@ -1,4 +1,7 @@
 //! Native NAccount OAuth session; does not replace Platform projection device identity.
+mod browser;
+pub(crate) use browser::callback_response;
+mod oidc;
 mod store;
 mod transport;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -12,8 +15,8 @@ use std::{
 };
 use store::{Account, Store};
 
-pub(crate) const ISSUER: &str = "https://naccount-auth.aiaimimi.com";
-pub(crate) const ACCOUNT_CENTER_URL: &str = "https://naccount-auth.aiaimimi.com/account";
+pub(crate) const ISSUER: &str = "https://auth.aiaimimi.com";
+pub(crate) const ACCOUNT_CENTER_URL: &str = "https://account.aiaimimi.com/";
 pub(crate) fn user_summary(root: &Path) -> Result<Option<crate::connected_users::User>> {
     let _lock = LOCK.lock().map_err(|_| error(503, "naccount_busy"))?;
     Ok(Store::new(root)
@@ -77,8 +80,6 @@ fn authorization(account: &Account) -> String {
         ("code_challenge", &challenge),
         ("code_challenge_method", "S256"),
         ("scope", "openid profile offline_access"),
-        ("authorize_method", "redirect"),
-        ("policy", "sign_in_or_sign_up"),
     ]);
     url.into()
 }
@@ -130,18 +131,27 @@ fn view(account: Option<&Account>) -> Value {
         }),
     }
 }
-fn accept(account: &mut Account, token: Value) -> Result<()> {
+fn accept(account: &mut Account, provider: &oidc::Provider, token: Value) -> Result<()> {
     let access = token["access_token"]
         .as_str()
         .filter(|s| !s.is_empty() && s.len() <= 8192)
         .ok_or(error(502, "naccount_response_invalid"))?;
-    let user = transport::profile(access)?;
-    let principal = user["authId"]
+    let subject = match token.get("id_token") {
+        Some(jwt) => oidc::verified_subject(
+            jwt.as_str()
+                .ok_or(error(502, "naccount_response_invalid"))?,
+            &account.client_id,
+            &oidc::get(&provider.jwks)?,
+        )?,
+        None if !account.principal.is_empty() => account.principal.clone(),
+        None => return Err(error(502, "naccount_response_invalid")),
+    };
+    let user = transport::profile(&provider.userinfo, access)?;
+    let principal = user["sub"]
         .as_str()
-        .or_else(|| user["sub"].as_str())
         .filter(|s| !s.is_empty() && s.len() <= 200)
         .ok_or(error(502, "naccount_response_invalid"))?;
-    if !account.principal.is_empty() && account.principal != principal {
+    if subject != principal || (!account.principal.is_empty() && account.principal != principal) {
         return Err(error(401, "naccount_identity_changed"));
     }
     account.principal = principal.into();
@@ -198,7 +208,9 @@ pub(crate) fn handle(root: &Path, action: &str) -> Result<Value> {
             if current.is_some() {
                 return Err(error(409, "naccount_logout_required"));
             }
+            oidc::Provider::discover()?;
             let account = Account {
+                issuer: ISSUER.into(),
                 client_id: client_id()?,
                 state: random(),
                 verifier: random(),
@@ -215,11 +227,7 @@ pub(crate) fn handle(root: &Path, action: &str) -> Result<Value> {
                 store.clear()?;
                 return Ok(view(None));
             }
-            let result = transport::token(&[
-                ("grant_type", "refresh_token"),
-                ("refresh_token", &a.refresh_token),
-            ])
-            .and_then(|token| accept(a, token));
+            let result = refresh(a);
             if result.as_ref().is_err_and(|e| e.status == 401) {
                 store.clear()?;
                 return Ok(view(None));
@@ -241,7 +249,19 @@ pub(crate) fn handle(root: &Path, action: &str) -> Result<Value> {
         _ => Err(error(404, "naccount_route_unknown")),
     }
 }
-fn callback_code(path: &str, account: &Account, time: u64) -> Result<String> {
+fn refresh(a: &mut Account) -> Result<()> {
+    let provider = oidc::Provider::discover()?;
+    let token = transport::token(
+        &provider.token,
+        &[
+            ("grant_type", "refresh_token"),
+            ("client_id", &a.client_id),
+            ("refresh_token", &a.refresh_token),
+        ],
+    )?;
+    accept(a, &provider, token)
+}
+fn callback_code(path: &str, account: &Account, time: u64) -> Result<Option<String>> {
     let url = reqwest::Url::parse(&format!("http://127.0.0.1:8765{path}"))
         .map_err(|_| error(400, "naccount_callback_invalid"))?;
     let pairs: Vec<_> = url.query_pairs().collect();
@@ -254,21 +274,24 @@ fn callback_code(path: &str, account: &Account, time: u64) -> Result<String> {
     };
     let states = values("state");
     let mut codes = values("code");
+    let errors = values("error");
     if url.path() != "/v1/naccount/callback"
-        || !values("error").is_empty()
+        || url.fragment().is_some()
         || states.len() != 1
-        || codes.len() != 1
+        || codes.len() + errors.len() != 1
         || states[0] != account.state
         || account.state.is_empty()
-        || codes[0].is_empty()
-        || codes[0].len() > 4096
+        || codes
+            .iter()
+            .chain(&errors)
+            .any(|s| s.is_empty() || s.len() > 4096)
         || time < account.started
         || time - account.started >= 600
         || !account.access_token.is_empty()
     {
         return Err(error(400, "naccount_callback_invalid"));
     }
-    Ok(codes.remove(0))
+    Ok(codes.pop())
 }
 pub(crate) fn callback(root: &Path, path: &str) -> Result<Value> {
     let _lock = LOCK.lock().map_err(|_| error(503, "naccount_busy"))?;
@@ -279,13 +302,19 @@ pub(crate) fn callback(root: &Path, path: &str) -> Result<Value> {
     let code = callback_code(path, &a, now())?;
     // Require re-login when authorization code redemption outcome is unknown; never redeem twice.
     store.clear()?;
-    let token = transport::token(&[
-        ("grant_type", "authorization_code"),
-        ("code", &code),
-        ("redirect_uri", CALLBACK),
-        ("code_verifier", &a.verifier),
-    ])?;
-    accept(&mut a, token)?;
+    let code = code.ok_or(error(403, "naccount_authorization_denied"))?;
+    let provider = oidc::Provider::discover()?;
+    let token = transport::token(
+        &provider.token,
+        &[
+            ("grant_type", "authorization_code"),
+            ("client_id", &a.client_id),
+            ("code", &code),
+            ("redirect_uri", CALLBACK),
+            ("code_verifier", &a.verifier),
+        ],
+    )?;
+    accept(&mut a, &provider, token)?;
     store.save(&a)?;
     Ok(json!({"status":"signed_in", "message":"Signed in successfully. You may return to Loom."}))
 }
@@ -334,11 +363,7 @@ pub(crate) fn vault_call(
     match transport::vault_request(method, path, &a.access_token, body) {
         Ok(value) => Ok(value),
         Err(first) if first.status == 401 && !a.refresh_token.is_empty() => {
-            let refreshed = transport::token(&[
-                ("grant_type", "refresh_token"),
-                ("refresh_token", &a.refresh_token),
-            ])
-            .and_then(|token| accept(&mut a, token));
+            let refreshed = refresh(&mut a);
             if refreshed.as_ref().is_err_and(|e| e.status == 401) {
                 store.clear()?;
                 return Err(error(401, "naccount_signed_out"));
@@ -354,6 +379,40 @@ pub(crate) fn vault_call(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn naccount_cutover_and_denied_callback_never_reuse_credentials() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::new(root.path());
+        let mut a = Account {
+            state: random(),
+            verifier: random(),
+            client_id: "fixture".into(),
+            started: now(),
+            ..Default::default()
+        };
+        store.save(&a).unwrap();
+        assert!(store.read().unwrap().is_none());
+        a.issuer = ISSUER.into();
+        store.save(&a).unwrap();
+        assert_eq!(
+            callback(
+                root.path(),
+                "/v1/naccount/callback?error=denied&state=wrong"
+            )
+            .unwrap_err()
+            .status,
+            400
+        );
+        assert!(store.read().unwrap().is_some());
+        let denied = format!("/v1/naccount/callback?error=denied&state={}", a.state);
+        assert_eq!(
+            callback(root.path(), &denied).unwrap_err().code,
+            "naccount_authorization_denied"
+        );
+        assert_eq!(callback(root.path(), &denied).unwrap_err().status, 400);
+        assert!(store.read().unwrap().is_none());
+    }
     #[test]
     fn naccount_pkce_and_callback_contract() {
         let a = Account {
@@ -369,7 +428,17 @@ mod tests {
             .query_pairs()
             .any(|(k, v)| k == "redirect_uri" && v == CALLBACK));
         let path = format!("/v1/naccount/callback?state={}&code=one", a.state);
-        assert_eq!(callback_code(&path, &a, 101).unwrap(), "one");
+        assert_eq!(
+            callback_code(&path, &a, 101).unwrap().as_deref(),
+            Some("one")
+        );
+        let denial = format!(
+            "/v1/naccount/callback?state={}&error=access_denied",
+            a.state
+        );
+        assert_eq!(callback_code(&denial, &a, 101).unwrap(), None);
+        assert!(callback_code(&format!("{denial}&code=x"), &a, 101).is_err());
+        assert!(callback_code(&format!("{denial}&error=y"), &a, 101).is_err());
         assert!(callback_code(&path, &a, 700).is_err());
         assert!(callback_code(&format!("{path}&code=two"), &a, 101).is_err());
         assert!(callback_code("/v1/naccount/callback?state=wrong&code=x", &a, 101).is_err());

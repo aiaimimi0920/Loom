@@ -39,19 +39,19 @@ pub(super) fn json(response: Response) -> Result<Value> {
     }
     serde_json::from_slice(&bytes).map_err(|_| error(502, "naccount_response_invalid"))
 }
-pub(super) fn token(params: &[(&str, &str)]) -> Result<Value> {
+pub(super) fn token(url: &str, params: &[(&str, &str)]) -> Result<Value> {
     json(
         client()?
-            .post(format!("{ISSUER}/oauth2/v1/token"))
+            .post(url)
             .form(params)
             .send()
             .map_err(|_| error(503, "naccount_network_unavailable"))?,
     )
 }
-pub(super) fn profile(token: &str) -> Result<Value> {
+pub(super) fn profile(url: &str, token: &str) -> Result<Value> {
     json(
         client()?
-            .get(format!("{ISSUER}/oauth2/v1/userinfo"))
+            .get(url)
             .bearer_auth(token)
             .send()
             .map_err(|_| error(503, "naccount_network_unavailable"))?,
@@ -61,8 +61,11 @@ pub(super) fn revoke(client_id: &str, refresh: &str) -> bool {
     let Ok(client) = client() else {
         return false;
     };
+    let Ok(provider) = super::oidc::Provider::discover() else {
+        return false;
+    };
     client
-        .post(format!("{ISSUER}/oauth2/v1/revoke"))
+        .post(provider.revoke)
         .basic_auth(client_id, Some(""))
         .form(&[("token", refresh), ("token_type_hint", "refresh_token")])
         .send()

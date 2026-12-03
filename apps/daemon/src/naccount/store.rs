@@ -7,6 +7,8 @@ use std::path::Path;
 
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct Account {
+    #[serde(default)]
+    pub issuer: String,
     pub client_id: String,
     pub state: String,
     pub verifier: String,
@@ -31,10 +33,12 @@ impl Store {
             .reveal("naccount", &CredentialScope::default())
             .map_err(|_| error(500, "naccount_store_unavailable"))?
             .map(|record| {
-                serde_json::from_str(&record.value)
+                serde_json::from_str::<Account>(&record.value)
                     .map_err(|_| error(500, "naccount_store_invalid"))
             })
             .transpose()
+            // Pre-cutover records are unbound. Never relabel them or forward their tokens.
+            .map(|account| account.filter(|a| a.issuer == super::ISSUER))
     }
     pub fn save(&self, account: &Account) -> Result<()> {
         if !cfg!(windows) {

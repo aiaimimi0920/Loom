@@ -1,14 +1,15 @@
 # AssetLibrary (Trove), NAccount, Hosted Accounts, and Download Engine
 
-Loom integrates with **NAccount** (`https://naccount-auth.aiaimimi.com`), the **AssetLibrary / Trove** cloud catalog (`https://assetlibrary.aiaimimi.com`), unified local/cloud **Hosted Accounts** (`apps/daemon/src/hosted_accounts/`), and Loom's local multi-kind package store (`loom-art-store` and `GET /v1/store/catalog`). Cloud authentication tokens and download tickets stay inside `loom-daemon`. Vault lists return summaries; an explicit administrator `reveal` returns plaintext secret fields to that caller.
+Loom integrates with **NAccount** (`https://auth.aiaimimi.com`), the **AssetLibrary / Trove** cloud catalog (`https://assetlibrary.aiaimimi.com`), unified local/cloud **Hosted Accounts** (`apps/daemon/src/hosted_accounts/`), and Loom's local multi-kind package store (`loom-art-store` and `GET /v1/store/catalog`). Cloud authentication tokens and download tickets stay inside `loom-daemon`. Vault lists return summaries; an explicit administrator `reveal` returns plaintext secret fields to that caller.
 
 ## 1. NAccount OAuth PKCE authentication (`/v1/naccount/*`)
 
 NAccount user authentication is separate from Neuro Platform QR-projection device keys (`/v1/account/*` in [QR_PROJECTION_V2.md](../protocol/QR_PROJECTION_V2.md)):
 
-- **OIDC issuer & client**: `https://naccount-auth.aiaimimi.com` with public PKCE client `Loom Desktop` (`LOOM_NACCOUNT_CLIENT_ID` overrides only when registered for the same loopback callback and accepted by AssetLibrary).
+- **OIDC issuer & client**: `https://auth.aiaimimi.com` with public PKCE client `Loom Desktop` (`LOOM_NACCOUNT_CLIENT_ID` overrides only when registered for the same loopback callback and accepted by AssetLibrary).
 - **Loopback callback**: `GET http://127.0.0.1:8765/v1/naccount/callback`. Starting login when `loom-daemon` is not bound to `http://127.0.0.1:8765` fails closed with `409 / naccount_callback_port_required`. Cross-site top-level browser OAuth redirects (`Sec-Fetch-Site: cross-site`) are admitted solely on this exact GET callback route for PKCE `state`/`code` verification.
-- **Token storage & admin routes**: Authorization Code + `S256` PKCE (`openid profile offline_access`, 10-minute pending TTL) resolves `authId` via `/oauth2/v1/userinfo` and stores tokens under `<control-plane>/naccount-login` via `CredentialStore` (DPAPI on Windows). Administrator POST routes `/v1/naccount/{status,start,refresh,logout}` manage the session. Logout clears local credentials and cancels session downloads; upstream revocation is best effort (`remoteRevoked`).
+- **Identity and session**: Loom uses issuer-bound discovery, Authorization Code + `S256` PKCE (`openid profile offline_access`, 10-minute transaction), verifies the `RS256` ID token against the issuer’s JWKS and requires matching `sub` from userinfo. Tokens remain under `<control-plane>/naccount-login` via `CredentialStore` (DPAPI on Windows). Old transactions and sessions cannot be used; sign in again rather than linking by email. `https://account.aiaimimi.com/` is the user-facing account center, never a token destination.
+- **Refresh and sign-out**: Administrator POST routes `/v1/naccount/{status,start,refresh,logout}` manage the Loom session. A refresh response without a new refresh token retains the original. Logout clears local credentials and cancels session downloads; upstream revocation is best effort (`remoteRevoked`). It does not sign the system browser out of NAccount SSO.
 
 ## 2. Unified Hosted Accounts vault and MCP credential broker (`/v1/hosted-accounts/*`)
 

@@ -18,7 +18,7 @@ pub(super) async fn open_loom_naccount_login(
                 .ok_or("Invalid sign-in URL")?,
         )
         .map_err(|_| "Invalid sign-in URL")?;
-        if url.origin().ascii_serialization() != "https://naccount-auth.aiaimimi.com"
+        if url.origin().ascii_serialization() != "https://auth.aiaimimi.com"
             || !matches!(url.path(), "/oauth2/v1/authorize" | "/login")
             || !url.username().is_empty()
             || url.password().is_some()
@@ -37,7 +37,7 @@ pub(super) async fn open_loom_naccount_login(
 #[tauri::command]
 pub(super) async fn open_loom_naccount_center() -> Result<(), String> {
     run_blocking_command(|| {
-        diagnostics::open_url_in_default_browser("https://naccount-auth.aiaimimi.com/account")
+        diagnostics::open_url_in_default_browser("https://account.aiaimimi.com/")
     })
     .await
 }

@@ -292,6 +292,14 @@ fn route_request(runtime: &DaemonRuntime, request: &ParsedHttpRequest) -> RouteR
         {
             return Ok(RouteResponse::Text { status, body });
         }
+        if request.method == "GET"
+            && request.path.split('?').next() == Some("/v1/naccount/callback")
+        {
+            return Ok(naccount::callback_response(
+                &runtime.control_plane_root,
+                request,
+            ));
+        }
         if let Some(response) = route_management_ui(runtime, request) {
             return Ok(response);
         }

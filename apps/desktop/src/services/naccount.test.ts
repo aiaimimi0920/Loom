@@ -15,10 +15,11 @@ test("NAccount browser sign-in URL matches request state and rejects legacy Plat
   context.after(() => setLanguage("en"));
   setLanguage("en");
   const requestId = "a".repeat(43);
-  const authorizationUrl = `https://naccount-auth.aiaimimi.com/oauth2/v1/authorize?state=${requestId}`;
+  const authorizationUrl = `https://auth.aiaimimi.com/oauth2/v1/authorize?state=${requestId}`;
   assert.equal(parseNAccount({ status: "pending", requestId, authorizationUrl }).status, "pending");
   for (const url of [authorizationUrl.replace("/oauth2/v1/authorize", "/loom/authorize"),
-    `${authorizationUrl}&state=other`, authorizationUrl.replace("naccount-auth.aiaimimi.com", "other.test")])
+    `${authorizationUrl}&state=other`, authorizationUrl.replace("auth.aiaimimi.com", "naccount-auth.aiaimimi.com"),
+    authorizationUrl.replace("auth.aiaimimi.com", "account.aiaimimi.com")])
     assert.throws(() => parseNAccount({ status: "pending", requestId, authorizationUrl: url }));
   assert.match(cloudError(new Error("asset_library_distribution_unavailable")), /not available yet/i);
 });

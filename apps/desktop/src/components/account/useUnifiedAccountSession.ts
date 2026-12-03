@@ -4,7 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { uiText } from "../../i18n/index.ts";
 import { cloudError, naccountRequest, type NAccountView } from "../../services/naccount";
 
-const DEFAULT_ACCOUNT_CENTER_URL = "https://naccount-auth.aiaimimi.com/account";
+const DEFAULT_ACCOUNT_CENTER_URL = "https://account.aiaimimi.com/";
 
 export function useUnifiedAccountSession(baseUrl: string, online: boolean) {
   const [session, setSession] = useState<{ owner: string; view: NAccountView } | null>(null);
@@ -121,14 +121,11 @@ export function useUnifiedAccountSession(baseUrl: string, online: boolean) {
   };
 
   const openAccountCenter = async () => {
-    const url =
-      (naccountView && "accountCenterUrl" in naccountView && naccountView.accountCenterUrl) ||
-      DEFAULT_ACCOUNT_CENTER_URL;
     try {
       if (isTauri()) {
         await invoke("open_loom_naccount_center");
       } else {
-        window.open(url, "_blank", "noopener,noreferrer");
+        window.open(DEFAULT_ACCOUNT_CENTER_URL, "_blank", "noopener,noreferrer");
       }
     } catch {
       setError(uiText("settings.cloud.account.openBrowserFailed"));
