@@ -1,0 +1,8 @@
+.settings-watermark { border-block-start: 1px solid var(--loom-theme-line); padding: 12px 16px; }
+.settings-watermark p, .settings-watermark small { color: var(--loom-theme-muted); margin: 4px 0 12px; }
+.settings-watermark p[role="alert"] { color: var(--loom-theme-danger); overflow-wrap: anywhere; }
+.settings-watermark fieldset { display: grid; gap: 8px; padding: 0; border: 0; min-width: 0; }
+.settings-watermark label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-watermark label > :last-child { max-width: 65%; }
+.settings-watermark__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px 16px; }
+.settings-watermark__actions { display: flex; align-items: center; gap: 8px; margin-block-start: 12px; }

@@ -26,6 +26,7 @@ mod http_response;
 mod loom_cache;
 mod otter_bridge_subscription;
 mod otter_cache;
+mod otter_watermark;
 mod transport;
 mod tray;
 mod types;

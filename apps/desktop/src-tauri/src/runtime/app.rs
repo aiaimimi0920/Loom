@@ -103,6 +103,8 @@ pub fn run() {
             loom_cache::apply_loom_cache_settings,
             loom_cache::clear_loom_cache,
             otter_cache::get_otter_cache_snapshot,
+            otter_watermark::read_otter_watermark,
+            otter_watermark::save_otter_watermark,
             otter_cache::wait_for_otter_cache_settings,
             otter_cache::clear_otter_cache,
             daemon::read_loom_snapshot,
