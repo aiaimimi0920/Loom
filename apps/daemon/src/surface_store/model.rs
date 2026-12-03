@@ -1,7 +1,7 @@
 // Shared Surface store types, persisted schema, limits, and error contracts.
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Read as _, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -21,10 +21,11 @@ use loom_protocol::{
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
 
-use super::{create_sensitive_temporary, replace_sensitive_file, unix_time_millis};
+use super::{create_sensitive_temporary, unix_time_millis};
 
 const SURFACE_STORE_SCHEMA_VERSION: u32 = 1;
 const MAX_SURFACE_STORE_BYTES: usize = 64 * 1024 * 1024;
@@ -49,7 +50,7 @@ pub(crate) struct SurfaceAttachmentRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_capabilities: Option<SurfaceHostCapabilities>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub snapshot: Option<SurfaceSnapshot>,
+    pub snapshot: Option<SurfaceSnapshot<LazyState>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -59,11 +60,11 @@ pub(crate) struct SurfaceInstanceRecord {
     #[serde(default)]
     pub attachments: BTreeMap<String, SurfaceAttachmentRecord>,
     #[serde(default)]
-    pub authoritative_state: Value,
+    pub authoritative_state: LazyState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_preview: Option<SurfacePreviewCommit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub latest_result: Option<SurfaceResultCommit>,
+    pub latest_result: Option<StoredResult>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_failure: Option<SurfaceExecutionFailure>,
     #[serde(default)]
@@ -87,11 +88,11 @@ pub(crate) struct SurfaceMigrationCheckpoint {
     pub package_digest: String,
     pub state_schema_version: u32,
     #[serde(default)]
-    pub authoritative_state: Value,
+    pub authoritative_state: LazyState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_preview: Option<SurfacePreviewCommit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub latest_result: Option<SurfaceResultCommit>,
+    pub latest_result: Option<StoredResult>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -134,6 +135,7 @@ pub(crate) enum SurfaceStoreError {
 impl SurfaceStoreError {
     pub(crate) fn status_code(&self) -> u16 {
         match self {
+            Self::Json(error) if error.is_io() => 500,
             Self::Invalid(_) | Self::Json(_) => 400,
             Self::NotFound(_) => 404,
             Self::Conflict(_) => 409,
@@ -143,6 +145,7 @@ impl SurfaceStoreError {
 
     pub(crate) fn code(&self) -> &'static str {
         match self {
+            Self::Json(error) if error.is_io() => "surface_store_io_failed",
             Self::Invalid(_) | Self::Json(_) => "invalid_surface_request",
             Self::NotFound(_) => "surface_not_found",
             Self::Conflict(_) => "surface_conflict",
@@ -163,10 +166,8 @@ struct SurfaceStoreDocument {
 pub(crate) struct SurfaceInstanceStore {
     path: PathBuf,
     instances: BTreeMap<String, SurfaceInstanceRecord>,
-    /// The document bytes last known to be on disk, or `None` when nothing is known to be there
-    /// yet. `persist` compares the bytes it is about to write against this and returns without
-    /// touching the filesystem when they are identical, which is the common case: every mutation
-    /// of a temporary instance is filtered out of the document, and several of the per-event
-    /// mutations rewrite state that the document does not carry.
-    persisted: Option<Vec<u8>>,
+    /// SHA-256 of the last durable projection, not the contents of an externally editable file.
+    /// `None` forces the first write even when the new store contains only temporary instances.
+    persisted_digest: Option<[u8; 32]>,
+    deferred_digest: bool,
 }

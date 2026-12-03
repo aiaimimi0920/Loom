@@ -2,7 +2,7 @@
 struct OtterBridgeRuntime {
     discovery: Option<LocalCapabilityManifest>,
     port: Option<u16>,
-    shutdown_tx: Option<Sender<()>>,
+    listener_owner: Option<listener_events::ListenerOwner>,
     worker: Option<JoinHandle<()>>,
     connected_clients: Arc<AtomicUsize>,
     extension_capable_clients: Arc<AtomicUsize>,
@@ -17,7 +17,7 @@ impl OtterBridgeRuntime {
         Self {
             discovery: None,
             port: None,
-            shutdown_tx: None,
+            listener_owner: None,
             worker: None,
             connected_clients: Arc::new(AtomicUsize::new(0)),
             extension_capable_clients: Arc::new(AtomicUsize::new(0)),

@@ -111,21 +111,24 @@ impl SurfaceInstanceStore {
         })
     }
 
-    pub(crate) fn put_snapshot(
+    pub(crate) fn put_snapshot<State: Into<LazyState>>(
         &mut self,
         instance_id: &str,
-        mut snapshot: SurfaceSnapshot,
+        snapshot: SurfaceSnapshot<State>,
     ) -> Result<SurfaceInstanceRecord, SurfaceStoreError> {
         validate_surface_snapshot(&snapshot)
             .map_err(|error| SurfaceStoreError::Invalid(error.to_string()))?;
+        let mut snapshot: SurfaceSnapshot<LazyState> = snapshot.map_state(Into::into);
         self.transaction(|instances| {
             let instance = instance_mut(instances, instance_id)?;
             validate_snapshot_identity(instance, instance_id, &snapshot)?;
-            let has_authoritative_state = !instance.authoritative_state.is_null()
-                && !instance
-                    .authoritative_state
-                    .as_object()
-                    .is_some_and(serde_json::Map::is_empty);
+            let initialized = |value: &Value| {
+                !value.is_null() && !value.as_object().is_some_and(serde_json::Map::is_empty)
+            };
+            let has_authoritative_state = match &instance.authoritative_state {
+                LazyState::Hot(state) => initialized(state),
+                LazyState::Disk(state) => initialized(&state.read()?),
+            };
             if !has_authoritative_state {
                 instance.authoritative_state = snapshot.authoritative_state.clone();
             } else {
@@ -149,7 +152,8 @@ impl SurfaceInstanceStore {
                     )));
                 }
             }
-            attachment.snapshot = Some(snapshot.clone());
+            let revision = snapshot.revision;
+            attachment.snapshot = Some(snapshot);
             if attachment.lifecycle == SurfaceLifecycleState::Disposed {
                 return Err(SurfaceStoreError::Conflict(
                     "a disposed Surface attachment cannot be remounted".to_owned(),
@@ -160,7 +164,7 @@ impl SurfaceInstanceStore {
                 attachment.lifecycle_revision = attachment.lifecycle_revision.saturating_add(1);
             }
             instance.descriptor.surface_revision =
-                instance.descriptor.surface_revision.max(snapshot.revision);
+                instance.descriptor.surface_revision.max(revision);
             instance.updated_at_ms = unix_time_millis();
             Ok(instance.clone())
         })
@@ -195,14 +199,14 @@ impl SurfaceInstanceStore {
             for operation in &patch.operations {
                 apply_operation(&mut next.scene, operation)?;
             }
-            merge_json(&mut next.authoritative_state, &patch.state_patch);
+            merge_json(next.authoritative_state.make_mut()?, &patch.state_patch);
             merge_resources(&mut next.resources, &patch.resources);
             merge_resource_leases(&mut next.resource_leases, &patch.resource_leases);
             next.revision = patch.revision;
             loom_protocol::validate_surface_node_tree(&next.scene)
                 .map_err(|error| SurfaceStoreError::Invalid(error.to_string()))?;
             *snapshot = next;
-            merge_json(&mut instance.authoritative_state, &patch.state_patch);
+            merge_json(instance.authoritative_state.make_mut()?, &patch.state_patch);
             instance.descriptor.surface_revision =
                 instance.descriptor.surface_revision.max(patch.revision);
             instance.updated_at_ms = unix_time_millis();

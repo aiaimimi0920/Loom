@@ -20,6 +20,7 @@ mod connection_profile;
 mod daemon;
 mod daemon_auth;
 mod diagnostics;
+mod display_visibility;
 mod file_io;
 mod http_response;
 mod loom_cache;

@@ -252,9 +252,17 @@ pub struct SurfacePreviewCommit {
     pub value: SurfacePortValue,
 }
 
+/// Concrete wire contract for SDK callers, including unannotated struct literals.
+pub type SurfaceResultCommit = SurfaceResultEnvelope<SurfacePortValue, Value>;
+
+/// Shared field order and defaults; a store can choose an immutable representation
+/// for the formal outputs and patch without introducing a second wire schema.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SurfaceResultCommit {
+#[serde(
+    rename_all = "camelCase",
+    bound(deserialize = "P: Deserialize<'de>, J: Deserialize<'de> + Default")
+)]
+pub struct SurfaceResultEnvelope<P, J> {
     #[serde(default = "default_surface_protocol_version")]
     pub protocol_version: String,
     pub instance_id: String,
@@ -262,9 +270,9 @@ pub struct SurfaceResultCommit {
     pub generation: u64,
     pub result_revision: u64,
     #[serde(default)]
-    pub outputs: BTreeMap<String, SurfacePortValue>,
+    pub outputs: BTreeMap<String, P>,
     #[serde(default)]
-    pub state_patch: Value,
+    pub state_patch: J,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

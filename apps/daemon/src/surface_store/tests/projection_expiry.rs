@@ -4,6 +4,50 @@
 const NOT_A_STORE_DOCUMENT: &[u8] = b"not a Surface store document\n";
 
 #[test]
+fn reload_fingerprints_canonical_projection_and_persists_same_length_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("instances.json");
+    let mut store = SurfaceInstanceStore::new(&path).unwrap();
+    let id = create(&mut store).descriptor.instance_id;
+    let mut old: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    old["instances"][&id]["authoritativeState"] = serde_json::json!({"note": "old"});
+    let compact = serde_json::to_vec(&old).unwrap();
+    fs::write(&path, &compact).unwrap();
+    let mut store = SurfaceInstanceStore::new(&path).unwrap();
+    store.persist().unwrap();
+    assert_eq!(fs::read(&path).unwrap(), compact);
+
+    let mut canonical = Vec::new();
+    write_document(&store.instances, &mut canonical, MAX_SURFACE_STORE_BYTES).unwrap();
+    assert_eq!(
+        store.persisted_digest,
+        Some(Sha256::digest(&canonical).into())
+    );
+    assert!(write_document(&store.instances, std::io::sink(), canonical.len() - 1).is_err());
+    store
+        .instances
+        .get_mut(&id)
+        .unwrap()
+        .authoritative_state
+        .make_mut()
+        .unwrap()["note"] = "new".into();
+    store.persist().unwrap();
+    let changed = fs::read(&path).unwrap();
+    assert_eq!(changed.len(), canonical.len());
+    assert_ne!(changed, canonical);
+    let reloaded = SurfaceInstanceStore::new(&path).unwrap();
+    assert_eq!(
+        reloaded
+            .get(&id)
+            .unwrap()
+            .authoritative_state
+            .get_value()
+            .unwrap()["note"],
+        "new"
+    );
+}
+
+#[test]
 fn a_mutation_that_leaves_the_persistent_projection_alone_writes_nothing() {
     let path = temp_path("persist-skip");
     let mut store = SurfaceInstanceStore::new(&path).expect("open store");

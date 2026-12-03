@@ -189,7 +189,7 @@ try {
 import fs from "node:fs";
 const args = process.argv.slice(2);
 const value = (name) => args[args.indexOf(name) + 1];
-fs.writeFileSync(value("--output"), `${JSON.stringify({ pid: process.pid })}\n`, "utf8");
+fs.writeFileSync(value("--output"), JSON.stringify({ screenshot: value("--screenshot") }), "utf8");
 fs.writeSync(1, "fixture stdout\n");
 fs.writeSync(2, "fixture stderr\n");
 process.exit(7);
@@ -198,7 +198,7 @@ process.exit(7);
 import fs from "node:fs";
 const args = process.argv.slice(2);
 const value = (name) => args[args.indexOf(name) + 1];
-fs.writeFileSync(value("--output"), `${JSON.stringify({ pid: process.pid })}\n`, "utf8");
+fs.writeFileSync(value("--output"), JSON.stringify({ pid: process.pid, capture: args.includes("--screenshot") }), "utf8");
 fs.writeSync(1, "hanging stdout\n");
 fs.writeSync(2, "hanging stderr\n");
 setInterval(() => {}, 1000);
@@ -217,13 +217,14 @@ setInterval(() => {}, 1000);
     Assert-Contains 'exit code 7' $exitFailure "Inspector must report the concrete nonzero exit code. Actual=[$exitFailure]"
     Assert-Contains 'fixture stdout' $exitFailure "Inspector failure must include redirected stdout."
     Assert-Contains 'fixture stderr' $exitFailure "Inspector failure must include redirected stderr."
+    $visual = Get-Content -Raw -Encoding UTF8 -LiteralPath $exitOutputPath | ConvertFrom-Json
+    Assert-True ($visual.screenshot -ceq $exitScreenshotPath) "Visual smoke must forward its screenshot target."
 
     $hangOutputPath = Join-Path $fixtureRoot "hang.json"
-    $hangScreenshotPath = Join-Path $fixtureRoot "hang.png"
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     $hangFailure = $null
     try {
-        Invoke-Inspector -InspectorPath $hangFixturePath -DebugPort 1 -OutputPath $hangOutputPath -ScreenshotPath $hangScreenshotPath -TimeoutSeconds 1 | Out-Null
+        Invoke-Inspector -InspectorPath $hangFixturePath -DebugPort 1 -OutputPath $hangOutputPath -TimeoutSeconds 1 | Out-Null
     }
     catch {
         $hangFailure = $_.Exception.Message
@@ -232,7 +233,9 @@ setInterval(() => {}, 1000);
     Assert-True (-not [string]::IsNullOrWhiteSpace($hangFailure)) "Hanging Inspector fixture unexpectedly succeeded."
     Assert-Contains 'timed out after 1 seconds' $hangFailure "Hanging Inspector fixture must report its timeout."
     Assert-True ($watch.Elapsed.TotalSeconds -lt 6) "Inspector timeout path exceeded its bounded cleanup allowance."
-    $hangPid = [int]((Get-Content -Raw -Encoding UTF8 -LiteralPath $hangOutputPath | ConvertFrom-Json).pid)
+    $observation = Get-Content -Raw -Encoding UTF8 -LiteralPath $hangOutputPath | ConvertFrom-Json
+    Assert-True ($observation.capture -eq $false) "A DOM-only probe must not request a screenshot."
+    $hangPid = [int]$observation.pid
     Start-Sleep -Milliseconds 200
     Assert-True ($null -eq (Get-Process -Id $hangPid -ErrorAction SilentlyContinue)) "Timed-out Inspector process remained alive."
 }

@@ -64,7 +64,7 @@ export default function App() {
   const accountRefreshRef = useRef<(() => void) | null>(null);
   const appMountedRef = useRef(true);
   const [activeSection, setActiveSection] = useState<SectionId>("mcp");
-  useDesktopTrayEvents(setActiveSection);
+  useDesktopTrayEvents();
   const [railCollapsed, setRailCollapsed] = useState(() => window.matchMedia("(max-width: 820px)").matches);
   const [snapshot, setSnapshot] = useState<LoomSnapshot>(fallbackSnapshot);
   const [loading, setLoading] = useState(false);

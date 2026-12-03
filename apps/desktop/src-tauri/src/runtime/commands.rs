@@ -59,21 +59,17 @@ pub(super) async fn delete_loom_daemon_json(
     .await
 }
 
-// Fetch a Otter canvas preview image through the native HTTP client and return it
-// as a base64 `data:` URL. The WebView cannot reliably load `http://127.0.0.1`
-// daemon images with an `<img src>` tag, so the frontend renders previews from
-// the data URL this command returns instead of a direct daemon URL.
+// The native client owns authentication and image validation. Send the original
+// raster bytes over binary IPC, not a Base64 string inside a JSON response.
 #[tauri::command]
 pub(super) async fn read_otter_canvas_preview(
     base_url: String,
     path: String,
-) -> Result<String, String> {
+) -> Result<tauri::ipc::Response, String> {
     run_blocking_command(move || {
         let resolved_base_url = resolve_command_base_url(base_url);
         let path = normalize_daemon_path(path)?;
-        let (content_type, bytes) = http_get_binary(&resolved_base_url, &path)?;
-        let encoded = base64_encode(&bytes);
-        Ok(format!("data:{content_type};base64,{encoded}"))
+        http_get_binary(&resolved_base_url, &path).map(tauri::ipc::Response::new)
     })
     .await
 }

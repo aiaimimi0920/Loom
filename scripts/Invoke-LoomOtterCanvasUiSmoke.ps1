@@ -1,7 +1,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$PackageDir,
-    [string]$EvidenceRoot = ".\target\runtime-smoke"
+    [string]$EvidenceRoot = ".\target\runtime-smoke",
+    [ValidateSet('Skip','Baseline','Verify')][string]$TrayIdle = 'Skip',
+    [switch]$VerifyWireMotion,
+    [ValidateSet('Skip','Baseline','Verify')][string]$PreviewResources = 'Skip'
 )
 
 Set-StrictMode -Version Latest
@@ -292,14 +295,24 @@ $desktopProcess = $null
 $desktopPid = $null
 $daemonPid = $null
 $failure = $null
+$wireMotionVerified = $false
 
 try {
-    Write-OtterFixture -AppDataRoot $appDataRoot -NodeCount 3
+    if ($PreviewResources -ne 'Skip') {
+        if ($TrayIdle -ne 'Skip') { throw 'Measure preview resources and tray idle in separate fresh instances.' }
+        & node (Join-Path $PSScriptRoot 'otter-canvas-ui-smoke\PreviewFixture.mjs') $runDir
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to prepare isolated HD previews.' }
+    } else {
+        Write-OtterFixture -AppDataRoot $appDataRoot -NodeCount 3
+    }
     $desktopEnvironment = @{
         LOOM_DAEMON_URL = $daemonUrl
         LOOM_DAEMON_EXECUTABLE = $daemonExe
         LOOM_HOOK_BRIDGE_PORT = [string]$bridgePort
         LOOM_HOOK_BRIDGE_URL = $bridgeUrl
+        # APPDATA and LOCALAPPDATA deliberately share a fixture parent. Pin the session too:
+        # otherwise the Windows live probe can replace these fixture nodes with the user's desktop.
+        LOOM_OTTER_SESSION_PATH = Join-Path $appDataRoot "com.yamiyu.hook\session.json"
         LOOM_CONTROL_PLANE_ROOT = $controlPlaneRoot
         LOOM_CONFIGURATION_ROOT = $configurationRoot
         LOOM_SMOKE_ALLOW_MULTIPLE_INSTANCES = "1"
@@ -353,19 +366,28 @@ try {
     Assert-Equal 0 @($startupTools.tools).Count "Fresh desktop must not preinstall optional Arts."
     Assert-Equal 0 @($startupServers.servers).Count "Fresh desktop must not preinstall MCP servers."
 
+    $inspectorPath = Join-Path $repoRoot "scripts\Inspect-LoomWebView.mjs"
+    if ($PreviewResources -ne 'Skip') {
+        . (Join-Path $PSScriptRoot 'otter-canvas-ui-smoke\PreviewResources.ps1')
+        Measure-LoomPreviewResources
+        Write-OtterFixture -AppDataRoot $appDataRoot -NodeCount 3
+    }
     $canvas = Invoke-JsonGet -Uri "$daemonUrl/v1/hook-bridge/canvas"
     Assert-Equal $true ([bool]$canvas.available) "Initial Otter canvas was not available."
     Assert-Equal 3 @($canvas.nodes).Count "Initial Otter canvas node count mismatch."
     Assert-Equal 1 @($canvas.edges).Count "Initial Otter canvas edge count mismatch."
     Write-JsonFile -Path (Join-Path $runDir "canvas-initial.json") -Value $canvas
 
-    $inspectorPath = Join-Path $repoRoot "scripts\Inspect-LoomWebView.mjs"
+    # CDP screenshots can leave extra WebView2 GPU memory committed on a static canvas.
+    # Keep DOM evidence, but do not capture pixels until resource sampling is finished.
+    $initialScreenshot = if ($TrayIdle -eq 'Skip') { Join-Path $runDir "ui-initial.png" }
     $initialUi = Wait-ForOtterCanvasUi `
         -InspectorPath $inspectorPath `
         -DebugPort $cdpPort `
         -OutputPath (Join-Path $runDir "ui-initial.json") `
-        -ScreenshotPath (Join-Path $runDir "ui-initial.png") `
+        -ScreenshotPath $initialScreenshot `
         -MinimumNodes 3 `
+        -ExpectedRevision ([string]$canvas.revision) `
         -PreviousRevision $null
     Assert-Equal $true ([bool]$initialUi.thumbnailVisible) "Otter canvas thumbnail is not visible."
     Assert-Equal 3 ([int]$initialUi.thumbnailNodeCount) "Otter thumbnail node count mismatch."
@@ -378,7 +400,14 @@ try {
     Assert-Equal $false ([bool]$initialFailedArtNode.hasImage) "failed-art thumbnail must not render an image preview."
     Assert-Equal $quotaExceededErrorMessage ([string]$initialFailedArtNode.placeholderDetailText) "failed-art thumbnail must show the Otter failure reason."
 
-    Write-OtterFixture -AppDataRoot $appDataRoot -NodeCount 4
+    if ($TrayIdle -eq 'Skip') {
+        Write-OtterFixture -AppDataRoot $appDataRoot -NodeCount 4
+    } else {
+        . (Join-Path $PSScriptRoot 'otter-canvas-ui-smoke\TrayIdle.ps1')
+        Test-LoomTrayIdle -VerifyTarget ($TrayIdle -eq 'Verify') -WhileHidden {
+            Write-OtterFixture -AppDataRoot $appDataRoot -NodeCount 4
+        }
+    }
     $refreshStatus = Invoke-JsonGet -Uri "$daemonUrl/v1/hook-bridge/status"
     Assert-Equal "loom.hook.v1" ([string]$refreshStatus.protocol) "Otter canvas refresh protocol mismatch."
     Write-JsonFile -Path (Join-Path $runDir "refresh-status.json") -Value $refreshStatus
@@ -397,6 +426,12 @@ try {
     Assert-True ($null -ne $updatedFailedArtNode) "Missing updated failed-art thumbnail node presentation."
     Assert-Equal $false ([bool]$updatedFailedArtNode.hasImage) "Updated failed-art thumbnail must not render an image preview."
     Assert-Equal $quotaExceededErrorMessage ([string]$updatedFailedArtNode.placeholderDetailText) "Updated failed-art thumbnail must keep the Otter failure reason."
+    if ($VerifyWireMotion) {
+        $motion = & node $inspectorPath --debug-port $cdpPort --probe wire-motion
+        if ($LASTEXITCODE -ne 0 -or $motion -ne 'verified') { throw 'Packaged canvas wire motion check failed.' }
+        $wireMotionVerified = $true
+    }
+    if ($TrayIdle -eq 'Verify') { Test-LoomHiddenSettingsSave }
     Write-JsonFile -Path (Join-Path $runDir "processes-during.json") -Value @(Get-CandidateProcessSnapshot -ExecutablePaths $candidatePaths)
 }
 catch {
@@ -433,6 +468,8 @@ finally {
         daemonPid = $daemonPid
         baselineProcessCount = $baselineCandidates.Count
         unexpectedProcessesAfterCleanup = $unexpected.Count
+        wireMotionVerified = $wireMotionVerified
+        previewResources = $PreviewResources
         error = $failure
     }
     Write-JsonFile -Path (Join-Path $runDir "summary.json") -Value $summary

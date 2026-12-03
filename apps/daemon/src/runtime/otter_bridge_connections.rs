@@ -2,7 +2,7 @@
 #[derive(Clone)]
 struct OtterBridgeConnections {
     cancelled: Arc<AtomicBool>,
-    workers: Arc<Mutex<Vec<(JoinHandle<()>, TcpStream)>>>,
+    workers: Arc<Mutex<Vec<(JoinHandle<()>, TcpStream, Arc<AtomicBool>)>>>,
     #[cfg(test)]
     idle_timeout: Duration,
 }
@@ -38,10 +38,10 @@ impl OtterBridgeConnections {
         }
     }
 
-    fn track(&self, worker: JoinHandle<()>, interrupt: TcpStream) {
+    fn track(&self, worker: JoinHandle<()>, interrupt: TcpStream, done: Arc<AtomicBool>) {
         match self.workers.lock() {
-            Ok(mut workers) => workers.push((worker, interrupt)),
-            Err(poisoned) => poisoned.into_inner().push((worker, interrupt)),
+            Ok(mut workers) => workers.push((worker, interrupt, done)),
+            Err(poisoned) => poisoned.into_inner().push((worker, interrupt, done)),
         }
     }
 
@@ -62,7 +62,7 @@ impl OtterBridgeConnections {
             let mut finished = Vec::new();
             let mut index = 0;
             while index < workers.len() {
-                if workers[index].0.is_finished() {
+                if workers[index].2.load(Ordering::Acquire) {
                     finished.push(workers.swap_remove(index));
                 } else {
                     index += 1;
@@ -70,7 +70,7 @@ impl OtterBridgeConnections {
             }
             finished
         };
-        for (worker, _) in finished {
+        for (worker, _, _) in finished {
             let _ = worker.join();
         }
     }
@@ -86,10 +86,10 @@ impl OtterBridgeConnections {
         };
         // Interrupt all sockets before joining any worker: per-read timeouts cannot
         // interrupt a peer that keeps an incomplete message alive with fragments.
-        for (_, interrupt) in &workers {
+        for (_, interrupt, _) in &workers {
             let _ = interrupt.shutdown(std::net::Shutdown::Both);
         }
-        for (worker, _) in workers {
+        for (worker, _, _) in workers {
             let _ = worker.join();
         }
     }

@@ -1,6 +1,8 @@
 //! Loom desktop system tray facade modeled on Otter's native neuro-mini tray experience.
 
 pub(crate) mod model;
+#[cfg(target_os = "windows")]
+mod startup;
 #[cfg(test)]
 mod tests;
 #[cfg(target_os = "windows")]
@@ -17,7 +19,6 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::Emitter;
 
 pub(super) const LOOM_TRAY_ID: &str = "loom";
-pub(super) const LOOM_TRAY_NAVIGATE_EVENT: &str = "loom://tray-navigate";
 pub(super) const LOOM_TRAY_LANGUAGE_EVENT: &str = "loom://tray-language";
 pub(super) const LOOM_WINDOW_VISIBLE_EVENT: &str = "loom://window-visible";
 
@@ -66,10 +67,11 @@ pub(super) fn restore_main_window(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    if window.show().is_ok() {
-        let _ = window.emit(LOOM_WINDOW_VISIBLE_EVENT, true);
-    }
+    let shown = window.show().is_ok();
     let _ = window.unminimize();
+    if shown && matches!(window.is_minimized(), Ok(false)) {
+        display_visibility::set_main_visible(app, true);
+    }
     let _ = window.set_focus();
     #[cfg(target_os = "windows")]
     if let Ok(hwnd) = window.hwnd() {
@@ -113,9 +115,25 @@ fn persist_tray_language_in_background(language: TrayLanguage) {
 fn execute_tray_action(app: &tauri::AppHandle, action: TrayAction) {
     match action {
         TrayAction::OpenLoom => restore_main_window(app),
-        TrayAction::NavigateSection(section) => {
-            restore_main_window(app);
-            let _ = app.emit(LOOM_TRAY_NAVIGATE_EVENT, section);
+        TrayAction::SetAutostart(enabled) =>
+        {
+            #[cfg(target_os = "windows")]
+            if let Err(error) = startup::set_enabled(enabled) {
+                let message = match current_tray_language() {
+                    TrayLanguage::English => "Could not change startup at sign-in",
+                    TrayLanguage::SimplifiedChinese => "未能更改自启动设置",
+                };
+                let text: Vec<u16> = format!("{message}: {error}\0").encode_utf16().collect();
+                unsafe {
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR};
+                    MessageBoxW(
+                        std::ptr::null_mut(),
+                        text.as_ptr(),
+                        windows_sys::w!("Loom"),
+                        MB_ICONERROR,
+                    );
+                }
+            }
         }
         TrayAction::SetLanguage(language) => {
             sync_tray_language(app, Some(language.code()));
@@ -140,7 +158,10 @@ fn open_tray_context_menu(app: &tauri::AppHandle, anchor: (i32, i32)) {
             return;
         };
         let language = current_tray_language();
-        let tree = build_tray_menu(language);
+        let startup = startup::enabled()
+            .inspect_err(|error| eprintln!("[WARN] Loom startup setting: {error}"))
+            .ok();
+        let tree = build_tray_menu(language, startup);
         match win32_popup::track_tray_popup(hwnd.0, tree, anchor) {
             Ok(Some(action)) => execute_tray_action(&app_handle, action),
             Ok(None) => {}

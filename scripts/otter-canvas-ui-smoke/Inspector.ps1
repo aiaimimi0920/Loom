@@ -108,7 +108,6 @@ function Invoke-Inspector {
     Remove-Item -LiteralPath $OutputPath, $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
     $quotedInspectorPath = '"' + $InspectorPath.Replace('"', '\"') + '"'
     $quotedOutputPath = '"' + $OutputPath.Replace('"', '\"') + '"'
-    $quotedScreenshotPath = '"' + $ScreenshotPath.Replace('"', '\"') + '"'
     $process = $null
     $stdoutTask = $null
     $stderrTask = $null
@@ -119,13 +118,16 @@ function Invoke-Inspector {
         $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
         $startInfo.FileName = (Get-Command node).Source
         $startInfo.WorkingDirectory = Split-Path -Parent ([IO.Path]::GetFullPath($OutputPath))
-        $startInfo.Arguments = @(
+        $arguments = @(
             $quotedInspectorPath,
             "--debug-port", [string]$DebugPort,
             "--output", $quotedOutputPath,
-            "--screenshot", $quotedScreenshotPath,
             "--min-nodes", [string]$MinimumNodes
-        ) -join " "
+        )
+        if ($ScreenshotPath) {
+            $arguments += @("--screenshot", ('"' + $ScreenshotPath.Replace('"', '\"') + '"'))
+        }
+        $startInfo.Arguments = $arguments -join " "
         $startInfo.UseShellExecute = $false
         $startInfo.CreateNoWindow = $true
         $startInfo.RedirectStandardOutput = $true
@@ -183,6 +185,7 @@ function Wait-ForOtterCanvasUi {
         [string]$ScreenshotPath,
         [int]$MinimumNodes,
         [AllowNull()][string]$PreviousRevision,
+        [AllowNull()][string]$ExpectedRevision,
         [int]$TimeoutSeconds = 90
     )
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
@@ -202,6 +205,7 @@ function Wait-ForOtterCanvasUi {
                 ([string]$snapshot.revision -ne $PreviousRevision)
             if (@($snapshot.thumbnailNodeCount).Count -gt 0 -and `
                 [int]$snapshot.thumbnailNodeCount -ge $MinimumNodes -and `
+                ([string]::IsNullOrWhiteSpace($ExpectedRevision) -or [string]$snapshot.revision -eq $ExpectedRevision) -and `
                 $revisionChanged) {
                 return $snapshot
             }

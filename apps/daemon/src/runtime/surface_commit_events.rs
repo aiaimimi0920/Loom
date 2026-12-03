@@ -263,14 +263,14 @@ fn migrate_surface_instance(
             && checkpoint.state_schema_version == target_manifest.state_schema_version
     });
     let migrated_state = if is_rollback {
-        before.authoritative_state.clone()
+        before.authoritative_state.get_value()?
     } else {
         match migrate_surface_state(
             control_plane_root,
             &target_art_dir,
             &target_manifest,
             before.descriptor.state_schema_version,
-            before.authoritative_state.clone(),
+            before.authoritative_state.get_value()?,
         ) {
             Ok(state) => state,
             Err(error) => {
@@ -355,7 +355,7 @@ fn migrate_surface_instance(
                 &before.descriptor.art_version,
                 &before.descriptor.package_digest,
                 before.descriptor.state_schema_version,
-                before.authoritative_state.clone(),
+                before.authoritative_state.get_value()?,
             )?;
         }
         let _ = remount_surface_attachments(

@@ -118,6 +118,7 @@ impl WallSurfaceServices<'_> {
                 result
                     .outputs
                     .values()
+                    .filter_map(|port| port.descriptor())
                     .any(|value| surface_value_resource_matches(value, &input.resource_id))
             });
         if !referenced {

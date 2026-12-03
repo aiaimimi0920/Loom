@@ -2,7 +2,7 @@
 struct ReadBurstDaemon {
     port: u16,
     accepted: Arc<ConnectionAcceptObserver>,
-    shutdown: mpsc::Sender<()>,
+    shutdown: DaemonShutdown,
     server: Option<thread::JoinHandle<Result<()>>>,
 }
 
@@ -14,12 +14,12 @@ impl ReadBurstDaemon {
             .expect("exclusive burst runtime")
             .connection_accept_observer = Some(Arc::clone(&accepted));
         let port = daemon.local_addr().expect("burst daemon address").port();
-        let (shutdown, receiver) = mpsc::channel();
+        let shutdown = daemon.shutdown_handle();
         Self {
             port,
             accepted,
             shutdown,
-            server: Some(thread::spawn(move || daemon.serve_until(receiver))),
+            server: Some(thread::spawn(move || daemon.serve())),
         }
     }
 
@@ -41,7 +41,7 @@ impl ReadBurstDaemon {
 
 impl Drop for ReadBurstDaemon {
     fn drop(&mut self) {
-        let _ = self.shutdown.send(());
+        let _ = self.shutdown.request();
         if let Some(server) = self.server.take() {
             let _ = server.join();
         }
@@ -107,6 +107,47 @@ fn stalled_same_peer_read_burst_is_refused_within_its_wait_budget() {
 }
 
 #[test]
+fn rejected_read_wakes_a_queued_peer_without_a_ready_reply() {
+    let _guard = lock_ignoring_poison(&ENV_LOCK);
+    let daemon = ReadBurstDaemon::start();
+    let held = [daemon.client(false), daemon.client(false)];
+    let mut rejected = TcpStream::connect(("127.0.0.1", daemon.port)).unwrap();
+    rejected
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    write!(
+        rejected,
+        "POST /v1/mcp/servers/install HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: 100663296\r\n", daemon.port
+    )
+    .unwrap();
+    assert!(daemon.accepted.wait_for_count(3, Duration::from_secs(2)));
+    let mut queued = daemon.client(true);
+    queued
+        .set_read_timeout(Some(Duration::from_millis(40)))
+        .unwrap();
+    let mut response = String::new();
+    assert!(matches!(
+        queued.read_to_string(&mut response).unwrap_err().kind(),
+        ErrorKind::WouldBlock | ErrorKind::TimedOut
+    ));
+    rejected.write_all(b"\r\n").unwrap();
+    rejected.shutdown(Shutdown::Write).unwrap();
+    let mut denial = String::new();
+    rejected.read_to_string(&mut denial).unwrap();
+    assert!(
+        denial.starts_with("HTTP/1.1 401"),
+        "unexpected status: {:?}",
+        denial.lines().next()
+    );
+    queued
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    queued.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 200"));
+    drop(held);
+}
+
+#[test]
 fn queued_same_peer_read_receives_shutdown_without_a_connection_reset() {
     let _guard = lock_ignoring_poison(&ENV_LOCK);
     let daemon = ReadBurstDaemon::start();
@@ -123,7 +164,7 @@ fn queued_same_peer_read_receives_shutdown_without_a_connection_reset() {
         error.kind(),
         ErrorKind::WouldBlock | ErrorKind::TimedOut
     ));
-    daemon.shutdown.send(()).expect("request shutdown");
+    daemon.shutdown.request().expect("request shutdown");
     drop(active);
     next.set_read_timeout(Some(Duration::from_secs(2)))
         .expect("bound shutdown response");

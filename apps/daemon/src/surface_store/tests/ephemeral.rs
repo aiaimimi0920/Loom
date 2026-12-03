@@ -27,7 +27,7 @@ fn connection_owned_surface_attachments_do_not_survive_restart_or_remove_source_
         .attachments
         .contains_key(&original.descriptor.attachment_id));
     assert_eq!(
-        recovered.authoritative_state,
+        recovered.authoritative_state.get_value().unwrap(),
         serde_json::json!({"price":100})
     );
     assert!(store

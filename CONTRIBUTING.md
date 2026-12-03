@@ -138,6 +138,35 @@ manifest metadata, ZIP payload drift, malformed sidecar content, and any file
 omitted from `checksums.sha256`. Keep the synthetic tamper contract green when
 changing release layout or packaging scripts.
 
+For Windows idle-resource changes, run `scripts\Invoke-LoomOtterCanvasUiSmoke.ps1
+-PackageDir <package> -TrayIdle Baseline` on the reference and `-TrayIdle Verify`
+on the candidate, sequentially on the same machine. The isolated desktop records
+process-tree CPU, private working set and private commit separately in `tray-idle.json`.
+Resource runs inspect the initial DOM without taking a screenshot: pixel capture can
+change WebView2 GPU memory. The updated canvas screenshot is taken after sampling.
+`Verify` also checks the actual hidden/restored WebView, retained bridge subscription
+and a settings write while hidden. The default `Skip` omits this longer probe.
+Add `-VerifyWireMotion` on the candidate to check that unselected wires are static,
+a selected wire signals direction once and stays highlighted, and reduced motion
+suppresses the cue. This check runs after sampling so it cannot affect the idle numbers.
+
+For large canvas previews, use the same smoke with `-PreviewResources Baseline`
+and `-PreviewResources Verify` in separate fresh instances. It runs three visits
+with twelve distinct ~1080p PNGs (eight visible, four failed Arts) without taking
+screenshots during measurement. `hd-phases.json` records actual decoded dimensions
+via assertions, source schemes and native read counts; `hd-resources.json` holds
+the sampled process-tree private working set, commit and CPU counters. Compare
+the same phases; peaks are sampled, and leaving a view need not evict browser caches.
+Run `node scripts/otter-canvas-ui-smoke/SummarizePreviews.mjs <runDir> ...` for
+equal-weight per-run peaks, last-three-second displayed averages and post-exit readings.
+
+For **daemon-only** Windows memory, run `scripts\Measure-LoomDaemonMemory.ps1
+-DaemonExe <package>\runtime\loom-daemon.exe -Fixture Surface` on both builds;
+`DenseSurface` exercises thousands of small objects across 81 instances and validates
+the entire list after idle sampling; `Empty` and `Canvas` are controls. Each run uses
+a fresh loopback port and synthetic profile. Compare the same phase and fixture hashes in `measurements.json`; private
+working set is resident memory and must not be confused with private commit.
+
 Docker follows a daemon-first server boundary (`web` or `api` edition) and keeps
 `loom` inside the image for operator scripts without packaging the Tauri shell.
 

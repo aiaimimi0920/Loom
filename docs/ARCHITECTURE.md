@@ -58,6 +58,14 @@ The Tauri shell supports **local** sidecar and **remote HTTP** profiles. Native 
 
 ### 1. Bounded HTTP executor and route isolation
 
+Persisting a Surface is not a request to execute its Art. During recovery the daemon
+validates the bounded v1 document and indexes large JSON values in authoritative state,
+attachment snapshots, and formal results against their durable file generation. Reading
+one instance does not warm a process-wide payload cache. Resource collection uses
+references recorded during validation, and queued actions can recover their own inputs
+even without a connected display. A full HTTP instance-list request still returns full
+records; it is not an idle memory probe.
+
 Production `loom-daemon` runs a bounded worker pool (`LOOM_DAEMON_WORKERS=4`, `LOOM_DAEMON_QUEUE_CAPACITY=32` by default) over a single `TcpListener`:
 
 - `/health` and `/status` bypass the normal queue as reserved liveness probes.

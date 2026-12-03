@@ -55,6 +55,28 @@ impl ConnectionReadBacklog {
     fn pop_stream(&mut self) -> Option<TcpStream> {
         self.pending.pop_front().map(|pending| pending.stream)
     }
+
+    fn next_wait(&self, now: Instant) -> Option<Duration> {
+        self.pending
+            .iter()
+            .map(|item| item.expires)
+            .min()
+            .map(|deadline| deadline.saturating_duration_since(now))
+    }
+}
+
+fn stop_requested(stop: &DaemonShutdown, legacy: &mut Option<Receiver<()>>) -> bool {
+    if stop.requested() {
+        return true;
+    }
+    match legacy.as_ref().map(Receiver::try_recv) {
+        Some(Ok(())) => true,
+        Some(Err(mpsc::TryRecvError::Disconnected)) => {
+            *legacy = None;
+            false
+        }
+        _ => false,
+    }
 }
 
 fn submit_connection_read(
