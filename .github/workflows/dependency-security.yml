@@ -43,7 +43,13 @@ jobs:
       - name: Check existing lock, exception and release contracts
         shell: powershell
         run: .\scripts\tests\Test-DependencySecurityContract.ps1
+      - name: Checkout pinned fixtures for shader interoperability tests
+        uses: ./.github/actions/checkout-plugin-fixtures
+        with:
+          path: .tmp/plugin-fixtures
       - name: Test execution, inventory and SARIF guards with synthetic fixtures
+        env:
+          LOOM_PLUGIN_SOURCE_ROOT: ${{ github.workspace }}/.tmp/plugin-fixtures
         run: python -m unittest discover -s scripts/tests -p "test_*.py"
 
   # Preserve the upstream leaf job ID used by the existing SARIF configuration.
