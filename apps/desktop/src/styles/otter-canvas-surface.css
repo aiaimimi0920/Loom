@@ -71,7 +71,6 @@
   stroke-width: 1.15;
   stroke-linecap: round;
   stroke-dasharray: 5 13;
-  animation: otter-canvas-wire-flow 1.8s linear infinite;
 }
 
 .otter-canvas-edges path.otter-canvas-edge-flow--active {
@@ -88,9 +87,11 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .otter-canvas-edges path.otter-canvas-edge-flow {
-    animation: none;
+/* The arrow always gives direction. A selection cues flow once, without
+   repainting an idle graph for as long as it stays on screen. */
+@media (prefers-reduced-motion: no-preference) {
+  .otter-canvas-edges path.otter-canvas-edge-flow--active {
+    animation: otter-canvas-wire-flow 1.8s linear;
   }
 }
 

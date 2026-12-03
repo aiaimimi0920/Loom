@@ -17,7 +17,7 @@ Loom builds from one codebase into three explicit editions (`scripts/build-relea
 
 | Edition | Binaries & UI Assets | Typical Deployment |
 | --- | --- | --- |
-| `desktop` | `Loom.exe` (Tauri shell) + `runtime/loom-daemon.exe` + bundled Framework/MCP/Art ZIP catalogs | Windows single-machine desktop or remote client workbench |
+| `desktop` | `Loom.exe` (Tauri shell) + `runtime/loom-daemon.exe`; no bundled framework or business plugin packages | Windows single-machine desktop or remote client workbench |
 | `web` | `loom-daemon` (compiled with `management-ui` embedding `loom_embedded_ui` at `/ui/`) + `loom` CLI | Home/Linux/Docker server or NAS with browser-accessible management console |
 | `api` | Headless `loom-daemon` (`runtime-defaults` only, `/ui/*` disabled) + `loom` CLI | Minimal headless server, container, or appliance deployment |
 
@@ -57,6 +57,14 @@ The Tauri shell supports **local** sidecar and **remote HTTP** profiles. Native 
 ## Key runtime subsystems
 
 ### 1. Bounded HTTP executor and route isolation
+
+Persisting a Surface is not a request to execute its Art. During recovery the daemon
+validates the bounded v1 document and indexes large JSON values in authoritative state,
+attachment snapshots, and formal results against their durable file generation. Reading
+one instance does not warm a process-wide payload cache. Resource collection uses
+references recorded during validation, and queued actions can recover their own inputs
+even without a connected display. A full HTTP instance-list request still returns full
+records; it is not an idle memory probe.
 
 Production `loom-daemon` runs a bounded worker pool (`LOOM_DAEMON_WORKERS=4`, `LOOM_DAEMON_QUEUE_CAPACITY=32` by default) over a single `TcpListener`:
 

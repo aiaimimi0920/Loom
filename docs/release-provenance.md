@@ -40,7 +40,8 @@ Formal manifests must record `gitDirty=false`, `sourceGitDirty=false`, and `sour
 
 ## Package layout and integrity
 
-- **Desktop package (`-Edition desktop`)**: contains exactly one root executable (`Loom.exe`), the sidecar daemon (`runtime/loom-daemon.exe`), runtime support files and the four ZIPs under `packages/frameworks`. Optional Arts, MCP servers and capabilities (including OCR models) are not bundled.
+- **Desktop package (`-Edition desktop`)**: contains one root executable (`Loom.exe`), the sidecar daemon (`runtime/loom-daemon.exe`) and host support files. No runtime framework ZIPs, business Arts, MCP servers or capability packages (including OCR models) are bundled.
+- **Optional framework packages**: `scripts/Build-LoomArtFrameworkPackages.ps1 -OutputRoot <separate-directory>` produces one ZIP and SHA-256 sidecar per framework, independently of the desktop ZIP. Use a fresh output directory outside the desktop candidate. `scripts/tests/Test-ArtFrameworkPackageContract.ps1 -ArtifactRoot <separate-directory>` verifies the four packages. Distribution through a trusted store requires its own publishing/signing step; building the ZIPs does not publish them.
 - **CLI & Plugin SDK ZIPs**: `Loom-CLI-<versionId>-windows-x64.zip` contains only `loom.exe`; `Loom-Plugin-SDK-<versionId>-windows-x64.zip` contains `loom-plugin.exe`, public JSON Schemas, SDK templates, conformance harnesses, and plugin docs.
 - **Container & server editions (`-Edition web | api`)**: daemon-first (`loom-daemon` + `loom`), without the Tauri desktop shell. `web` embeds the compiled management UI served under `/ui/`; `api` omits static UI assets.
 

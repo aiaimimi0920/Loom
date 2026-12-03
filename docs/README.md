@@ -23,7 +23,7 @@ Use the documents below as the authoritative reference for operating, integratin
 - [Plugin development](plugin-development.md): authoring Frameworks, Arts, and Capability Plugins with `loom-plugin` and the standalone Plugin SDK.
 - [Plugin security, permissions, and trust](plugin-security.md): Ed25519 signing, trust store and revocation, permission vocabulary and enforcement matrix, `CredentialStore`, outbound peer/proxy binding, and OS isolation boundaries.
 - [Official Capability Plugins](OFFICIAL_CAPABILITIES.md): `neuro.official/ocr` (text OCR, CTC spans, QR/barcode decoding, golden quality evaluation) and `neuro.official/text-translation` (`gateway`/`local`/`auto` paragraph broker).
-- [Sample Arts, MCP Server Packages, and Surface Prototypes](SAMPLE_PACKAGES.md): `neuro-image-search`, `stock-monitor` (`stock-api =2.9.0`), `image-blend-compress` workflow Art, and `loom.surface.v1` acceptance prototypes.
+- [Optional Arts and MCP server packages](SAMPLE_PACKAGES.md): `neuro-image-search`, `stock-monitor` (`stock-api =2.9.0`), and image processing Arts.
 
 ## Release and provenance
 

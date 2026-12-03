@@ -17,13 +17,16 @@ use windows_sys::Win32::{
     Graphics::Gdi::ClientToScreen,
     UI::{
         HiDpi::GetDpiForWindow,
-        Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture},
+        Input::KeyboardAndMouse::{
+            GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_LBUTTON,
+            VK_MBUTTON, VK_RBUTTON,
+        },
         WindowsAndMessaging::{
             DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW, IsWindow, KillTimer,
-            LoadCursorW, PostMessageW, PostQuitMessage, SetCursor, SetForegroundWindow, SetTimer,
-            TranslateMessage, IDC_ARROW, MSG, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-            WM_MBUTTONDOWN, WM_MOUSEMOVE, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NULL,
-            WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_TIMER,
+            LoadCursorW, PostMessageW, PostQuitMessage, SetCursor, SetTimer, TranslateMessage,
+            IDC_ARROW, MSG, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
+            WM_MOUSEMOVE, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NULL, WM_RBUTTONDOWN,
+            WM_RBUTTONUP, WM_SYSKEYDOWN, WM_TIMER,
         },
     },
 };
@@ -35,7 +38,7 @@ struct ActivePopupGuard;
 
 impl ActivePopupGuard {
     fn acquire() -> Option<Self> {
-        (!TRAY_POPUP_ACTIVE.swap(true, Ordering::AcqRel)).then_some(Self)
+        (!TRAY_POPUP_ACTIVE.swap(true, Ordering::AcqRel)).then(|| Self)
     }
 }
 
@@ -306,17 +309,18 @@ fn step_focus(items: &[TrayMenuItem], current: Option<usize>, step: isize) -> Op
         .find(|&idx| items[idx].enabled)
 }
 
-struct CaptureAndTimerGuard {
+struct MenuInputGuard {
     hwnd: HWND,
+    keys: Vec<i32>,
 }
 
-impl Drop for CaptureAndTimerGuard {
+impl Drop for MenuInputGuard {
     fn drop(&mut self) {
         unsafe {
             if IsWindow(self.hwnd) != 0 {
                 let _ = KillTimer(self.hwnd, TRAY_TIMER_ID);
-                if GetCapture() == self.hwnd {
-                    let _ = ReleaseCapture();
+                for key in &self.keys {
+                    UnregisterHotKey(self.hwnd, *key);
                 }
             }
         }
@@ -331,9 +335,8 @@ pub(super) fn track_tray_popup(
     let Some(_single) = ActivePopupGuard::acquire() else {
         return Ok(None);
     };
-    if unsafe { !GetCapture().is_null() } {
-        return Ok(None);
-    }
+    // Explorer's overflow flyout must keep foreground ownership on hover.
+    let active_foreground = unsafe { GetForegroundWindow() };
     let cursor = unsafe { LoadCursorW(null_mut(), IDC_ARROW) };
     let session = TrayPopupSession::open(
         owner,
@@ -344,30 +347,26 @@ pub(super) fn track_tray_popup(
         },
     )?;
     let root_hwnd = session.root.hwnd;
-    let active_foreground = unsafe {
-        let _ = SetForegroundWindow(root_hwnd);
-        if GetForegroundWindow() != root_hwnd {
-            let _ = SetForegroundWindow(owner);
-        }
-        GetForegroundWindow()
+    let mut input = MenuInputGuard {
+        hwnd: root_hwnd,
+        keys: Vec::new(),
     };
     unsafe {
-        SetCapture(root_hwnd);
-        if GetCapture() != root_hwnd {
-            return Ok(None);
-        }
         SetCursor(cursor);
         if SetTimer(root_hwnd, TRAY_TIMER_ID, 30, None) == 0 {
-            let _ = ReleaseCapture();
             return Err("Failed to start tray lifecycle timer".to_owned());
         }
+        for key in [0x1B, 0x25, 0x26, 0x27, 0x28, 0x0D, 0x20] {
+            if RegisterHotKey(root_hwnd, key, MOD_NOREPEAT, key as u32) != 0 {
+                input.keys.push(key);
+            }
+        }
     }
-    let _capture_guard = CaptureAndTimerGuard { hwnd: root_hwnd };
     let mut pressed_button: Option<u32> = None;
 
     while session.check_health() {
         unsafe {
-            if GetCapture() != root_hwnd || GetForegroundWindow() != active_foreground {
+            if GetForegroundWindow() != active_foreground {
                 break;
             }
             let mut msg: MSG = std::mem::zeroed();
@@ -379,20 +378,26 @@ pub(super) fn track_tray_popup(
                 PostQuitMessage(msg.wParam as i32);
                 break;
             }
-            if !session.check_health()
-                || GetCapture() != root_hwnd
-                || GetForegroundWindow() != active_foreground
-            {
+            if !session.check_health() || GetForegroundWindow() != active_foreground {
+                // This was already dequeued; do not eat an unrelated window's message.
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
                 break;
             }
+            let ours = msg.hwnd == root_hwnd
+                || session
+                    .submenu
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|page| page.hwnd == msg.hwnd);
             match msg.message {
-                WM_MOUSEMOVE => {
+                WM_MOUSEMOVE if ours => {
                     SetCursor(cursor);
                     if let Some(pt) = message_screen_point(&msg) {
                         session.on_mouse_move(pt.x, pt.y);
                     }
                 }
-                WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN if ours => {
                     let Some(pt) = message_screen_point(&msg) else {
                         break;
                     };
@@ -404,7 +409,7 @@ pub(super) fn track_tray_popup(
                         session.pressed.set(session.hit_test(pt.x, pt.y));
                     }
                 }
-                WM_LBUTTONUP | WM_RBUTTONUP => {
+                WM_LBUTTONUP | WM_RBUTTONUP if ours => {
                     let expected = if msg.message == WM_LBUTTONUP {
                         WM_LBUTTONDOWN
                     } else {
@@ -422,9 +427,21 @@ pub(super) fn track_tray_popup(
                         }
                     }
                 }
-                WM_KEYDOWN | WM_SYSKEYDOWN => session.on_key_down(msg.wParam as u32),
-                WM_MBUTTONDOWN | WM_NCLBUTTONDOWN | WM_NCRBUTTONDOWN => break,
-                WM_TIMER if msg.hwnd == root_hwnd && msg.wParam == TRAY_TIMER_ID => {}
+                WM_HOTKEY | WM_KEYDOWN | WM_SYSKEYDOWN if ours => {
+                    session.on_key_down(msg.wParam as u32)
+                }
+                WM_MBUTTONDOWN | WM_NCLBUTTONDOWN | WM_NCRBUTTONDOWN if ours => break,
+                WM_TIMER if msg.hwnd == root_hwnd && msg.wParam == TRAY_TIMER_ID => {
+                    let mut pt = POINT::default();
+                    if GetCursorPos(&mut pt) == 0
+                        || (!session.contains_point(pt.x, pt.y)
+                            && [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+                                .into_iter()
+                                .any(|key| GetAsyncKeyState(i32::from(key)) < 0))
+                    {
+                        break;
+                    }
+                }
                 _ => {
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
@@ -433,7 +450,7 @@ pub(super) fn track_tray_popup(
         }
     }
 
-    drop(_capture_guard);
+    drop(input);
     let selected = session.selected.get();
     drop(session);
     unsafe {

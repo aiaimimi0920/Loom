@@ -177,15 +177,15 @@ fn release_surface_resource_lease(
 /// start carrying one without this function being updated. Under-reporting is the one direction the
 /// collector cannot survive — the garbage collector would delete an object a live Surface is still
 /// painting with — so the cost of a serialization per instance buys the safe kind of wrong answer.
-fn collect_surface_resource_ids(records: &[SurfaceInstanceRecord]) -> BTreeSet<String> {
+fn collect_surface_resource_ids<'a>(
+    records: impl Iterator<Item = &'a SurfaceInstanceRecord>,
+) -> Result<BTreeSet<String>> {
     const PREFIX: &str = "sha256:";
     const DIGEST_CHARS: usize = 64;
     let mut ids = BTreeSet::new();
     for record in records {
-        let text = match serde_json::to_string(record) {
-            Ok(text) => text,
-            Err(_) => continue,
-        };
+        let text =
+            crate::surface_store::with_resource_projection(|| serde_json::to_string(record))?;
         for (offset, _) in text.match_indices(PREFIX) {
             let start = offset.saturating_add(PREFIX.len());
             let digest = match text.get(start..start.saturating_add(DIGEST_CHARS)) {
@@ -197,7 +197,7 @@ fn collect_surface_resource_ids(records: &[SurfaceInstanceRecord]) -> BTreeSet<S
             }
         }
     }
-    ids
+    Ok(ids)
 }
 
 /// Runs one Surface resource collection pass.
@@ -207,7 +207,7 @@ fn collect_surface_resource_ids(records: &[SurfaceInstanceRecord]) -> BTreeSet<S
 /// store cannot look up its own references: it would have to take the two locks the other way
 /// round.
 ///
-/// `SurfaceInstanceStore::list` returns temporary instances alongside persisted ones, so the
+/// `SurfaceInstanceStore::records` returns temporary instances alongside persisted ones, so the
 /// reference set is a superset of what survives a restart. That is deliberate — a resource held
 /// only by a temporary instance is still in use right now.
 fn collect_surface_resource_garbage(
@@ -215,16 +215,16 @@ fn collect_surface_resource_garbage(
     surface_resources: &SharedSurfaceResourceStore,
     walls: &SharedWallStore,
 ) -> Result<SurfaceResourceGcOutcome> {
-    let records = {
+    let mut referenced = {
         let store = surface_instances
             .lock()
             .map_err(|_| anyhow::anyhow!("Surface instance store is unavailable"))?;
-        store.list()
+        collect_surface_resource_ids(store.records())?
     };
-    let mut referenced = collect_surface_resource_ids(&records);
     walls.with_image_references(|images| {
         referenced.extend(images);
-        let mut store = surface_resources.lock()
+        let mut store = surface_resources
+            .lock()
             .map_err(|_| anyhow::anyhow!("Surface resource store is unavailable"))?;
         Ok(store.collect_garbage(&referenced))
     })?

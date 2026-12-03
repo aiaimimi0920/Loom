@@ -2,26 +2,11 @@
 impl SurfaceInstanceStore {
     pub(crate) fn new(path: impl AsRef<Path>) -> Result<Self, SurfaceStoreError> {
         let path = path.as_ref().to_path_buf();
-        let stored = match read_surface_store_bytes(&path) {
-            Ok(bytes) => {
-                if bytes.len() > MAX_SURFACE_STORE_BYTES {
-                    return Err(invalid_persisted_store(format!(
-                        "document exceeds the {MAX_SURFACE_STORE_BYTES} byte limit"
-                    )));
-                }
-                if !json_nesting_is_within_parse_limit(&bytes, MAX_SURFACE_STORE_JSON_DEPTH) {
-                    return Err(invalid_persisted_store(format!(
-                        "document exceeds the nesting limit of {MAX_SURFACE_STORE_JSON_DEPTH} levels"
-                    )));
-                }
-                let root = serde_json::from_slice::<Value>(&bytes)?;
-                if !loom_security::json::value_is_within_depth(&root, MAX_SURFACE_STORE_JSON_DEPTH)
-                {
-                    return Err(invalid_persisted_store(format!(
-                        "document exceeds the nesting limit of {MAX_SURFACE_STORE_JSON_DEPTH} levels"
-                    )));
-                }
-                let document = serde_json::from_value::<SurfaceStoreDocument>(root)?;
+        let stored = match disk_json::DiskSource::open(&path) {
+            Ok((source, bytes)) => {
+                validate_store_input(&bytes)?;
+                let document: SurfaceStoreDocument =
+                    source.with_input(&bytes, || serde_json::from_slice(&bytes))?;
                 if document.schema_version != SURFACE_STORE_SCHEMA_VERSION {
                     return Err(SurfaceStoreError::UnsupportedSchema(
                         document.schema_version,
@@ -34,30 +19,29 @@ impl SurfaceInstanceStore {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
         };
-        // A store that found no file leaves `persisted` unset, so its first persist writes the file
-        // even if the projection happens to be empty. A store that loaded one records what that file
-        // is expected to contain, so an opening run of mutations that changes nothing persistent
-        // writes nothing.
-        let (instances, persisted) = match stored {
-            Some(instances) => {
-                let bytes = document_bytes(&instances)?;
-                (instances, Some(bytes))
-            }
-            None => (BTreeMap::new(), None),
-        };
         Ok(Self {
             path,
-            instances,
-            persisted,
+            deferred_digest: stored.is_some(),
+            instances: stored.unwrap_or_default(),
+            persisted_digest: None,
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn list(&self) -> Vec<SurfaceInstanceRecord> {
-        self.instances.values().cloned().collect()
+        self.records().cloned().collect()
+    }
+
+    pub(crate) fn records(&self) -> impl ExactSizeIterator<Item = &SurfaceInstanceRecord> {
+        self.instances.values()
     }
 
     pub(crate) fn get(&self, instance_id: &str) -> Option<SurfaceInstanceRecord> {
-        self.instances.get(instance_id).cloned()
+        self.record(instance_id).cloned()
+    }
+
+    pub(crate) fn record(&self, instance_id: &str) -> Option<&SurfaceInstanceRecord> {
+        self.instances.get(instance_id)
     }
 
     /// Returns only the locked package descriptor of an instance.
@@ -86,6 +70,7 @@ impl SurfaceInstanceStore {
             .collect()
     }
 
+    #[cfg(test)]
     pub(crate) fn pending_confirmations(&self) -> Vec<SurfaceConfirmationRequest> {
         self.instances
             .values()
@@ -129,7 +114,7 @@ impl SurfaceInstanceStore {
                 result_revision: 0,
             },
             attachments: BTreeMap::new(),
-            authoritative_state: Value::Object(Default::default()),
+            authoritative_state: Value::Object(Default::default()).into(),
             latest_preview: None,
             latest_result: None,
             last_failure: None,
@@ -243,7 +228,7 @@ impl SurfaceInstanceStore {
             instance.authoritative_state = rollback
                 .as_ref()
                 .map(|checkpoint| checkpoint.authoritative_state.clone())
-                .unwrap_or(migrated_state);
+                .unwrap_or_else(|| migrated_state.into());
             instance.latest_preview = rollback
                 .as_ref()
                 .and_then(|checkpoint| checkpoint.latest_preview.clone());

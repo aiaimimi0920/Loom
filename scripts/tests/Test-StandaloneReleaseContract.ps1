@@ -13,7 +13,7 @@ $buildModuleNames = @(
     "Catalog.ps1",
     "Plan.ps1",
     "Execution.ps1",
-    "FrameworkPackages.ps1",
+    "PreparedLogs.ps1",
     "Metadata.ps1",
     "Archives.ps1"
 )
@@ -26,7 +26,6 @@ $verifyModuleNames = @(
     "Common.ps1",
     "DesktopPayload.ps1",
     "CliSdkPayload.ps1",
-    "FrameworkPackages.ps1",
     "SupplyChain.ps1"
 )
 $verifyModulePaths = @($verifyModuleNames | ForEach-Object { Join-Path $verifyModuleRoot $_ })
@@ -166,13 +165,8 @@ Assert-ScriptContract `
         'cliArtifact',
         'pluginSdkArtifact',
         'Loom-Plugin-SDK-',
-        'Build-LoomArtFrameworkPackages.ps1',
-        'frameworkPackageCatalog',
-        'frameworkPackages',
-        'frameworkCatalog',
         'New-LoomSbom.ps1',
         'build-provenance.json',
-        'expectedIds = @(',
         'sourcePaths = @(".")',
         'checksums.sha256',
         'manifest.json',
@@ -185,6 +179,10 @@ Assert-ScriptContract `
         'New-ExeSpec -Name "loom.exe"'
         'New-ExeSpec -Name "loom-desktop.exe"'
         'Build-LoomMcpServerPackages.ps1'
+        'Build-LoomArtFrameworkPackages.ps1'
+        'frameworkPackageCatalog'
+        'frameworkPackages'
+        'frameworkCatalog'
         'Build-LoomSampleArtPackages.ps1'
         'runtime\resources\ocr'
     )
@@ -205,6 +203,7 @@ Assert-ScriptContract `
     -ForbiddenText @('fixtures\test_1.png')
 
 . (Join-Path $PSScriptRoot "standalone-release\ExtensionCompatibility.ps1")
+. (Join-Path $PSScriptRoot "standalone-release\PreparedLogs.ps1")
 
 Assert-ScriptContract `
     -Path $verifyContractPaths `
@@ -217,10 +216,9 @@ Assert-ScriptContract `
         'Loom-CLI-',
         'pluginSdkArtifact',
         'Loom-Plugin-SDK-',
-        'function Assert-FrameworkPackages',
+        'packages/frameworks/',
         'frameworkPackages',
         'frameworkCatalog',
-        'framework-package-zip-sha256',
         'packages/arts/',
         'packages/mcp-servers/',
         'packages/capabilities/',
@@ -466,8 +464,7 @@ Assert-Equal -Expected "loom-plugin.exe" -Actual ([string]$defaultPlan.pluginSdk
 Assert-True -Condition ([string]$defaultPlan.pluginSdkArtifact.zipNamePattern -eq "Loom-Plugin-SDK-{versionId}-windows-x64.zip") -Message "Dry-run plugin SDK ZIP naming contract mismatch."
 Assert-Equal -Expected 29 -Actual @($defaultPlan.pluginSdkArtifact.files).Count -Message "Dry-run plugin SDK must contain schemas, capability templates, Surface SDK, conformance scripts, and developer documentation."
 Assert-Equal -Expected 1 -Actual @($defaultPlan.pluginSdkArtifact.files | Where-Object { [string]$_.destinationRelativePath -eq "protocol\schemas\surface-stream.v1.schema.json" }).Count -Message "Dry-run plugin SDK must include the Surface stream protocol schema."
-Assert-Equal -Expected "process,cloud_api,mcp,workflow" -Actual (@($defaultPlan.frameworkPackageCatalog.expectedIds) -join ",") -Message "Dry-run must catalog all four independent framework packages."
-Assert-Equal -Expected (Join-Path $defaultPlan.destination "packages\frameworks") -Actual ([string]$defaultPlan.frameworkPackageCatalog.outputRoot) -Message "Dry-run framework catalog output must stay inside the candidate."
+Assert-True -Condition ($null -eq $defaultPlan.PSObject.Properties['frameworkPackageCatalog']) -Message "Desktop must not build or bundle optional frameworks."
 Assert-True -Condition ($null -eq $defaultPlan.PSObject.Properties['mcpServerPackageCatalog'] -and $null -eq $defaultPlan.PSObject.Properties['sampleArtPackageCatalog']) -Message "Desktop must not bundle Art or MCP catalogs."
 Assert-True -Condition (@($defaultPlan.supportFiles | Where-Object { -not ([string]$_.destinationRelativePath).StartsWith("runtime\") }).Count -eq 0) -Message "All daemon-owned support files must live under runtime."
 Assert-True -Condition (@($defaultPlan.supportFiles | Where-Object { ([string]$_.destinationRelativePath).Replace('\', '/').StartsWith("runtime/python/Arts/", [System.StringComparison]::OrdinalIgnoreCase) }).Count -eq 0) -Message "Default release must not package optional Python Arts."

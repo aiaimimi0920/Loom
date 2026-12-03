@@ -9,11 +9,28 @@ export function setNativeDisplayVisible(visible: boolean): void {
   for (const listener of listeners) listener();
 }
 
+function observeDisplay(sync: (visible: boolean) => void): () => void {
+  let previous: boolean | undefined;
+  const update = () => {
+    const visible = nativeVisible && !document.hidden;
+    if (previous === visible) return;
+    previous = visible;
+    sync(visible);
+  };
+  listeners.add(update);
+  document.addEventListener("visibilitychange", update);
+  update();
+  return () => {
+    listeners.delete(update);
+    document.removeEventListener("visibilitychange", update);
+  };
+}
+
 export function startDisplayPolling(read: () => void, ms: number, initial?: () => void): () => void {
   let interval: number | undefined;
-  let started = false;
-  const sync = () => {
-    if (document.hidden || !nativeVisible) {
+  let started = document.hidden || !nativeVisible;
+  const stop = observeDisplay(visible => {
+    if (!visible) {
       if (interval !== undefined) window.clearInterval(interval);
       interval = undefined;
       return;
@@ -23,15 +40,35 @@ export function startDisplayPolling(read: () => void, ms: number, initial?: () =
     if (started) read(); // Catch up immediately on restoration; never replay missed ticks.
     else initial?.();
     started = true;
-  };
-  // A poll mounted while hidden needs a catch-up even if its owner already did an initial read.
-  started = document.hidden || !nativeVisible;
-  listeners.add(sync);
-  document.addEventListener("visibilitychange", sync);
-  sync();
+  });
   return () => {
-    listeners.delete(sync);
-    document.removeEventListener("visibilitychange", sync);
+    stop();
     if (interval !== undefined) window.clearInterval(interval);
   };
+}
+
+// These reads historically waited a full delay *after* each response. A slow daemon must not
+// accumulate requests; if restored mid-read, coalesce all missed refreshes into just one.
+export function startSerialDisplayPolling(read: () => Promise<void>, delay: number): () => void {
+  let timer: number | undefined;
+  let visible = false, running = false, refresh = false;
+  async function poll() {
+    if (!visible || running) return;
+    running = true;
+    refresh = false;
+    try { await read(); }
+    finally {
+      running = false;
+      if (visible) {
+        if (refresh) void poll();
+        else timer = window.setTimeout(poll, delay);
+      }
+    }
+  }
+  const stop = observeDisplay(next => {
+    visible = next;
+    window.clearTimeout(timer);
+    if (next) { refresh = true; void poll(); }
+  });
+  return () => { visible = false; stop(); window.clearTimeout(timer); };
 }

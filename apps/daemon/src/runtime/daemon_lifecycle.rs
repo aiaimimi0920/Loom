@@ -1,6 +1,7 @@
 // Daemon construction, owned runtime state, binding, serving, and shutdown.
 pub struct LoomDaemon {
-    listener: TcpListener,
+    listener: ListenerEvents,
+    shutdown: DaemonShutdown,
     runtime: Arc<DaemonRuntime>,
     request_executor: RequestExecutorConfig,
 }
@@ -60,9 +61,7 @@ impl LoomDaemon {
         }
         let listener = TcpListener::bind((config.host.as_str(), config.port))
             .with_context(|| format!("bind loom daemon to {}:{}", config.host, config.port))?;
-        listener
-            .set_nonblocking(true)
-            .context("set daemon listener nonblocking")?;
+        let listener = ListenerEvents::new(listener).context("register daemon listener")?;
         let local_addr = listener
             .local_addr()
             .context("read daemon local addr for manifest")?;
@@ -266,6 +265,7 @@ impl LoomDaemon {
             }
         }
         Ok(Self {
+            shutdown: DaemonShutdown::new(&listener),
             listener,
             runtime,
             request_executor,
@@ -276,7 +276,22 @@ impl LoomDaemon {
         self.listener.local_addr().context("read daemon local addr")
     }
 
+    pub fn shutdown_handle(&self) -> DaemonShutdown {
+        self.shutdown.clone()
+    }
+
+    /// Application entry: socket, read completion, explicit shutdown, or admission deadline.
+    pub fn serve(self) -> Result<()> {
+        self.serve_with(None)
+    }
+
+    /// Compatibility for synchronous library callers with their own std channel. Only this
+    /// adapter needs a bounded check for a stop signal that cannot wake an OS selector.
     pub fn serve_until(self, shutdown: Receiver<()>) -> Result<()> {
+        self.serve_with(Some(shutdown))
+    }
+
+    fn serve_with(mut self, mut legacy_stop: Option<Receiver<()>>) -> Result<()> {
         self.runtime
             .device_registry
             .lock()
@@ -318,11 +333,18 @@ impl LoomDaemon {
         let read_draining = Arc::new(AtomicBool::new(false));
         let reader_draining = Arc::clone(&read_draining);
         let reader_runtime = Arc::clone(&self.runtime);
+        let read_wake = Arc::clone(&self.listener.wake);
         let mut read_stage = BoundedRequestExecutor::new(
             "loom-read",
             CONNECTION_READ_WORKERS,
             CONNECTION_READ_QUEUE_CAPACITY,
-            move |job: ConnectionReadJob| read_connection(job, &reader_draining, &reader_runtime),
+            move |job: ConnectionReadJob| {
+                read_connection(job, &reader_draining, &reader_runtime);
+                // Every outcome releases its peer permit, even rejected bodies with no ready item.
+                if let Err(error) = read_wake.wake() {
+                    eprintln!("loom reader completion wake failed: {error}");
+                }
+            },
         )?;
         let peer_read_admission = PeerReadAdmission::new(CONNECTION_READ_PER_PEER_LIMIT);
         let mut pending_reads = ConnectionReadBacklog::default();
@@ -353,52 +375,21 @@ impl LoomDaemon {
                 }
                 maintenance_runtime.local_art_tasks.prune();
             })?;
+        let mut interrupted = None;
         let serve_result: Result<()> = 'serve: loop {
-            if shutdown.try_recv().is_ok() {
-                // Read the backlog before the listener goes away: shutdown can be observed before
-                // the first accept, and dropping a queued connection resets it.
-                let drained = drain_accept_backlog(&self.listener, &mut pending_reads);
-                begin_shutdown(
-                    &self.runtime,
-                    &mut executor,
-                    &mut surface_stream_executor,
-                    &mut relay_control_executor,
-                    &read_draining,
-                );
-                // The readers are joined before the drain so that every connection which finished
-                // reading is answered, rather than being dropped by a worker racing the drain.
-                read_stage_result = read_stage.shutdown();
-                for ready in drained {
-                    dispatch_connection(
-                        ready,
-                        &self.runtime,
-                        &executor,
-                        &surface_stream_executor,
-                        &relay_control_executor,
-                        true,
-                    );
-                }
-                while let Ok(ready) = ready_rx.try_recv() {
-                    dispatch_connection(
-                        ready,
-                        &self.runtime,
-                        &executor,
-                        &surface_stream_executor,
-                        &relay_control_executor,
-                        true,
-                    );
-                }
+            if stop_requested(&self.shutdown, &mut legacy_stop) {
                 break Ok(());
             }
 
+            let mut progressed = false;
             if let Some(admission) = pending_reads.poll(&peer_read_admission, Instant::now()) {
+                progressed = true;
                 submit_connection_read(admission, &ready_tx, &read_stage, &self.runtime);
             }
 
-            let mut accepted = false;
             match self.listener.accept() {
                 Ok((stream, peer)) => {
-                    accepted = true;
+                    progressed = true;
                     if let Some(stream) = prepare_connection(stream) {
                         let admission =
                             if let Some(permit) = peer_read_admission.try_acquire(peer.ip()) {
@@ -419,58 +410,63 @@ impl LoomDaemon {
                         }
                     }
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                 Err(error) => break Err(error).context("accept daemon connection"),
             }
 
-            // A pass that accepted something takes only the reads already waiting; a pass that did
-            // not waits briefly for one. That wait is what keeps this loop from spinning.
-            let mut pending = if accepted {
-                ready_rx.try_recv().ok()
-            } else {
-                let wait = Duration::from_millis(ACCEPT_IDLE_WAIT_MILLIS);
-                ready_rx.recv_timeout(wait).ok()
-            };
-            while let Some(ready) = pending {
-                let shutdown_after_read = shutdown.try_recv().is_ok();
-                if shutdown_after_read {
-                    begin_shutdown(
-                        &self.runtime,
-                        &mut executor,
-                        &mut surface_stream_executor,
-                        &mut relay_control_executor,
-                        &read_draining,
-                    );
+            while let Ok(ready) = ready_rx.try_recv() {
+                if stop_requested(&self.shutdown, &mut legacy_stop) {
+                    interrupted = Some(ready);
+                    break 'serve Ok(());
                 }
-                let outcome = dispatch_connection(
+                dispatch_connection(
                     ready,
                     &self.runtime,
                     &executor,
                     &surface_stream_executor,
                     &relay_control_executor,
-                    shutdown_after_read,
+                    false,
                 );
-                if matches!(outcome, DispatchOutcome::Stop) {
-                    // The listener is about to go away here too, so the backlog gets the same
-                    // treatment it gets at the top of the loop.
-                    let drained = drain_accept_backlog(&self.listener, &mut pending_reads);
-                    read_stage_result = read_stage.shutdown();
-                    for ready in drained {
-                        dispatch_connection(
-                            ready,
-                            &self.runtime,
-                            &executor,
-                            &surface_stream_executor,
-                            &relay_control_executor,
-                            true,
-                        );
-                    }
-                    break 'serve Ok(());
+            }
+            if !progressed {
+                let mut wait = pending_reads.next_wait(Instant::now());
+                if legacy_stop.is_some() {
+                    let bound = Duration::from_millis(50);
+                    wait = Some(wait.map_or(bound, |duration| duration.min(bound)));
                 }
-                pending = ready_rx.try_recv().ok();
+                if let Err(error) = self.listener.wait(wait) {
+                    break Err(error).context("wait for daemon listener");
+                }
             }
         };
 
+        if serve_result.is_ok() {
+            let drained = drain_accept_backlog(&self.listener, &mut pending_reads);
+            begin_shutdown(
+                &self.runtime,
+                &mut executor,
+                &mut surface_stream_executor,
+                &mut relay_control_executor,
+                &read_draining,
+            );
+            // Join readers before consuming their last replies, including those racing shutdown.
+            read_stage_result = read_stage.shutdown();
+            for ready in interrupted
+                .into_iter()
+                .chain(drained)
+                .chain(ready_rx.try_iter())
+            {
+                dispatch_connection(
+                    ready,
+                    &self.runtime,
+                    &executor,
+                    &surface_stream_executor,
+                    &relay_control_executor,
+                    true,
+                );
+            }
+        }
         // Sockets still queued for a read are answered rather than read: the daemon is on its way
         // out, and a queued client may be one that never finishes sending.
         read_draining.store(true, Ordering::SeqCst);

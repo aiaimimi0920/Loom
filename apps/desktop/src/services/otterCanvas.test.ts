@@ -8,6 +8,7 @@ import {
   fitOtterCanvas,
   getOtterCanvasRefreshTrigger,
   getOtterCanvasNodePresentation,
+  otterCanvasPreviewPath,
   keepNewestOtterCanvasSnapshot,
   updateOwnedCanvasSnapshot,
   projectCanvasPortOverlays,
@@ -199,6 +200,15 @@ test("art error nodes surface execution failure instead of reusing the preview i
     detailText: "Quota exceeded (HTTP 402)",
     placeholderTone: "error",
   });
+});
+
+test("the same preview URL becomes eligible again when an Art recovers", () => {
+  const ready = { ...snapshot.nodes[0], kind: "art" as const, status: "ready" as const,
+    previewAvailable: true, previewUrl: "/v1/hook-bridge/canvas/nodes/op/preview?v=7" };
+  assert.equal(otterCanvasPreviewPath(ready), ready.previewUrl);
+  assert.equal(otterCanvasPreviewPath({ ...ready, status: "error" }), null);
+  assert.equal(otterCanvasPreviewPath({ ...ready, kind: "screenshot", status: "error" }), ready.previewUrl);
+  assert.equal(otterCanvasPreviewPath({ ...ready, previewAvailable: false }), null);
 });
 
 test("ready nodes still use preview unavailable when no preview can be rendered", (context) => {

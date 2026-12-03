@@ -64,7 +64,7 @@ impl TrayLanguage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TrayAction {
     OpenLoom,
-    NavigateSection(&'static str),
+    SetAutostart(bool),
     SetLanguage(TrayLanguage),
     Exit,
 }
@@ -92,7 +92,10 @@ impl TrayMenuItem {
     }
 }
 
-pub(crate) fn build_tray_menu(language: TrayLanguage) -> Vec<TrayMenuItem> {
+pub(crate) fn build_tray_menu(
+    language: TrayLanguage,
+    autostart: Option<bool>,
+) -> Vec<TrayMenuItem> {
     let language_children = [TrayLanguage::English, TrayLanguage::SimplifiedChinese]
         .into_iter()
         .map(|candidate| TrayMenuItem {
@@ -105,30 +108,13 @@ pub(crate) fn build_tray_menu(language: TrayLanguage) -> Vec<TrayMenuItem> {
         })
         .collect();
 
-    let (open_label, otter_sync_label, devices_label, language_label, settings_label, exit_label) =
-        match language {
-            TrayLanguage::English => (
-                "Open Loom",
-                "Canvas",
-                "Devices",
-                "Language",
-                "Settings",
-                "Exit",
-            ),
-            TrayLanguage::SimplifiedChinese => {
-                ("打开 Loom", "画布", "设备", "语言", "设置", "退出")
-            }
-        };
+    let (open_label, language_label, startup_label, exit_label) = match language {
+        TrayLanguage::English => ("Open", "Language settings", "Start at sign-in", "Exit"),
+        TrayLanguage::SimplifiedChinese => ("打开", "语言设置", "自启动", "退出"),
+    };
 
     vec![
         TrayMenuItem::action(open_label, TrayAction::OpenLoom),
-        TrayMenuItem::action("MCP", TrayAction::NavigateSection("mcp")),
-        TrayMenuItem::action("Art", TrayAction::NavigateSection("registry")),
-        TrayMenuItem::action(
-            otter_sync_label,
-            TrayAction::NavigateSection("otter-bridge"),
-        ),
-        TrayMenuItem::action(devices_label, TrayAction::NavigateSection("devices")),
         TrayMenuItem {
             label: language_label,
             enabled: true,
@@ -137,7 +123,12 @@ pub(crate) fn build_tray_menu(language: TrayLanguage) -> Vec<TrayMenuItem> {
             action: None,
             children: Some(language_children),
         },
-        TrayMenuItem::action(settings_label, TrayAction::NavigateSection("settings")),
+        TrayMenuItem {
+            enabled: autostart.is_some(),
+            checked: autostart == Some(true),
+            action: autostart.map(|on| TrayAction::SetAutostart(!on)),
+            ..TrayMenuItem::action(startup_label, TrayAction::SetAutostart(true))
+        },
         TrayMenuItem::action(exit_label, TrayAction::Exit),
     ]
 }

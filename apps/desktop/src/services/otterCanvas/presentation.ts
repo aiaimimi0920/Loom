@@ -38,9 +38,12 @@ export function resolveOtterCanvasPreviewUrl(baseUrl: string, node: OtterCanvasN
   return new URL(node.previewUrl, normalizedBaseUrl).toString();
 }
 
-// The daemon-relative path keeps its revision cache token for native preview loading.
+const displaysExecutionFailure = (node: OtterCanvasNode) => node.kind === "art" && node.status === "error";
+
+// An execution failure always displays its error, never its previous image.
+// Other nodes keep the daemon-relative path including its revision cache token.
 export function otterCanvasPreviewPath(node: OtterCanvasNode): string | null {
-  if (!node.previewAvailable || !node.previewUrl) return null;
+  if (displaysExecutionFailure(node) || !node.previewAvailable || !node.previewUrl) return null;
   return node.previewUrl;
 }
 
@@ -48,7 +51,7 @@ export function getOtterCanvasNodePresentation(
   node: OtterCanvasNode,
   runtime: OtterCanvasNodePreviewRuntimeState,
 ): OtterCanvasNodePresentation {
-  if (node.kind === "art" && node.status === "error") {
+  if (displaysExecutionFailure(node)) {
     return {
       showPreviewImage: false,
       placeholderText: uiText("otter.node.executionFailed"),

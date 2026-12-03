@@ -26,28 +26,20 @@ fn tray_language_normalizes_persisted_and_regional_tags() {
 #[test]
 fn tray_menu_matches_otter_separatorless_structure_and_radio_autonyms() {
     for language in [TrayLanguage::English, TrayLanguage::SimplifiedChinese] {
-        let tree = build_tray_menu(language);
-        assert_eq!(tree.len(), 8);
+        let tree = build_tray_menu(language, Some(false));
+        assert_eq!(tree.len(), 4);
         assert!(tree.iter().all(|item| item.enabled));
         assert_eq!(tree[0].action, Some(TrayAction::OpenLoom));
-        assert_eq!(tree[1].action, Some(TrayAction::NavigateSection("mcp")));
-        assert_eq!(
-            tree[2].action,
-            Some(TrayAction::NavigateSection("registry"))
-        );
-        assert_eq!(
-            tree[3].action,
-            Some(TrayAction::NavigateSection("otter-bridge"))
-        );
-        assert_eq!(tree[4].action, Some(TrayAction::NavigateSection("devices")));
-        assert_eq!(tree[5].action, None);
-        assert_eq!(
-            tree[6].action,
-            Some(TrayAction::NavigateSection("settings"))
-        );
-        assert_eq!(tree[7].action, Some(TrayAction::Exit));
+        assert_eq!(tree[1].action, None);
+        assert_eq!(tree[2].action, Some(TrayAction::SetAutostart(true)));
+        assert!(!tree[2].checked);
+        let on = build_tray_menu(language, Some(true));
+        assert!(on[2].checked);
+        assert_eq!(on[2].action, Some(TrayAction::SetAutostart(false)));
+        assert!(!build_tray_menu(language, None)[2].enabled);
+        assert_eq!(tree[3].action, Some(TrayAction::Exit));
 
-        let children = tree[5].children.as_ref().expect("language submenu");
+        let children = tree[1].children.as_ref().expect("language submenu");
         assert_eq!(children.len(), 2);
         assert_eq!(children[0].label, "English");
         assert_eq!(children[1].label, "简体中文");
@@ -64,6 +56,75 @@ fn tray_menu_matches_otter_separatorless_structure_and_radio_autonyms() {
     }
     assert_eq!(TrayLanguage::English.tooltip(), "Loom · Click to restore");
     assert_eq!(TrayLanguage::SimplifiedChinese.tooltip(), "Loom · 点击恢复");
+}
+
+#[cfg(windows)]
+#[test]
+fn hover_opens_language_cascade_without_taking_foreground() {
+    use std::{
+        ptr::null_mut,
+        time::{Duration, Instant},
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let before = unsafe { GetForegroundWindow() };
+    let popup = std::thread::spawn(|| {
+        super::win32_popup::track_tray_popup(
+            null_mut(),
+            build_tray_menu(TrayLanguage::English, Some(false)),
+            (100, 220),
+        )
+    });
+    let find_page = |exclude| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let mut hwnd = null_mut();
+            loop {
+                hwnd = unsafe {
+                    FindWindowExW(
+                        null_mut(),
+                        hwnd,
+                        windows_sys::w!("LoomNeuroTrayMenu"),
+                        std::ptr::null(),
+                    )
+                };
+                if hwnd.is_null() {
+                    break;
+                }
+                let mut pid = 0;
+                unsafe {
+                    GetWindowThreadProcessId(hwnd, &mut pid);
+                }
+                if pid == std::process::id()
+                    && hwnd != exclude
+                    && unsafe { IsWindowVisible(hwnd) } != 0
+                {
+                    return hwnd;
+                }
+            }
+            assert!(Instant::now() < deadline, "tray panel not found");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let root = find_page(null_mut());
+    let second_row = 12 | (42 << 16);
+    unsafe {
+        PostMessageW(root, WM_MOUSEMOVE, 0, second_row);
+    }
+    let sub = find_page(root);
+    unsafe {
+        assert_eq!(GetForegroundWindow(), before);
+        assert_eq!(
+            SendMessageW(sub, WM_MOUSEACTIVATE, 0, 0),
+            MA_NOACTIVATE as isize
+        );
+        PostMessageW(sub, WM_LBUTTONDOWN, 1, second_row);
+        PostMessageW(sub, WM_LBUTTONUP, 0, second_row);
+    }
+    assert_eq!(
+        popup.join().unwrap().unwrap(),
+        Some(TrayAction::SetLanguage(TrayLanguage::SimplifiedChinese))
+    );
+    assert_eq!(unsafe { IsWindow(root) | IsWindow(sub) }, 0);
 }
 
 #[test]

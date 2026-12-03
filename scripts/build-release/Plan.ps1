@@ -57,10 +57,6 @@ function New-Plan {
                 }
             })
         }
-        frameworkPackageCatalog = [ordered]@{
-            outputRoot = $Catalog.frameworkPackageCatalog.outputRoot
-            expectedIds = @($Catalog.frameworkPackageCatalog.expectedIds)
-        }
         requireCleanSource = [bool]$RequireCleanSource
         zip = (-not $NoZip)
     }

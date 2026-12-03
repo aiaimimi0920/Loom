@@ -37,7 +37,7 @@ Loom is not a replacement for Neuro Gateway (which owns upstream hosted-provider
 
 Loom builds from one codebase into three explicit deployment editions:
 
-1. **Desktop (`-Edition desktop`)**: Windows `Loom.exe` Tauri workbench paired with `runtime\loom-daemon.exe` and four runtime frameworks. Business Arts, MCP servers and capability packages are not preinstalled. `Loom.exe` can auto-start its local sidecar daemon on `http://127.0.0.1:8765` (**Local mode**) or connect to a remote hub (**Remote client mode**).
+1. **Desktop (`-Edition desktop`)**: Windows `Loom.exe` Tauri workbench paired with `runtime\loom-daemon.exe`. Runtime frameworks, Arts, MCP servers and capability packages are installed on demand, not bundled. `Loom.exe` can auto-start its local sidecar daemon on `http://127.0.0.1:8765` (**Local mode**) or connect to a remote hub (**Remote client mode**).
 2. **Server Web (`-Edition web` / Docker default `LOOM_EDITION=web`)**: `loom-daemon` compiled with `management-ui` (`loom_embedded_ui`), serving the browser management console at `/ui/` alongside `loom` CLI—suited for Linux/NAS/home servers without Tauri dependencies.
 3. **Server API (`-Edition api` / Docker `LOOM_EDITION=api`)**: minimal headless `loom-daemon` (`runtime-defaults` only, `/ui/*` disabled) plus `loom` CLI.
 
@@ -85,7 +85,7 @@ cargo check --locked --manifest-path .\apps\desktop\src-tauri\Cargo.toml
 
 ## Frameworks, Arts, Capabilities, and MCP packages
 
-Loom treats Art execution engines as installable Framework packages (`process`, `cloud_api`, `mcp`, `workflow`, or third-party frameworks implementing `loom.framework.v1`). None of these packages are statically linked into `loom-daemon` or `Loom.exe`, and a fresh standalone daemon starts with zero pre-installed frameworks. In packaged desktop releases, independent ZIPs under `packages\frameworks`, `packages\mcp-servers`, and `packages\arts` are verified against `.sha256` sidecars and bootstrapped once per catalog hash into the writable control plane via the public install APIs.
+Art execution engines are installable Framework packages (`process`, `cloud_api`, `mcp`, `workflow`, or third-party frameworks implementing `loom.framework.v1`). A fresh Loom Desktop or standalone daemon starts with none installed. Before running an Art, install its required framework through Loom's Art framework manager. Other frameworks need not be installed. Restarting or upgrading the desktop does not reinstall, enable, or remove frameworks from the connected daemon.
 
 Build or install repo-owned packages explicitly with:
 

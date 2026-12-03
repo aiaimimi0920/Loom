@@ -189,7 +189,6 @@ $cases = @(
     @{ id = "custom-image-search"; framework = "mcp"; params = @{ query = "nested loom smoke"; count = 1 }; inputs = @{}; frameworkData = $nestedImageSearchFrameworkData; expectNestedImageUrl = $true },
     @{ id = "custom-1770131241684"; framework = "process"; params = $colorTransferParams; inputs = @{ input = $image; reference = $image } },
     @{ id = "custom-1770131241684"; framework = "process"; params = $colorTransferParams; inputs = @{ input = $image; reference = $image; output_mode = "shader" }; expectShader = $true },
-    @{ id = "custom-image-blend-script"; framework = "process"; params = @{ mix_ratio = 50 }; inputs = @{ input = $image; reference = $image } },
     # The image inputs below all name a readable file, or a host that would answer, and every one of
     # them sits outside the roots the request granted. A runtime that resolves them reads images it
     # was never given access to, and the UNC spellings turn the read into an outbound SMB

@@ -159,15 +159,19 @@ fn invalid_store_json_is_not_silently_overwritten() {
 fn persisted_store_io_is_bounded_before_parse_and_during_serialization() {
     let path = temp_path("bounded-io");
     fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
-    fs::write(&path, b"0123456789").expect("write oversized fixture");
-
-    let bytes = read_surface_store_bytes_with_limit(&path, 4).expect("bounded read");
-    assert_eq!(bytes.len(), 5, "reader keeps only one detection byte");
+    fs::File::create(&path)
+        .unwrap()
+        .set_len(MAX_SURFACE_STORE_BYTES as u64 + 1)
+        .unwrap();
+    assert!(
+        matches!(SurfaceInstanceStore::new(&path), Err(SurfaceStoreError::Io(e))
+        if e.kind() == std::io::ErrorKind::InvalidData)
+    );
 
     let mut store =
         SurfaceInstanceStore::new(path.with_file_name("fresh.json")).expect("open empty store");
     create(&mut store);
-    let error = document_bytes_with_limit(&store.instances, 16)
+    let error = write_document(&store.instances, std::io::sink(), 16)
         .expect_err("bounded writer must reject an oversized document");
     assert!(error.to_string().contains("byte limit"));
     let _ = fs::remove_dir_all(path.parent().expect("parent"));
@@ -366,6 +370,63 @@ fn patch_requires_current_revision_and_updates_recoverable_snapshot() {
         .expect("stored snapshot");
     assert_eq!(snapshot.revision, 2);
     assert_eq!(snapshot.scene.children[0].props["text"], "101");
-    assert_eq!(record.authoritative_state["price"], 101);
+    assert_eq!(
+        record.authoritative_state.get_value().unwrap()["price"],
+        101
+    );
     let _ = fs::remove_dir_all(path.parent().expect("parent"));
+}
+
+#[test]
+fn recovered_attachment_keeps_its_own_cold_state_until_requested() {
+    let path = temp_path("cold-snapshot");
+    let mut store = SurfaceInstanceStore::new(&path).unwrap();
+    let instance = create(&mut store);
+    let id = &instance.descriptor.instance_id;
+    let first = store.attach(id, "node:a", "device:a", None).unwrap();
+    let second = store.attach(id, "node:b", "device:b", None).unwrap();
+    let first = first.descriptor.attachment_id;
+    let second = second.descriptor.attachment_id;
+    let mut initial = snapshot(&instance, &first);
+    let original = serde_json::json!({"padding": "x".repeat(8192), "value": "original"});
+    initial.authoritative_state = original.clone();
+    store.put_snapshot(id, initial).unwrap();
+    store
+        .put_snapshot(id, snapshot(&instance, &second))
+        .unwrap();
+    store
+        .apply_patch(
+            id,
+            SurfacePatch {
+                protocol_version: SURFACE_PROTOCOL_VERSION.into(),
+                instance_id: id.clone(),
+                attachment_id: first.clone(),
+                base_revision: 1,
+                revision: 2,
+                operations: Vec::new(),
+                state_patch: serde_json::json!({"value": "updated"}),
+                resources: Vec::new(),
+                resource_leases: Vec::new(),
+            },
+        )
+        .unwrap();
+    drop(store);
+
+    let reopened = SurfaceInstanceStore::new(&path).unwrap();
+    let recovered = reopened.get(id).unwrap();
+    let current = recovered.attachments[&first].snapshot.as_ref().unwrap();
+    let unchanged = recovered.attachments[&second].snapshot.as_ref().unwrap();
+    assert!(matches!(current.authoritative_state, LazyState::Disk(_)));
+    assert!(matches!(unchanged.authoritative_state, LazyState::Disk(_)));
+    validate_surface_snapshot(unchanged).unwrap();
+    let wire: SurfaceSnapshot =
+        serde_json::from_slice(&serde_json::to_vec(unchanged).unwrap()).unwrap();
+    assert_eq!(wire.authoritative_state, original);
+    assert_eq!(
+        current.authoritative_state.get_value().unwrap()["value"],
+        "updated"
+    );
+    drop(recovered);
+    drop(reopened);
+    fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }

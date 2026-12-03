@@ -275,7 +275,10 @@ fn surface_instance_migration_is_explicit_remounts_and_can_rollback_exactly() {
         .expect("persisted Surface instance");
     assert_eq!(persisted.descriptor.art_version, "1.0.0");
     assert_eq!(persisted.descriptor.generation, 2);
-    assert_eq!(persisted.authoritative_state["remove"], "yes");
+    assert_eq!(
+        persisted.authoritative_state.get_value().unwrap()["remove"],
+        "yes"
+    );
     let _ = fs::remove_dir_all(root);
 }
 

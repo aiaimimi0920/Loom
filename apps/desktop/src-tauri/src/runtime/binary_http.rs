@@ -1,4 +1,4 @@
-//! Bounded command paths, loopback URL parsing, binary HTTP, and base64 output.
+//! Bounded command paths, loopback URL parsing, and validated binary HTTP.
 
 use super::*;
 
@@ -14,11 +14,8 @@ pub(super) fn percent_encode_path_segment(value: &str) -> String {
     encoded
 }
 
-// Fetch a binary daemon response (e.g. a preview image) over the native HTTP
-// client. Unlike `http_request_json`, this reads raw bytes so image payloads are
-// not corrupted by UTF-8 decoding, and it returns the Content-Type so the caller
-// can build a correct `data:` URL.
-pub(super) fn http_get_binary(base_url: &str, path: &str) -> Result<(String, Vec<u8>), String> {
+// Never trust the response's declared MIME type when exposing bytes to the WebView.
+pub(super) fn http_get_binary(base_url: &str, path: &str) -> Result<Vec<u8>, String> {
     let (authority, addr) = parse_daemon_http_endpoint(base_url)?;
     let path = normalize_daemon_path(path.to_owned())?;
     let authorization = daemon_auth_token_for(base_url)?
@@ -45,13 +42,15 @@ pub(super) fn http_get_binary(base_url: &str, path: &str) -> Result<(String, Vec
     if !(200..=299).contains(&parsed.status_code) {
         return Err(format!("{path} returned {}", parsed.status_line));
     }
-    let content_type = detect_raster_content_type(&raw[parsed.body_offset..])
-        .ok_or_else(|| {
-            format!("Loom local service did not return a supported raster image: {path}")
-        })?
-        .to_owned();
-    let body = raw.split_off(parsed.body_offset);
-    Ok((content_type, body))
+    if detect_raster_content_type(&raw[parsed.body_offset..]).is_none() {
+        return Err(format!(
+            "Loom local service did not return a supported raster image: {path}"
+        ));
+    }
+    // Drop the small HTTP prefix in place; IPC takes ownership of this allocation.
+    raw.copy_within(parsed.body_offset.., 0);
+    raw.truncate(raw.len() - parsed.body_offset);
+    Ok(raw)
 }
 
 pub(super) fn detect_raster_content_type(bytes: &[u8]) -> Option<&'static str> {
@@ -84,32 +83,6 @@ fn is_avif(bytes: &[u8]) -> bool {
         .into_iter()
         .chain(bytes[16..box_len].chunks_exact(4))
         .any(|brand| brand == b"avif" || brand == b"avis")
-}
-
-// Minimal standard base64 encoder so the desktop wrapper can return `data:` URLs
-// without adding a dependency.
-pub(super) fn base64_encode(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
-        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(ALPHABET[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(ALPHABET[((triple >> 12) & 0x3f) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(ALPHABET[((triple >> 6) & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(ALPHABET[(triple & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
 }
 
 pub(super) fn normalize_daemon_path(path: String) -> Result<String, String> {

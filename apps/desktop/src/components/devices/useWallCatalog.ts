@@ -3,6 +3,7 @@ import { uiFormat } from "../../i18n/index.ts";
 import { identifyWallEndpoint, readWallState, removeWallLayout, saveWallLayout, setWallPresentation } from "../../services/loomApi/walls.ts";
 import { loadWallSourceInventory, type WallSourceInventory } from "../../services/loomApi/wallSourceInventory.ts";
 import { errorMessage } from "../../services/loomApi/transport.ts";
+import { startSerialDisplayPolling } from "../../services/displayPolling.ts";
 import type { WallLayout, WallPresentationMode, WallState } from "../../services/loomApi/wallTypes.ts";
 import { pushAppToast } from "../feedback/AppFeedback.tsx";
 import { createWallDraft, draftAfterPresentation, type WallDraft } from "./wallDraft.ts";
@@ -30,7 +31,6 @@ export function useWallCatalog(baseUrl: string, online: boolean) {
   }, [baseUrl, refreshKey]);
   useEffect(() => {
     const id = ++generation.current;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     setLoading(online);
     async function poll() {
       try {
@@ -43,13 +43,11 @@ export function useWallCatalog(baseUrl: string, online: boolean) {
       } catch (error) {
         if (id === generation.current) setError(errorMessage(error));
       } finally {
-        if (id === generation.current) { setLoading(false); timer = setTimeout(() => void poll(), 4000); }
+        if (id === generation.current) setLoading(false);
       }
     }
-    if (online) {
-      void poll();
-    }
-    return () => { generation.current += 1; clearTimeout(timer); };
+    const stop = online ? startSerialDisplayPolling(poll, 4000) : undefined;
+    return () => { generation.current += 1; stop?.(); };
   }, [baseUrl, online, refreshKey]);
   async function mutate(remove: boolean, activationDelayMs = 0): Promise<boolean> {
     if (!draft || writing.current || !online) return false;

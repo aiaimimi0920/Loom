@@ -62,16 +62,15 @@ fn start_otter_bridge(
         .local_addr()
         .context("read hook bridge local address")?
         .port();
-    listener
-        .set_nonblocking(true)
-        .context("set hook bridge listener nonblocking")?;
+    let listener = ListenerEvents::new(listener).context("register hook bridge listener")?;
+    let owner = listener_events::ListenerOwner::new(&listener);
+    let stopped = Arc::clone(&owner.stop);
     let identity = Arc::new(loom_local_channel::ServerIdentity::generate(assigned_port)?);
     runtime
         .discovery
         .as_ref()
         .context("missing bridge discovery")?
         .publish_bridge(Some(identity.discovery()))?;
-    let (shutdown_tx, shutdown_rx) = mpsc::channel();
     runtime.connections.prepare_start();
     let connections = runtime.connections.clone();
     let connected_clients = Arc::clone(&runtime.connected_clients);
@@ -102,7 +101,7 @@ fn start_otter_bridge(
             run_otter_bridge_websocket_server(
                 listener,
                 identity,
-                shutdown_rx,
+                stopped,
                 connected_clients,
                 extension_clients,
                 ocr_text_clients,
@@ -136,7 +135,7 @@ fn start_otter_bridge(
             return Err(error).context("spawn Otter bridge accept worker");
         }
     };
-    runtime.shutdown_tx = Some(shutdown_tx);
+    runtime.listener_owner = Some(owner);
     runtime.worker = Some(worker);
     runtime.port = Some(assigned_port);
 
@@ -159,9 +158,7 @@ fn stop_otter_bridge(
         .as_ref()
         .map(|owner| owner.publish_bridge(None))
         .transpose();
-    if let Some(shutdown_tx) = runtime.shutdown_tx.take() {
-        let _ = shutdown_tx.send(());
-    }
+    drop(runtime.listener_owner.take());
     runtime.connections.cancelled.store(true, Ordering::SeqCst);
     if let Some(worker) = runtime.worker.take() {
         let _ = worker.join();

@@ -229,13 +229,15 @@ impl WallSurfaceServices<'_> {
                 && owned_acks.values().any(|ack| ack.request_id == failure.request_id
                     && matches!(ack.status, loom_protocol::SurfaceActionStatus::Failed | loom_protocol::SurfaceActionStatus::Interrupted))
         }).map(|failure| json!({"requestId": failure.request_id, "code": "wall_surface_action_failed"}));
-        wall_json(
-            &json!({"protocolVersion": loom_protocol::wall::WALL_PROTOCOL_VERSION,
+        let mut response = json!({"protocolVersion": loom_protocol::wall::WALL_PROTOCOL_VERSION,
             "view": WallSurfaceView { binding: link.binding.clone(), instance_id: link.instance_id.clone(), attachment_id: link.attachment_id.clone() },
             "width": link.width, "height": link.height, "generation": instance.descriptor.generation, "sequence": link.sequence,
-            "snapshot": snapshot, "preview": instance.latest_preview, "result": instance.latest_result,
-            "confirmations": confirmations, "pending": pending, "failure": failure }),
-        )
+            "preview": instance.latest_preview, "confirmations": confirmations, "pending": pending, "failure": failure });
+        response["snapshot"] =
+            serde_json::to_value(snapshot).map_err(|_| wall_route_unavailable())?;
+        response["result"] =
+            serde_json::to_value(&instance.latest_result).map_err(|_| wall_route_unavailable())?;
+        wall_json(&response)
     }
 }
 
@@ -291,13 +293,11 @@ fn prune_wall_surfaces(
                     || walls
                         .authorize_surface(&link.device_id, &link.binding, &link.instance_id, None)
                         .is_err()
-                    || instances
-                        .lock()
-                        .ok()
-                        .and_then(|store| store.get(&link.instance_id))
-                        .is_none_or(|instance| {
+                    || instances.lock().ok().is_none_or(|store| {
+                        store.record(&link.instance_id).is_none_or(|instance| {
                             !instance.attachments.contains_key(&link.attachment_id)
                         })
+                    })
             })
             .map(|(key, link)| (key.clone(), link.clone()))
             .collect::<Vec<_>>();

@@ -211,6 +211,10 @@ test('optional plugin sources are pinned test inputs, not desktop build inputs',
   for (const [file, name] of [['build-windows.yml', 'build'], ['release-tag.yml', 'release']]) {
     const body = jobBody(read(`.github/workflows/${file}`), name);
     assert.ok(body.indexOf('Checkout optional plugin smoke fixtures') > body.indexOf('Build standalone Loom release'));
-    assert.match(body, /"-RunSmoke", "-RunOptionalPluginSmoke", "-RequireCleanSource"/);
+    const verifier = steps(body).find((step) => step.body.includes('scripts\\verify-release.ps1'));
+    assert.ok(verifier, `missing standalone verifier: ${file}`);
+    for (const flag of ['-RunSmoke', '-RunOptionalPluginSmoke', '-RequireCleanSource', '-FrameworkArtifactRoot']) {
+      assert.ok(verifier.body.includes(`"${flag}"`), `missing verifier option ${flag}: ${file}`);
+    }
   }
 });

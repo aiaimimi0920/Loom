@@ -3,6 +3,7 @@ import { Button, Notice, Stack } from "@neuro/ui";
 import { useUiText } from "../../i18n/index.ts";
 import { controlCloudDownload, type CloudTransferStatus } from "../../services/cloudDownloadControl";
 import { cloudError } from "../../services/naccount";
+import { startSerialDisplayPolling } from "../../services/displayPolling";
 
 export function CloudTransferControls({ baseUrl, taskId }: { baseUrl: string; taskId: string }) {
   const { t, tf } = useUiText();
@@ -17,7 +18,6 @@ export function CloudTransferControls({ baseUrl, taskId }: { baseUrl: string; ta
     setBusy(false);
     setError("");
     let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       const expected = revision.current;
       try {
@@ -27,10 +27,9 @@ export function CloudTransferControls({ baseUrl, taskId }: { baseUrl: string; ta
         // Clear stale actionable controls when the task is not registered yet or has entered installation.
         if (!stopped && expected === revision.current) setStatus(null);
       }
-      if (!stopped) timer = setTimeout(poll, 500);
     }
-    void poll();
-    return () => { stopped = true; alive.current = false; revision.current++; clearTimeout(timer); };
+    const stop = startSerialDisplayPolling(poll, 500);
+    return () => { stopped = true; alive.current = false; revision.current++; stop(); };
   }, [baseUrl, taskId]);
   async function command(action: "pause" | "resume" | "cancel") {
     const expected = ++revision.current;

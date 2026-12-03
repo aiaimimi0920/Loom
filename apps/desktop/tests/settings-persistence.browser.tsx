@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
 import { SettingsCategoryTabs, SettingsNavigationProvider } from "../src/components/settings/SettingsNavigation";
 import { SettingsPanel } from "../src/components/settings/SettingsPanel";
+import { setNativeDisplayVisible } from "../src/services/displayPolling";
 import { DEFAULT_LOOM_SETTINGS, type LoomSettings, type LoomSnapshot } from "../src/services/loomApi";
 
 const network = window.fetch.bind(window);
@@ -55,12 +56,14 @@ async function run() {
   render("/a");
   await until(() => paths > 0 && !!tray()?.matches(":enabled"), "optional path failure blocked valid settings");
   tray()!.click();
-  await until(() => writes.length === 1, "tray change did not save");
+  setNativeDisplayVisible(false);
+  await until(() => writes.length === 1, "pending tray change did not save while hidden");
   const expected = structuredClone(stored);
   expected.general.minimize_to_tray = !stored.general.minimize_to_tray;
   requireThat(writes[0].url === "/a/v1/settings" && JSON.stringify(writes[0].settings) === JSON.stringify(expected),
     "editing the tray switch overwrote unrelated daemon settings");
   requireThat(shortcutReads === 0, "autosave used a second, non-atomic shortcut snapshot");
+  setNativeDisplayVisible(true);
   tab("Cache")!.click();
   await until(() => [...document.querySelectorAll<HTMLSelectElement>("#cache select")].some(s => s.value === "17"),
     "cache UI showed a preset instead of the stored value");

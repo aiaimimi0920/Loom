@@ -1,5 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { verifyWireMotion } from "./otter-canvas-ui-smoke/WireMotion.mjs";
+import { measurePreviewCycles } from "./otter-canvas-ui-smoke/PreviewCycles.mjs";
 
 function parseArgs(argv) {
   const values = {};
@@ -11,8 +13,9 @@ function parseArgs(argv) {
     values[key.slice(2)] = value;
     index += 1;
   }
-  if (!values["debug-port"] || !values.output || !values.screenshot) {
-    throw new Error("Usage: node Inspect-LoomWebView.mjs --debug-port <port> --output <json> --screenshot <png> [--min-nodes <count>]");
+  if (values.probe && !["display", "arm-hidden-save", "wire-motion", "preview-cycles"].includes(values.probe)) throw new Error("Unknown WebView probe");
+  if (!values["debug-port"] || (!values.probe && !values.output)) {
+    throw new Error("Usage: node Inspect-LoomWebView.mjs --debug-port <port> (--probe display|arm-hidden-save|wire-motion | --output <json> [--screenshot <png>] [--min-nodes <count>])");
   }
   return values;
 }
@@ -182,8 +185,8 @@ async function main() {
   if (!Number.isInteger(debugPort) || debugPort <= 0) throw new Error("Invalid CDP debug port");
   const minimumNodes = Number.parseInt(args["min-nodes"] ?? "1", 10);
   if (!Number.isInteger(minimumNodes) || minimumNodes < 0) throw new Error("Invalid minimum node count");
-  const outputPath = resolveWorkspaceOutputPath(args.output, "Output path");
-  const screenshotPath = resolveWorkspaceOutputPath(args.screenshot, "Screenshot path");
+  const outputPath = args.probe ? null : resolveWorkspaceOutputPath(args.output, "Output path");
+  const screenshotPath = args.probe || !args.screenshot ? null : resolveWorkspaceOutputPath(args.screenshot, "Screenshot path");
 
   let client = null;
   let diagnostic = {};
@@ -193,6 +196,36 @@ async function main() {
     if (!target?.webSocketDebuggerUrl) throw new Error("Could not find the Loom WebView2 target");
     client = new CdpClient(target.webSocketDebuggerUrl);
     await client.open();
+    if (args.probe === "preview-cycles") {
+      await measurePreviewCycles(client, waitFor, args.mode);
+      return;
+    }
+    if (args.probe === "wire-motion") {
+      await verifyWireMotion(client);
+      console.log("verified");
+      return;
+    }
+    if (args.probe === "display") {
+      // Do not activate, click or capture the hidden surface to observe its actual visibility.
+      const { result } = await client.command("Runtime.evaluate", { expression: "document.visibilityState", returnByValue: true });
+      if (result?.value !== "visible" && result?.value !== "hidden") throw new Error("Missing document visibility");
+      console.log(result.value);
+      return;
+    }
+    if (args.probe === "arm-hidden-save") {
+      await client.evaluate(`document.querySelector('.rail-utility-nav .rail-item')?.click(); true`);
+      const toggle = `document.querySelector('[data-setting-id="loom-tray"] input:checked:enabled')`;
+      await waitFor(client, `!document.hidden && Boolean(${toggle})`);
+      // Disconnect the inspector before hiding. Only the real visibility transition can
+      // trigger the edit; the outside verifier reads the daemon file before restoring.
+      await client.evaluate(`document.addEventListener('visibilitychange', function onHide() {
+        if (!document.hidden) return;
+        document.removeEventListener('visibilitychange', onHide);
+        ${toggle}?.click();
+      }); true`);
+      console.log("armed");
+      return;
+    }
     await client.command("Runtime.enable");
     await client.command("Page.enable");
     await client.evaluate("document.readyState === 'loading' ? new Promise(resolve => window.addEventListener('load', resolve, { once: true })) : true");
@@ -216,7 +249,7 @@ async function main() {
       return {
         thumbnailVisible: Boolean(thumbnail),
         thumbnailNodeCount: thumbnail?.querySelectorAll('[data-testid="otter-canvas-node"]').length ?? 0,
-        thumbnailEdgeCount: thumbnail?.querySelectorAll('svg line').length ?? 0,
+        thumbnailEdgeCount: thumbnail?.querySelectorAll('svg .otter-canvas-wire-group > path[marker-end]').length ?? 0,
         revision: thumbnail?.getAttribute('data-revision') ?? null,
         yamlVisible: Boolean(visible),
         advancedOpen: Array.from(document.querySelectorAll('details')).some((item) => item.open),
@@ -241,11 +274,14 @@ async function main() {
       }
     })()`);
     diagnostic = { uiState, tauriProbe };
-    const screenshot = await client.command("Page.captureScreenshot", { format: "png", fromSurface: true });
     const result = uiState;
-    await fs.mkdir(path.dirname(screenshotPath), { recursive: true });
+    if (screenshotPath) {
+      const screenshot = await client.command("Page.captureScreenshot", { format: "png", fromSurface: true });
+      await fs.mkdir(path.dirname(screenshotPath), { recursive: true });
+      await fs.writeFile(screenshotPath, Buffer.from(screenshot.data, "base64"));
+    }
+    await fs.mkdir(path.dirname(outputPath), { recursive: true });
     await fs.writeFile(outputPath, `${JSON.stringify(result, null, 2)}\n`, "utf8");
-    await fs.writeFile(screenshotPath, Buffer.from(screenshot.data, "base64"));
     await new Promise((resolve, reject) => {
       process.stdout.write(`${JSON.stringify(result)}\n`, (error) => {
         if (error) reject(error);
@@ -253,6 +289,7 @@ async function main() {
       });
     });
   } catch (error) {
+    if (args.probe) throw error;
     const failure = { ...diagnostic, error: String(error) };
     try {
       await fs.mkdir(path.dirname(outputPath), { recursive: true });

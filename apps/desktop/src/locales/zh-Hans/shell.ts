@@ -14,7 +14,6 @@ export const zhHansShell = {
   "shell.rail.sectionsAria": "Loom 分区",
   "shell.rail.utilitiesAria": "Loom 工具栏",
   "shell.snapshotNotLoaded": "尚未加载状态快照",
-  "shell.packagedFrameworksBootstrapFailed": "无法加载随附框架。",
   "shell.feedback.dismissToast": "点击关闭",
   "shell.artMode.cloudApi.title": "云端",
   "shell.artMode.cloudApi.subtitle": "把 REST/云接口封装成 Art。",

@@ -169,19 +169,19 @@ export async function getLoomDaemonJson<T>(baseUrl: string, path: string): Promi
   return await getJson<T>(baseUrl, path);
 }
 
-// Load a Otter canvas preview image. The WebView cannot reliably fetch daemon
-// images through a direct `http://127.0.0.1` `<img src>`, so prefer the native
-// Tauri command that returns a base64 `data:` URL. Fall back to the direct
-// daemon URL only for browser previews where the Tauri command is unavailable.
+// Native reads return validated bytes. Only the live UI subscriber owns a Blob
+// URL; canceled/queued work must not create one. Browsers keep their scoped URL.
 const previewLoader = createOtterCanvasPreviewLoader(readOtterCanvasPreview);
 
-export function loadOtterCanvasPreview(baseUrl: string, path: string, signal?: AbortSignal): Promise<string> {
+export function loadOtterCanvasPreview(baseUrl: string, path: string, signal?: AbortSignal): Promise<string | ArrayBuffer> {
   return previewLoader.load(baseUrl, path, signal);
 }
 
-async function readOtterCanvasPreview(baseUrl: string, path: string): Promise<string> {
+async function readOtterCanvasPreview(baseUrl: string, path: string): Promise<string | ArrayBuffer> {
   if (isTauri()) {
-    return await invoke<string>("read_otter_canvas_preview", { baseUrl, path });
+    const bytes = await invoke<unknown>("read_otter_canvas_preview", { baseUrl, path });
+    if (!(bytes instanceof ArrayBuffer)) throw new Error("Invalid native raster response");
+    return bytes;
   }
 
   // Browser previews may use a direct URL, but only for the daemon-owned preview route.

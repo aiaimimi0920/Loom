@@ -13,7 +13,7 @@ This release unifies authenticated Otter bridge connectivity, live projection, o
 
 ### Downloads and compatibility
 
-- **Optional plugins**: Desktop ships four runtime frameworks but no business Arts, MCP servers or capability plugins. These packages are maintained in `loom-plugin` for separate store distribution. Upgrading does not request their removal.
+- **Optional frameworks and plugins**: Desktop does not bundle `process`, `cloud_api`, `mcp`, or `workflow`. Install only the frameworks your Arts need, using Loom's framework manager. Optional business Arts, MCP servers and capabilities are maintained in `loom-plugin` for separate distribution. Existing installations are preserved.
 
 - **Windows Desktop**: download `Loom-V0.2.2-windows-x64.zip`, verify against `.zip.sha256`, extract, and launch `Loom.exe`.
 - **Plugin & Art SDK**: download `Loom-Plugin-SDK-V0.2.2-windows-x64.zip` (with `.zip.sha256`) for `loom-plugin`, public v1 JSON Schemas, templates, and documentation.

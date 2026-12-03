@@ -102,17 +102,16 @@ fn unknown_framework_rejected() {
 }
 
 #[test]
-fn packaged_catalog_discovery_reaches_release_root_from_runtime_sidecar() {
-    let executable = Path::new("C:/Loom/runtime/loom-daemon.exe");
-    let roots = packaged_framework_catalog_roots(executable);
-
-    assert_eq!(
-        roots,
-        vec![
-            PathBuf::from("C:/Loom/runtime/packages/frameworks"),
-            PathBuf::from("C:/Loom/packages/frameworks"),
-        ]
-    );
+fn installing_one_framework_leaves_other_frameworks_absent_after_reopen() {
+    let root = temp_root();
+    FrameworkRegistry::new(&root)
+        .install_with_runtime_fetcher("mcp", &|id| Ok(fake_framework_package_zip(id)))
+        .expect("install requested package");
+    for status in FrameworkRegistry::new(&root).statuses() {
+        assert_eq!(status.installed, status.id == "mcp");
+        assert_eq!(status.ready, status.id == "mcp");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]

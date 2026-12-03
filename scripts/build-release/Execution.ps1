@@ -3,13 +3,15 @@
 function Copy-LoomLockedFile {
     param(
         [Parameter(Mandatory = $true)][string]$Source,
-        [Parameter(Mandatory = $true)][string]$Destination
+        [Parameter(Mandatory = $true)][string]$Destination,
+        [int64]$MaxBytes = [int64]::MaxValue
     )
 
     $sourceFullPath = [System.IO.Path]::GetFullPath($Source)
     Assert-LoomPathHasNoReparsePoints -RootPath (Split-Path -Parent $sourceFullPath) -Path $sourceFullPath
     $input = [System.IO.FileStream]::new($sourceFullPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
     try {
+        if ($input.Length -gt $MaxBytes) { throw "Loom build input exceeds the ${MaxBytes}-byte limit: $Source" }
         $output = [System.IO.FileStream]::new($Destination, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
         try {
             $input.CopyTo($output)

@@ -167,7 +167,7 @@ fn ephemeral_surface_completed_ack_history_is_bounded_and_excluded_from_persiste
         );
         assert!(current.attachments.contains_key(&fixture.source));
         assert_eq!(
-            current.authoritative_state,
+            current.authoritative_state.get_value().unwrap(),
             serde_json::json!({"price":100})
         );
     }

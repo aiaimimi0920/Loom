@@ -119,7 +119,7 @@ pub enum FrameworkError {
     NoRollback { id: String },
     #[error("invalid framework package `{id}`: {reason}")]
     InvalidPackage { id: String, reason: String },
-    #[error("framework `{id}` has no available package source (ship packages/frameworks with Loom, or set LOOM_FRAMEWORK_PACKAGE_CATALOG_DIR, LOOM_ART_STORE_URL, or LOOM_FRAMEWORK_RUNTIME_URL)")]
+    #[error("framework `{id}` has no configured package source; import its ZIP in Loom or configure LOOM_ART_STORE_URL, LOOM_FRAMEWORK_PACKAGE_CATALOG_DIR, or LOOM_FRAMEWORK_RUNTIME_URL")]
     RuntimeSourceMissing { id: String },
     #[error("framework `{id}` runtime download failed: {reason}")]
     RuntimeDownloadFailed { id: String, reason: String },

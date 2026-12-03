@@ -271,14 +271,33 @@ fn binary_transport_derives_mime_from_bytes_instead_of_response_header() {
             )
             .expect("write image response");
     });
-    let (content_type, body) = http_get_binary(
+    let body = http_get_binary(
         &format!("http://127.0.0.1:{}", address.port()),
         "/preview.png",
     )
     .expect("valid PNG body must be accepted");
     server.join().expect("join image fixture");
-    assert_eq!(content_type, "image/png");
-    assert!(body.starts_with(b"\x89PNG"));
+    assert_eq!(body, b"\x89PNG\r\n\x1a\nrest");
+}
+
+#[test]
+fn binary_transport_rejects_non_raster_body_despite_image_header() {
+    let _guard = ENV_LOCK.lock().expect("env lock");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let _origin = TestDaemonOrigin::bind(&listener);
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = read_test_http_request(&mut stream);
+        stream
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 5\r\n\r\n<svg>",
+            )
+            .unwrap();
+    });
+    let error = http_get_binary(&format!("http://{address}"), "/preview").unwrap_err();
+    server.join().unwrap();
+    assert!(error.contains("supported raster image"));
 }
 
 #[test]

@@ -257,7 +257,13 @@ fn mount_surface_instance(
                         )
                     }
                 };
-                (scene, authoritative_state, resources, Vec::new(), None)
+                (
+                    scene,
+                    authoritative_state.into(),
+                    resources,
+                    Vec::new(),
+                    None,
+                )
             }
             SurfaceRuntimeKind::Javascript => {
                 let variant = selected_variant.expect("selected JavaScript Surface variant");
@@ -320,7 +326,7 @@ fn mount_surface_instance(
                 let entry_resource_id = lease.resource.resource_id.clone();
                 (
                     scene,
-                    authoritative_state,
+                    authoritative_state.into(),
                     resources,
                     vec![lease],
                     Some(entry_resource_id),
@@ -399,25 +405,28 @@ fn mount_surface_instance(
     }
     match store.put_snapshot(instance_id, snapshot) {
         Ok(instance) => {
-            let response = serde_json::to_string(&json!({
-                "runtime": runtime,
-                "entry": entry,
-                "instance": instance,
-            }))?;
             drop(store);
             release_surface_resource_leases(surface_resources, &previous_lease_ids, shared_images)?;
+            #[derive(Serialize)]
+            struct MountResponse<'a> {
+                runtime: SurfaceRuntimeKind,
+                entry: String,
+                instance: &'a SurfaceInstanceRecord,
+            }
+            let response = serde_json::to_string(&MountResponse {
+                runtime,
+                entry,
+                instance: &instance,
+            })?;
             if let Some(attachment) = instance.attachments.get(request.attachment_id.trim()) {
                 if let Some(snapshot) = &attachment.snapshot {
                     broadcast_otter_bridge_json(
                         hook_bridge,
-                        json!({
-                            "method": SURFACE_EVENT_SNAPSHOT,
-                            "params": {
-                                "hookNodeId": attachment.descriptor.hook_node_id,
-                                "snapshot": snapshot,
-                                "generation": instance.descriptor.generation,
-                            },
-                        }),
+                        surface_snapshot_message(
+                            &attachment.descriptor.hook_node_id,
+                            instance.descriptor.generation,
+                            snapshot,
+                        )?,
                     );
                 }
                 broadcast_otter_bridge_json(

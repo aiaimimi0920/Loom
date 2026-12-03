@@ -6,28 +6,7 @@ fn invalid_persisted_store(message: impl Into<String>) -> SurfaceStoreError {
     ))
 }
 
-fn read_surface_store_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
-    read_surface_store_bytes_with_limit(path, MAX_SURFACE_STORE_BYTES)
-}
-
-fn read_surface_store_bytes_with_limit(path: &Path, max_bytes: usize) -> std::io::Result<Vec<u8>> {
-    let file = fs::File::open(path)?;
-    let read_limit = max_bytes.saturating_add(1);
-    let capacity = file
-        .metadata()
-        .ok()
-        .map(|metadata| metadata.len().min(read_limit as u64) as usize)
-        .unwrap_or_default();
-    let mut bytes = Vec::with_capacity(capacity);
-    file.take(read_limit as u64).read_to_end(&mut bytes)?;
-    Ok(bytes)
-}
-
-/// Rejects excessive structural nesting before `serde_json` allocates a value tree.
-///
-/// The value-depth validator treats an empty container as depth zero. Allowing one additional
-/// container here preserves that public rule while still bounding parser recursion; the exact
-/// value-depth check runs after parsing. JSON syntax remains the parser's responsibility.
+/// An empty container at the limit is valid; a key or value inside it exceeds that limit.
 fn json_nesting_is_within_parse_limit(bytes: &[u8], max_depth: usize) -> bool {
     let max_containers = max_depth.saturating_add(1);
     let mut containers = 0usize;
@@ -47,6 +26,9 @@ fn json_nesting_is_within_parse_limit(bytes: &[u8], max_depth: usize) -> bool {
         }
 
         match *byte {
+            b'}' | b']' => containers = containers.saturating_sub(1),
+            b' ' | b'\t' | b'\r' | b'\n' => {}
+            _ if containers == max_containers => return false,
             b'"' => in_string = true,
             b'{' | b'[' => {
                 containers = containers.saturating_add(1);
@@ -54,34 +36,23 @@ fn json_nesting_is_within_parse_limit(bytes: &[u8], max_depth: usize) -> bool {
                     return false;
                 }
             }
-            b'}' | b']' => containers = containers.saturating_sub(1),
             _ => {}
         }
     }
     true
 }
 
-struct BoundedStoreWriter {
-    bytes: Vec<u8>,
+include!("input_validation.rs");
+
+struct BoundedStoreWriter<W> {
+    sink: W,
+    written: usize,
     max_bytes: usize,
 }
 
-impl BoundedStoreWriter {
-    fn new(max_bytes: usize) -> Self {
-        Self {
-            bytes: Vec::new(),
-            max_bytes,
-        }
-    }
-
-    fn into_inner(self) -> Vec<u8> {
-        self.bytes
-    }
-}
-
-impl Write for BoundedStoreWriter {
+impl<W: Write> Write for BoundedStoreWriter<W> {
     fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
-        if self.bytes.len().saturating_add(buffer.len()) > self.max_bytes {
+        if buffer.len() > self.max_bytes - self.written {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 format!(
@@ -90,12 +61,13 @@ impl Write for BoundedStoreWriter {
                 ),
             ));
         }
-        self.bytes.extend_from_slice(buffer);
-        Ok(buffer.len())
+        let written = self.sink.write(buffer)?;
+        self.written += written;
+        Ok(written)
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
+        self.sink.flush()
     }
 }
 
@@ -106,20 +78,24 @@ struct SurfaceStoreDocumentRef<'a> {
     instances: BTreeMap<&'a str, std::borrow::Cow<'a, SurfaceInstanceRecord>>,
 }
 
-/// Serializes the persistent projection of `instances` exactly as `persist` writes it.
-///
-/// Temporary instances are dropped here rather than at the call sites, so a mutation that only
-/// touches one of them produces the same bytes as before it ran and `persist` can skip its write.
-fn document_bytes(
+fn document_digest(
     instances: &BTreeMap<String, SurfaceInstanceRecord>,
-) -> Result<Vec<u8>, SurfaceStoreError> {
-    document_bytes_with_limit(instances, MAX_SURFACE_STORE_BYTES)
+) -> Result<[u8; 32], SurfaceStoreError> {
+    let mut digest = Sha256::new();
+    write_document(
+        instances,
+        std::io::BufWriter::new(&mut digest),
+        MAX_SURFACE_STORE_BYTES,
+    )?;
+    Ok(digest.finalize().into())
 }
 
-fn document_bytes_with_limit(
+/// Baseline hashing and writing on change use the same projection, byte cap and trailing newline.
+fn write_document(
     instances: &BTreeMap<String, SurfaceInstanceRecord>,
+    sink: impl Write,
     max_bytes: usize,
-) -> Result<Vec<u8>, SurfaceStoreError> {
+) -> Result<(), SurfaceStoreError> {
     let document = SurfaceStoreDocumentRef {
         schema_version: SURFACE_STORE_SCHEMA_VERSION,
         instances: instances
@@ -130,10 +106,18 @@ fn document_bytes_with_limit(
             .map(|(id, record)| (id.as_str(), durable_surface_record(record)))
             .collect(),
     };
-    let mut writer = BoundedStoreWriter::new(max_bytes);
-    serde_json::to_writer_pretty(&mut writer, &document)?;
+    let mut writer = BoundedStoreWriter {
+        sink,
+        written: 0,
+        max_bytes,
+    };
+    // This serializes the daemon's own typed projection. A failure (including a corrupt
+    // cold backing or bounded sink rejection) is not malformed JSON supplied by an API caller.
+    lazy_state::with_disk_fragments(|| serde_json::to_writer_pretty(&mut writer, &document))
+        .map_err(|error| SurfaceStoreError::Io(std::io::Error::other(error)))?;
     writer.write_all(b"\n")?;
-    Ok(writer.into_inner())
+    writer.flush()?;
+    Ok(())
 }
 
 fn validate_loaded_instances(
@@ -258,7 +242,7 @@ fn validate_loaded_instances(
                     "instance `{instance_id}` has a result for another instance"
                 )));
             }
-            for value in result.outputs.values() {
+            for value in result.outputs.values().filter_map(|port| port.descriptor()) {
                 validate_port_value(value)?;
             }
         }
@@ -314,10 +298,10 @@ fn normalize_package_digest(value: &str) -> Result<String, SurfaceStoreError> {
     Ok(digest.to_ascii_lowercase())
 }
 
-fn validate_snapshot_identity(
+fn validate_snapshot_identity<State>(
     instance: &SurfaceInstanceRecord,
     route_instance_id: &str,
-    snapshot: &SurfaceSnapshot,
+    snapshot: &SurfaceSnapshot<State>,
 ) -> Result<(), SurfaceStoreError> {
     if snapshot.instance_id != route_instance_id {
         return Err(SurfaceStoreError::Invalid(
