@@ -1,39 +1,61 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { uiTextFor } from "../i18n/index.ts";
 import { desktopStyleSource } from "./desktopStyleSource.ts";
 
 const read = (name: string) => readFileSync(new URL(`../components/otter/${name}.tsx`, import.meta.url), "utf8");
-const toolbar = read("OtterCanvasToolbar"),
-  workflow = read("OtterCanvasWorkflowInterface");
-const exposure = read("OtterCanvasParamExposure"),
-  rename = read("OtterCanvasRenameDialog");
+const toolbar = read("OtterCanvasToolbar");
+const surface = read("OtterCanvasSurface");
+const paramsDialog = read("OtterCanvasParamsDialog");
+const exposure = read("OtterCanvasParamExposure");
+const rename = read("OtterCanvasRenameDialog");
+const thumbnail = read("OtterCanvasThumbnail");
 const css = readFileSync(new URL("../styles/otter-canvas-controls.css", import.meta.url), "utf8");
 
-test("canvas peripheral controls consume the standard implementation without adopting graph ownership", () => {
-  for (const source of [toolbar, workflow, exposure, rename]) {
+test("renames Otter Sync navigation to concise Canvas label across English and Simplified Chinese", () => {
+  assert.equal(uiTextFor("en", "shell.nav.otterSync"), "Canvas");
+  assert.equal(uiTextFor("zh-Hans", "shell.nav.otterSync"), "\u753b\u5e03");
+});
+
+test("canvas peripheral controls consume standard Neuro primitives and retire bottom clutter panels", () => {
+  for (const source of [toolbar, surface, paramsDialog, exposure, rename]) {
     assert.match(source, /from "@neuro\/ui"/);
     assert.doesNotMatch(source, /<(?:input|select|button)\b|ghost-button|signal-button|success-text|error-text/);
   }
-  assert.match(workflow, /<Panel\s+className="otter-canvas-workflow-io"/);
+  assert.equal(
+    existsSync(new URL("../components/otter/OtterCanvasNodeProperties.tsx", import.meta.url)),
+    false,
+  );
+  assert.equal(
+    existsSync(new URL("../components/otter/OtterCanvasWorkflowInterface.tsx", import.meta.url)),
+    false,
+  );
+  assert.match(paramsDialog, /<Dialog[\s\S]*?className="otter-canvas-params-dialog"/);
   assert.match(css, /\.otter-canvas-surface \{[\s\S]*?isolation: isolate/);
 });
 
-test("canvas zoom keeps its nonlinear mapping and original native range contract", () => {
-  assert.match(toolbar, /scaleToSliderValue\(scale, MIN_SCALE, MAX_SCALE\)/);
-  assert.match(toolbar, /sliderValueToScale\(Number\(event\.target\.value\), MIN_SCALE, MAX_SCALE\)/);
-  assert.match(toolbar, /min=\{0\}\s+max=\{1000\}\s+step=\{1\}/);
-  assert.match(toolbar, /aria-valuetext=\{`\$\{Math\.round\(scale \* 100\)\}%`\}/);
-});
-
-test("canvas actions keep fixed visible labels through loading and minimap selection", () => {
+test("single-line studio toolbar exposes live save and saved-workflow actions without stacked field labels", () => {
+  assert.doesNotMatch(toolbar, /<Field\b|<Range\b/);
+  assert.match(toolbar, /aria-label=\{t\("otter\.toolbar\.workflowLabel"\)\}/);
+  assert.match(toolbar, /aria-label=\{t\("otter\.toolbar\.targetLabel"\)\}/);
+  assert.match(toolbar, /<optgroup label=\{t\("otter\.toolbar\.devicesGroup"\)\}>/);
+  assert.match(toolbar, /<optgroup label=\{t\("otter\.toolbar\.desktopsGroup"\)\}>/);
+  assert.match(css, /\.otter-canvas-toolbar__source\s*\{[\s\S]*?flex:\s*1 1 auto;[\s\S]*?flex-wrap:\s*nowrap;/);
   assert.match(toolbar, /loading=\{saving\}/);
   assert.match(toolbar, /t\("otter\.canvas\.saveWorkflow"\)/);
   assert.match(toolbar, /\{resolvedSaveLabel\}\s*<\/Button>/);
-  assert.match(toolbar, /aria-pressed=\{showMinimap\}[\s\S]*?>\s*\{t\("otter\.toolbar\.minimap"\)\}\s*<\/Button>/);
-  assert.match(workflow, /loading=\{workflowBusyAction === "desktop"\}/);
-  assert.match(workflow, /loading=\{workflowBusyAction === "art"\}/);
-  assert.doesNotMatch(toolbar + workflow, /saving\.\.\.|adding\.\.\.|processing\.\.\.|hideMinimap/i);
+  assert.match(toolbar, /loading=\{workflowBusyAction === "desktop"\}/);
+  assert.match(toolbar, /loading=\{workflowBusyAction === "art"\}/);
+  assert.doesNotMatch(toolbar + surface, /saving\.\.\.|adding\.\.\.|processing\.\.\.|hideMinimap/i);
+});
+
+test("floating canvas HUD owns zoom step, fit reset, and minimap toggle over the dark surface", () => {
+  assert.match(surface, /className="otter-canvas-hud"/);
+  assert.match(surface, /aria-label=\{t\("otter\.toolbar\.zoomOut"\)\}/);
+  assert.match(surface, /aria-label=\{t\("otter\.toolbar\.zoomIn"\)\}/);
+  assert.match(surface, /className="otter-canvas-zoom__value"[\s\S]*?\{Math\.round\(scale \* 100\)\}%\s*<\/Button>/);
+  assert.match(surface, /aria-pressed=\{showMinimap\}[\s\S]*?>\s*\{t\("otter\.toolbar\.minimap"\)\}\s*<\/Button>/);
 });
 
 test("exposure flags preserve keyed constant editors and exact parameter value semantics", () => {
@@ -73,13 +95,6 @@ test("canvas peripheral CSS cannot restyle standard choices, fields, slider or m
   assert.match(css, /\.otter-canvas-zoom__value\s*\{[^}]*color: var\(--loom-theme-text\)/);
 });
 
-test("derived input metadata scrolls independently and cannot push parameter editors on selection", () => {
-  assert.match(css, /\.otter-canvas-workflow-io__group\s*\{[^}]*block-size: 9rem/);
-  assert.match(css, /\.otter-canvas-workflow-io__list\s*\{[^}]*grid-auto-rows: max-content;[^}]*overflow: auto/);
-  assert.match(workflow, /tabIndex=\{0\} aria-label=\{t\("otter\.interface\.inputsAria"\)\}/);
-  assert.match(workflow, /tabIndex=\{0\} aria-label=\{t\("otter\.interface\.outputsAria"\)\}/);
-});
-
 test("workflow deletion restores focus after commit and explicit selection cancels that intent", () => {
   assert.match(toolbar, /if \(workflowBusy \|\| !focusAfterDelete\.current\) return/);
   assert.match(toolbar, /if \(isLive\) workflowSelect\.current\?\.focus\(\)/);
@@ -88,29 +103,13 @@ test("workflow deletion restores focus after commit and explicit selection cance
   assert.doesNotMatch(toolbar, /setTimeout|addEventListener/);
 });
 
-test("selected node properties use a standard panel without hiding full node identity", () => {
-  const properties = read("OtterCanvasNodeProperties");
-  assert.match(properties, /<Panel\s+className="otter-canvas-node-props"/);
-  assert.match(properties, /aria-live="polite"/);
-  assert.match(properties, /NODE_KIND_LABELS\[node\.kind\] \?\? node\.kind/);
-  assert.match(properties, /Math\.round\(node\.width\)\} × \{Math\.round\(node\.height\)/);
-  assert.match(properties, /title=\{node\.artId\}/);
-  assert.match(properties, /title=\{node\.id\}/);
-  const block = css.match(/\.otter-canvas-node-props\s*\{([^}]+)\}/)?.[1] ?? "";
-  assert.doesNotMatch(block, /background|border|padding|box-shadow|color/);
-  const overrides = readFileSync(new URL("../styles/tooling-dialogs.css", import.meta.url), "utf8");
-  assert.doesNotMatch(overrides, /\.otter-canvas-node-props/);
-});
-
 test("parent canvas error feedback uses standard notice and preserves its snapshot condition", () => {
-  const thumbnail = read("OtterCanvasThumbnail");
   assert.match(thumbnail, /error && !snapshot \? <Notice tone="danger">\{error\}<\/Notice> : null/);
   assert.doesNotMatch(thumbnail, /error-text/);
   assert.match(css, /\.otter-canvas-thumbnail > \.n-notice\s*\{[^}]*overflow-wrap: anywhere/);
 });
 
 test("optional tools use stable empty metadata instead of causing parameter-effect update loops", () => {
-  const thumbnail = read("OtterCanvasThumbnail");
   assert.match(thumbnail, /const EMPTY_TOOLS: LoomToolDefinition\[\] = \[\]/);
   assert.match(thumbnail, /tools = EMPTY_TOOLS/);
   assert.doesNotMatch(thumbnail, /tools = \[\]/);

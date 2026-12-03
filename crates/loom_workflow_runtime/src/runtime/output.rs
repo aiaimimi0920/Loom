@@ -48,23 +48,13 @@ pub(super) fn select_bound_workflow_output(
 
 pub(super) fn resolve_workflow_reference(
     raw_value: &str,
+    needs: &[String],
     results: &HashMap<String, JsonValue>,
 ) -> Option<JsonValue> {
-    let trimmed = raw_value.trim();
-    if !trimmed.starts_with("${{") || !trimmed.ends_with("}}") {
-        return None;
-    }
-
-    let inner = trimmed
-        .trim_start_matches("${{")
-        .trim_end_matches("}}")
-        .trim();
-    let parts = inner.split('.').collect::<Vec<_>>();
-    if parts.len() != 4 || parts[0] != "nodes" || parts[2] != "outputs" {
-        return None;
-    }
-    let node_id = parts[1];
-    let output = parts[3];
+    let (node_id, output) = loom_workflow_store::parse_workflow_output_reference(
+        raw_value,
+        needs.iter().map(String::as_str),
+    )?;
     results
         .get(node_id)
         .and_then(|result| extract_named_output(result, output))

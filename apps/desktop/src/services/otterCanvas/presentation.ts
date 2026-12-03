@@ -13,7 +13,23 @@ export function keepNewestOtterCanvasSnapshot(
   next: OtterCanvasSnapshot,
 ): OtterCanvasSnapshot {
   if (previous?.available && !next.available) return previous;
-  return previous?.revision === next.revision ? previous : next;
+  return previous?.revision === next.revision && previous.available === next.available ? previous : next;
+}
+
+export interface OwnedCanvasSnapshot {
+  owner: string;
+  snapshot: OtterCanvasSnapshot;
+}
+
+// Revisions and the last available canvas are meaningful only within one daemon/target.
+export function updateOwnedCanvasSnapshot(
+  previous: OwnedCanvasSnapshot | null,
+  owner: string,
+  next: OtterCanvasSnapshot,
+): OwnedCanvasSnapshot {
+  if (!previous || previous.owner !== owner) return { owner, snapshot: next };
+  const snapshot = keepNewestOtterCanvasSnapshot(previous.snapshot, next);
+  return snapshot === previous.snapshot ? previous : { owner, snapshot };
 }
 
 export function resolveOtterCanvasPreviewUrl(baseUrl: string, node: OtterCanvasNode): string | null {
@@ -22,9 +38,12 @@ export function resolveOtterCanvasPreviewUrl(baseUrl: string, node: OtterCanvasN
   return new URL(node.previewUrl, normalizedBaseUrl).toString();
 }
 
-// The daemon-relative path keeps its revision cache token for native preview loading.
+const displaysExecutionFailure = (node: OtterCanvasNode) => node.kind === "art" && node.status === "error";
+
+// An execution failure always displays its error, never its previous image.
+// Other nodes keep the daemon-relative path including its revision cache token.
 export function otterCanvasPreviewPath(node: OtterCanvasNode): string | null {
-  if (!node.previewAvailable || !node.previewUrl) return null;
+  if (displaysExecutionFailure(node) || !node.previewAvailable || !node.previewUrl) return null;
   return node.previewUrl;
 }
 
@@ -32,7 +51,7 @@ export function getOtterCanvasNodePresentation(
   node: OtterCanvasNode,
   runtime: OtterCanvasNodePreviewRuntimeState,
 ): OtterCanvasNodePresentation {
-  if (node.kind === "art" && node.status === "error") {
+  if (displaysExecutionFailure(node)) {
     return {
       showPreviewImage: false,
       placeholderText: uiText("otter.node.executionFailed"),

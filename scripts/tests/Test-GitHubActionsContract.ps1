@@ -61,20 +61,25 @@ Assert-Workflow -Name "ci.yml" -RequiredText @(
     'node --test .\scripts\tests\dependabot-triage.test.cjs .\scripts\tests\github-release-automation.test.cjs',
     'node .\scripts\effective-code-lines.mjs --mode ratchet --json artifacts/effective-code-lines.json',
     'dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b',
+    'taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9',
+    'tool: cargo-nextest@0.9.140',
     'Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6',
+    'python3 scripts/ci_test_tier.py',
+    'python3 scripts/ci_previous_failures.py',
     'cargo fmt --all -- --check',
     'cargo check --locked --workspace --all-targets',
     '.\scripts\Invoke-CiCommand.ps1',
-    '-CommandArguments @("test", "--locked", "--workspace", "--", "--test-threads=1")',
+    '-CommandArguments @("nextest", "run", "--locked", "--workspace", "--config-file", ".config/nextest.toml", "--profile", "ci", "--no-tests=fail")',
+    'cargo test --doc --locked --workspace -- --test-threads=1',
     'npm ci --no-audit --no-fund',
     'npm run typecheck',
     'npm run build',
     'cargo check --locked --all-targets --manifest-path .\apps\desktop\src-tauri\Cargo.toml',
     'cargo fmt --manifest-path .\apps\desktop\src-tauri\Cargo.toml -- --check',
-    'cargo test --locked --manifest-path .\apps\desktop\src-tauri\Cargo.toml',
+    'cargo nextest run --locked --manifest-path .\apps\desktop\src-tauri\Cargo.toml --config-file .config/nextest.toml --profile ci',
     'cargo fmt --manifest-path .\framework-packages\runtime-host\Cargo.toml -- --check',
     'cargo check --locked --all-targets --manifest-path .\framework-packages\runtime-host\Cargo.toml',
-    'cargo test --locked --manifest-path .\framework-packages\runtime-host\Cargo.toml',
+    'cargo nextest run --locked --manifest-path .\framework-packages\runtime-host\Cargo.toml --config-file .config/nextest.toml --profile ci',
     '.\scripts\tests\Test-StandaloneLayout.ps1',
     '.\scripts\tests\Test-StandaloneReleaseContract.ps1',
     '.\scripts\tests\Test-FrameworkArtStoreOtterSmokeModules.ps1',
@@ -86,7 +91,7 @@ Assert-Workflow -Name "ci.yml" -RequiredText @(
     '.\scripts\tests\Test-CiCommandDiagnostics.ps1',
     '.\scripts\tests\Test-GitHubActionsContract.ps1',
     '.\scripts\tests\Test-CapabilityPluginConformanceContract.ps1',
-    '.\scripts\tests\Test-MaliciousPluginPackages.ps1',
+    '.\scripts\tests\Test-MaliciousPluginPackages.ps1 -Case all',
     'Clean-host plugin SDK, schema, and capability validation',
     'cli_sign_trust_pack_install_conformance_and_revoke_e2e',
     'cargo build --locked -p loom-daemon -p loom-plugin-cli',
@@ -249,6 +254,9 @@ $publicFilesStart = $releaseWorkflowRaw.IndexOf('          files: |', [System.St
 $publicFilesEnd = $releaseWorkflowRaw.IndexOf('          fail_on_unmatched_files: true', $publicFilesStart, [System.StringComparison]::Ordinal)
 Assert-True -Condition ($publicFilesStart -ge 0 -and $publicFilesEnd -gt $publicFilesStart) -Message "Loom public release files block is missing."
 $publicFiles = $releaseWorkflowRaw.Substring($publicFilesStart, $publicFilesEnd - $publicFilesStart)
+foreach ($storeOnly in @('Build-LoomStockPlugins.ps1', 'stock-api.zip', 'custom-stock-monitor.zip')) {
+    Assert-True -Condition (-not $releaseWorkflowRaw.Contains($storeOnly)) -Message "Loom tag workflow must not build or publish independent store plugins: $storeOnly"
+}
 foreach ($hiddenAsset in @('Loom-CLI-', 'sbom/', 'provenance/', 'manifest.json', 'checksums.sha256')) {
     Assert-True -Condition (-not $publicFiles.Contains($hiddenAsset)) -Message "Loom public release must not upload maintainer asset: $hiddenAsset"
 }
@@ -298,6 +306,11 @@ Assert-Workflow -Name "docker.yml" -RequiredText @(
     '.github/workflows/docker.yml',
     'apps/**',
     'crates/**',
+    'protocol/schemas/**',
+    'prefix="$RUNNER_TEMP/loom-npm"',
+    'npm install --global --prefix "$prefix" "npm@$NPM_VERSION"',
+    'test "$("$prefix/bin/npm" --version)" = "$NPM_VERSION"',
+    '"$prefix/bin" >> "$GITHUB_PATH"',
     'provenance: false',
     'sbom: false',
     'aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25',
@@ -314,7 +327,7 @@ Assert-True -Condition $dockerfile.Contains('FROM rust:1.99.1-slim-bookworm AS b
 Assert-True -Condition (-not $dockerfile.Contains('rust:1.91.1')) -Message "Dockerfile must not use the obsolete Rust 1.91.1 builder."
 
 $dockerIgnore = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repoRoot ".dockerignore")
-foreach ($requiredIgnore in @('**/target/', '**/node_modules/', '**/dist/', 'apps/desktop/', 'release/', 'output/')) {
+foreach ($requiredIgnore in @('.tmp/', '**/target/', '**/node_modules/', '**/dist/', 'apps/desktop/', 'release/', 'output/')) {
     Assert-True -Condition $dockerIgnore.Contains($requiredIgnore) -Message "Docker context must ignore generated or unused path: $requiredIgnore"
 }
 

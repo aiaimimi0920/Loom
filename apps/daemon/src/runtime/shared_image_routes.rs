@@ -120,12 +120,20 @@ fn shared_image_format_name(format: &SharedImageFormat) -> &'static str {
     }
 }
 
+// Blank buffer requests supply only dimensions; the HTTP body limit cannot bound their allocation.
+const MAX_SHARED_MEMORY_BUFFER_BYTES: usize = 128 * 1024 * 1024;
+
 fn rgba8_buffer_size(width: u32, height: u32) -> std::result::Result<usize, String> {
-    let pixels = u64::from(width)
-        .checked_mul(u64::from(height))
-        .and_then(|pixels| pixels.checked_mul(4))
-        .ok_or_else(|| "shared-memory dimensions overflow".to_owned())?;
-    usize::try_from(pixels).map_err(|_| "shared-memory buffer is too large".to_owned())
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels == 0 {
+        return Err(format!("invalid shared image dimensions {width}x{height}"));
+    }
+    if pixels > (MAX_SHARED_MEMORY_BUFFER_BYTES / 4) as u64 {
+        return Err(format!(
+            "shared-memory buffer exceeds {MAX_SHARED_MEMORY_BUFFER_BYTES} bytes"
+        ));
+    }
+    Ok(pixels as usize * 4)
 }
 
 fn create_shared_image(
@@ -179,27 +187,38 @@ fn create_shared_image(
 }
 
 fn get_shared_image(handle: &str, shared_images: &SharedImageStoreHandle) -> Result<(u16, String)> {
-    let store = shared_images
-        .lock()
-        .map_err(|_| anyhow::anyhow!("lock shared image store"))?;
-    let Some(image) = store.get(handle) else {
-        return shared_image_error_response(SharedImageError::NotFound(handle.to_owned()));
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Response<'a> {
+        image: SharedImageInfo,
+        data: &'a [u8],
+        data_base64: String,
+    }
+
+    let (image, data) = {
+        let store = shared_images
+            .lock()
+            .map_err(|_| anyhow::anyhow!("lock shared image store"))?;
+        let Some(image) = store.get(handle) else {
+            return shared_image_error_response(SharedImageError::NotFound(handle.to_owned()));
+        };
+        match store.read_rgba8(handle) {
+            Ok(data) => (image, data),
+            Err(error) => return shared_image_error_response(error),
+        }
     };
-    let data = match store.read_rgba8(handle) {
-        Ok(data) => data,
-        Err(error) => return shared_image_error_response(error),
-    };
-    let data_base64 = match store.read_png_data_url(handle) {
+    // Both representations must describe the same copy of the externally writable mapping.
+    let data_base64 = match loom_image_io::rgba8_to_png_data_url(image.width, image.height, &data) {
         Ok(data_url) => data_url,
-        Err(error) => return shared_image_error_response(error),
+        Err(error) => return image_io_error_response(error),
     };
     Ok((
         200,
-        serde_json::to_string(&json!({
-            "image": image,
-            "data": data,
-            "dataBase64": data_base64,
-        }))?,
+        serde_json::to_string(&Response {
+            image,
+            data: &data,
+            data_base64,
+        })?,
     ))
 }
 

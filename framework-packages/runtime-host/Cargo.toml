@@ -4,6 +4,25 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 description = "External process host for independently packaged Loom Art frameworks"
+default-run = "loom-framework-runtime-host"
+
+# Dedicated entry points are exercised by the package contract; the generic binary
+# owns the single MCP unit-test harness.
+[[bin]]
+name = "loom-framework-process"
+test = false
+
+[[bin]]
+name = "loom-framework-cloud-api"
+test = false
+
+[[bin]]
+name = "loom-framework-mcp"
+test = false
+
+[[bin]]
+name = "loom-framework-workflow"
+test = false
 
 [workspace]
 
@@ -15,3 +34,39 @@ loom_process = { path = "../../crates/loom_process" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0
+
+[profile.dev.build-override]
+opt-level = 3
+debug = 0
+
+[profile.test.build-override]
+opt-level = 3
+debug = 0
+
+[profile.dev.package]
+ring = { opt-level = 2 }
+ed25519-dalek = { opt-level = 2 }
+curve25519-dalek = { opt-level = 2 }
+rustls = { opt-level = 2 }
+sha2 = { opt-level = 2 }
+flate2 = { opt-level = 2 }
+miniz_oxide = { opt-level = 2 }
+crc32fast = { opt-level = 2 }
+zip = { opt-level = 2 }
+
+[profile.test.package]
+ring = { opt-level = 2 }
+ed25519-dalek = { opt-level = 2 }
+curve25519-dalek = { opt-level = 2 }
+rustls = { opt-level = 2 }
+sha2 = { opt-level = 2 }
+flate2 = { opt-level = 2 }
+miniz_oxide = { opt-level = 2 }
+crc32fast = { opt-level = 2 }
+zip = { opt-level = 2 }

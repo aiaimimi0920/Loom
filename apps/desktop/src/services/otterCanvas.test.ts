@@ -8,7 +8,10 @@ import {
   fitOtterCanvas,
   getOtterCanvasRefreshTrigger,
   getOtterCanvasNodePresentation,
+  otterCanvasPreviewPath,
   keepNewestOtterCanvasSnapshot,
+  updateOwnedCanvasSnapshot,
+  projectCanvasPortOverlays,
   retainOtterCanvasSelection,
   resolveOtterCanvasPreviewUrl,
   type OtterCanvasSnapshot,
@@ -73,6 +76,16 @@ test("retains the last valid snapshot when the daemon reports an unavailable ses
   };
   assert.equal(keepNewestOtterCanvasSnapshot(snapshot, unavailable), snapshot);
   assert.equal(keepNewestOtterCanvasSnapshot(null, unavailable), unavailable);
+});
+
+test("canvas revisions and offline fallback do not cross daemon or target identities", () => {
+  const first = updateOwnedCanvasSnapshot(null, "daemon-a", snapshot);
+  assert.equal(updateOwnedCanvasSnapshot(first, "daemon-a", { ...snapshot }), first);
+  const other = { ...snapshot, nodes: [] };
+  assert.equal(updateOwnedCanvasSnapshot(first, "daemon-b", other).snapshot, other);
+  const unavailable = { ...other, available: false };
+  assert.equal(updateOwnedCanvasSnapshot(first, "daemon-b", unavailable).snapshot, unavailable);
+  assert.equal(keepNewestOtterCanvasSnapshot(unavailable, other), other);
 });
 
 test("resolves preview paths against the daemon origin", () => {
@@ -187,6 +200,15 @@ test("art error nodes surface execution failure instead of reusing the preview i
     detailText: "Quota exceeded (HTTP 402)",
     placeholderTone: "error",
   });
+});
+
+test("the same preview URL becomes eligible again when an Art recovers", () => {
+  const ready = { ...snapshot.nodes[0], kind: "art" as const, status: "ready" as const,
+    previewAvailable: true, previewUrl: "/v1/hook-bridge/canvas/nodes/op/preview?v=7" };
+  assert.equal(otterCanvasPreviewPath(ready), ready.previewUrl);
+  assert.equal(otterCanvasPreviewPath({ ...ready, status: "error" }), null);
+  assert.equal(otterCanvasPreviewPath({ ...ready, kind: "screenshot", status: "error" }), ready.previewUrl);
+  assert.equal(otterCanvasPreviewPath({ ...ready, previewAvailable: false }), null);
 });
 
 test("ready nodes still use preview unavailable when no preview can be rendered", (context) => {
@@ -314,4 +336,82 @@ test("empty and degenerate bounds never produce NaN", () => {
   );
   assert.deepEqual(empty.nodes, []);
   assert.equal(Number.isFinite(empty.scale), true);
+});
+
+test("projects directional port badges and anchors Bezier link wires to port tips", () => {
+  const graph: OtterCanvasSnapshot = {
+    ...snapshot,
+    bounds: { x: 100, y: 100, width: 1000, height: 420 },
+    nodes: [
+      {
+        ...snapshot.nodes[0],
+        id: "left-pin",
+        x: 100,
+        y: 100,
+        width: 400,
+        height: 360,
+        inputPorts: [{ id: "image", label: "image", point: { x: 94, y: 136 }, connected: false }],
+        outputPorts: [{ id: "output", label: "output", point: { x: 506, y: 136 }, connected: true }],
+      },
+      {
+        ...snapshot.nodes[0],
+        id: "right-art",
+        kind: "art",
+        artId: "neuro.official/stylize",
+        x: 700,
+        y: 100,
+        width: 400,
+        height: 360,
+        inputPorts: [
+          { id: "image", label: "image", point: { x: 694, y: 136 }, connected: true },
+          { id: "prompt", label: "prompt", point: { x: 694, y: 172 }, connected: false },
+        ],
+        outputPorts: [{ id: "output", label: "output", point: { x: 1106, y: 136 }, connected: false }],
+      },
+    ],
+    edges: [{
+      id: "edge-1",
+      sourceNodeId: "left-pin",
+      sourcePortId: "output",
+      sourcePoint: { x: 506, y: 136 },
+      targetNodeId: "right-art",
+      targetPortId: "image",
+      targetPoint: { x: 694, y: 136 },
+    }],
+  };
+
+  const layout = fitOtterCanvas(graph, {
+    width: 1200,
+    height: 700,
+    padding: 40,
+    minimumNodeSize: 24,
+  });
+
+  const unselected = projectCanvasPortOverlays(layout, graph.edges, new Set(), false);
+  assert.equal(unselected.ports.length, 5);
+  assert.equal(unselected.wires.length, 1);
+
+  const srcOut = unselected.ports.find((p) => p.key === "left-pin:output:output");
+  const dstIn = unselected.ports.find((p) => p.key === "right-art:input:image");
+  const dstPrompt = unselected.ports.find((p) => p.key === "right-art:input:prompt");
+  assert.ok(srcOut && dstIn && dstPrompt);
+  assert.equal(srcOut.state, "connected");
+  assert.equal(dstIn.state, "connected");
+  assert.equal(dstPrompt.state, "idle");
+  assert.equal(dstPrompt.showLabel, true);
+  assert.deepEqual(unselected.wires[0].source, srcOut.wireTip);
+  assert.deepEqual(unselected.wires[0].target, dstIn.wireTip);
+  assert.equal(unselected.wires[0].active, false);
+
+  const selected = projectCanvasPortOverlays(
+    layout,
+    graph.edges,
+    new Set(["left-pin", "right-art"]),
+    true,
+  );
+  assert.equal(selected.wires[0].active, true);
+  assert.equal(
+    selected.ports.find((p) => p.key === "left-pin:output:output")?.state,
+    "active",
+  );
 });

@@ -1,33 +1,26 @@
 /* Owns the final narrow-window adaptations shared across shell, Art, workflow, Otter canvas, settings, and devices. */
 
 @media (max-width: 820px) {
-  .n-icon-button.loom-window-control {
+  .n-icon-button.loom-window-control,
+  .n-icon-button.loom-window-control--refresh {
+    flex-basis: 42px;
+    min-width: 42px;
     width: 42px;
   }
 
-  .n-icon-button.loom-window-control--refresh {
-    width: 46px;
-  }
-
   .settings-page {
-    padding: 16px 16px 30px;
-  }
-
-  .settings-section__body {
-    padding-left: 8px;
-    padding-right: 8px;
+    padding: 0;
   }
 
   .otter-shortcut-list {
-    padding-right: 12px;
-    padding-left: 12px;
+    padding: 0;
   }
 
   .otter-shortcut-row {
-    min-height: 72px;
+    min-height: 64px;
     grid-template-columns: 1fr;
-    gap: 10px;
-    padding: 10px 0;
+    gap: 8px;
+    padding: 10px 14px;
   }
 
   .otter-shortcut-row__keys {
@@ -59,8 +52,8 @@
 
   .settings-network-row {
     grid-template-columns: 1fr;
-    gap: 9px;
-    padding: 12px 0;
+    gap: 8px;
+    padding: 10px 14px;
   }
 
   .settings-network-row__control,
@@ -69,10 +62,14 @@
     justify-self: stretch;
   }
 
+  .settings-mcp-share__issue {
+    grid-template-columns: 1fr;
+  }
+
   .otter-cache-row {
     grid-template-columns: 1fr;
-    gap: 9px;
-    padding: 12px 0;
+    gap: 8px;
+    padding: 10px 14px;
   }
 
   .otter-cache-row--action {
@@ -83,10 +80,6 @@
     grid-column: 1 / -1;
   }
 
-  .otter-cache-row > .n-button {
-    width: 100%;
-  }
-
   .otter-cache-row__control {
     width: 100%;
     justify-self: stretch;
@@ -95,7 +88,7 @@
   .about-panel__rows > div {
     grid-template-columns: 1fr;
     gap: 7px;
-    padding: 12px 0;
+    padding: 10px 14px;
   }
 
   .about-panel__rows dd {

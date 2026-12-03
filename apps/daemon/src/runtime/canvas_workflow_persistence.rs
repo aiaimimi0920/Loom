@@ -39,11 +39,48 @@ fn canvas_workflow_preview_ext(source: &otter_canvas::OtterCanvasPreviewSource) 
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn save_otter_canvas_workflow(
     path_id: &str,
     body: &str,
     workflow_store: &WorkflowStore,
     canvas_workflow_root: &Path,
+) -> Result<(u16, String)> {
+    save_otter_canvas_workflow_with_loader(
+        path_id,
+        body,
+        workflow_store,
+        canvas_workflow_root,
+        |_| load_active_otter_canvas_document(),
+    )
+}
+
+fn save_otter_canvas_workflow_for_target(
+    path_id: &str,
+    body: &str,
+    workflow_store: &WorkflowStore,
+    canvas_workflow_root: &Path,
+    device_registry: &SharedDeviceRegistryStore,
+    walls: &SharedWallStore,
+    control_plane_root: &Path,
+) -> Result<(u16, String)> {
+    save_otter_canvas_workflow_with_loader(
+        path_id,
+        body,
+        workflow_store,
+        canvas_workflow_root,
+        |target| {
+            load_targeted_otter_canvas_document(target, device_registry, walls, control_plane_root)
+        },
+    )
+}
+
+fn save_otter_canvas_workflow_with_loader(
+    path_id: &str,
+    body: &str,
+    workflow_store: &WorkflowStore,
+    canvas_workflow_root: &Path,
+    load_document: impl FnOnce(Option<&str>) -> Result<Arc<otter_canvas::OtterCanvasDocument>>,
 ) -> Result<(u16, String)> {
     let request = match serde_json::from_str::<SaveOtterCanvasWorkflowRequest>(body) {
         Ok(request) => request,
@@ -57,7 +94,7 @@ fn save_otter_canvas_workflow(
         return invalid_request("invalid workflow id");
     };
 
-    let document = match load_active_otter_canvas_document() {
+    let document = match load_document(request.target.as_deref()) {
         Ok(document) => document,
         Err(error) => {
             eprintln!("loom Otter canvas workflow export failed: {error:#}");

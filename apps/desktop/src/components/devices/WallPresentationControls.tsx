@@ -77,7 +77,9 @@ export function WallPresentationControls({
           ))}
         </div>
       </div>
-      <Notice tone="warning">{t("devices.wall.presentation.inputPausedWarning")}</Notice>
+      {mode !== "running" ? (
+        <Notice tone="warning">{t("devices.wall.presentation.inputPausedWarning")}</Notice>
+      ) : null}
     </section>
   );
 }

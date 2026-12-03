@@ -18,6 +18,22 @@ pub(super) fn stdio_client_initializes_and_lists_tools_against_fixture_server() 
 }
 
 #[test]
+fn stdio_tool_discovery_follows_opaque_cursors_and_preserves_catalog_metadata() {
+    let _guard = ProcessConfigTestGuard::capture();
+    let config = current_test_binary_fixture_config().env("LOOM_MCP_FIXTURE_MODE", "paged-tools");
+    let mut client = StdioMcpClient::spawn(&config).unwrap();
+    client.initialize().unwrap();
+    let result = client
+        .list_tools_cancellable(&AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(
+        result,
+        serde_json::json!({"tools":[{"name":"later","inputSchema":{"type":"object"}}],"_meta":{"fixture":true}})
+    );
+    client.close().unwrap();
+}
+
+#[test]
 pub(super) fn stdio_initialize_falls_back_to_the_next_shared_protocol_revision() {
     let _guard = ProcessConfigTestGuard::capture();
     let config =

@@ -168,9 +168,17 @@ impl StdioMcpClient {
         &mut self,
         cancellation: Option<&AtomicBool>,
     ) -> McpResult<JsonValue> {
-        let id = self.next_request_id();
-        self.write_message(&tools_list_request(id))?;
-        self.read_result_with_cancellation(id, cancellation)
+        let result =
+            tool_pages::collect(self.request_timeout, cancellation, |cursor, remaining| {
+                let deadline = Instant::now() + remaining;
+                let id = self.next_request_id();
+                self.write_message(&tool_pages::page_request(id, cursor))?;
+                self.read_result_until(id, cancellation, deadline)
+            });
+        if matches!(result, Err(McpError::Cancelled | McpError::Timeout { .. })) {
+            self.cancel();
+        }
+        result
     }
 
     pub fn call_tool(&mut self, name: &str, arguments: JsonValue) -> McpResult<JsonValue> {
@@ -217,6 +225,16 @@ impl StdioMcpClient {
         cancellation: Option<&AtomicBool>,
     ) -> McpResult<JsonValue> {
         let deadline = Instant::now() + self.request_timeout;
+        self.read_result_until(expected_id, cancellation, deadline)
+            .map(|(value, _)| value)
+    }
+
+    fn read_result_until(
+        &mut self,
+        expected_id: u64,
+        cancellation: Option<&AtomicBool>,
+        deadline: Instant,
+    ) -> McpResult<(JsonValue, usize)> {
         let mut malformed_messages = 0usize;
         loop {
             if cancellation.is_some_and(|token| token.load(Ordering::Acquire)) {
@@ -264,7 +282,7 @@ impl StdioMcpClient {
                 continue;
             }
 
-            let message = match serde_json::from_str::<JsonValue>(&trimmed) {
+            let mut message = match serde_json::from_str::<JsonValue>(&trimmed) {
                 Ok(message) => message,
                 Err(_) => {
                     malformed_messages += 1;
@@ -286,9 +304,13 @@ impl StdioMcpClient {
                 return Err(McpError::JsonRpc(error.clone()));
             }
 
-            return message.get("result").cloned().ok_or_else(|| {
-                McpError::Protocol(format!("MCP response id {expected_id} missing result"))
-            });
+            return message
+                .as_object_mut()
+                .and_then(|object| object.remove("result"))
+                .map(|value| (value, line.len()))
+                .ok_or_else(|| {
+                    McpError::Protocol(format!("MCP response id {expected_id} missing result"))
+                });
         }
     }
 

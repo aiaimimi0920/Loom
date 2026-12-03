@@ -7,6 +7,22 @@ use loom_protocol::{
 
 use super::*;
 
+#[test]
+fn persisted_ed25519_key_and_signature_match_rfc8032_vector_one() {
+    // Public test vector (RFC 8032 section 7.1), not a generated round-trip.
+    let key = SigningKeyDocument {
+        schema_version: 1,
+        key_id: "rfc8032".into(),
+        private_key: "nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A=".into(),
+        public_key: "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=".into(),
+    };
+    let expected =
+        "5VZDAMNgrHKQhuLMgG6CioSHfx645dl02HPgZSJJAVVfuIIVkKM7rMYeOXAc+bRr0lv18FlbviRlUUFDjnoQCw==";
+    assert_eq!(sign_message(&key, b"").unwrap(), expected);
+    verify_message(&key.public_key, b"", expected).unwrap();
+    assert!(verify_message(&key.public_key, b"x", expected).is_err());
+}
+
 fn temp_dir(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!(
         "loom-plugin-security-{name}-{}-{}",

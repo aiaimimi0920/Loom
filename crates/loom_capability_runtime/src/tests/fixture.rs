@@ -2,27 +2,22 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+mod rust_fixture {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-support/rust_fixture.rs"
+    ));
+}
 
 pub(super) fn compile_fixture(root: &Path) -> PathBuf {
     let runtime = root.join("runtime");
     fs::create_dir_all(&runtime).expect("runtime directory");
-    let source = runtime.join("fixture.rs");
     let executable = runtime.join(if cfg!(windows) {
         "fixture.exe"
     } else {
         "fixture"
     });
-    fs::write(&source, FIXTURE_SOURCE).expect("fixture source");
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let status = Command::new(rustc)
-        .arg(&source)
-        .arg("-O")
-        .arg("-o")
-        .arg(&executable)
-        .status()
-        .expect("run rustc");
-    assert!(status.success(), "compile fixture runtime");
+    rust_fixture::compile(FIXTURE_SOURCE, &executable);
     executable
 }
 

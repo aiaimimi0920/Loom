@@ -1,6 +1,6 @@
 mod wall_http {
     use super::*;
-    use ed25519_dalek::{Signer as _, SigningKey};
+    use ed25519_dalek::SigningKey;
 
     include!("wall_image_http.rs");
     include!("wall_live_http.rs");
@@ -50,116 +50,9 @@ mod wall_http {
         (port, ConcurrencyTestFixture::new(tx, server), sessions)
     }
 
-    fn response(raw: String) -> (u16, Value) {
-        let status = raw.split_whitespace().nth(1).unwrap().parse().unwrap();
-        (status, response_json_body(&raw))
-    }
-
-    pub(super) fn admin(port: u16, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
-        response(http_request(
-            port,
-            method,
-            path,
-            body.as_ref().map(Value::to_string).as_deref(),
-        ))
-    }
-
-    pub(super) fn public(port: u16, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
-        response(http_request_without_auth(
-            port,
-            method,
-            path,
-            body.as_ref().map(Value::to_string).as_deref(),
-        ))
-    }
-
-    pub(super) fn device(
-        port: u16,
-        token: &str,
-        method: &str,
-        path: &str,
-        body: Option<Value>,
-    ) -> (u16, Value) {
-        let headers = format!(
-            "Authorization: Device {token}\r\nX-Loom-Device-Nonce: {}\r\n",
-            Uuid::new_v4()
-        );
-        response(http_request_with_extra_headers(
-            port,
-            method,
-            path,
-            body.as_ref().map(Value::to_string).as_deref(),
-            &headers,
-        ))
-    }
-
-    pub(super) fn pair(port: u16, name: &str) -> (String, String) {
-        pair_with_key(port, name, &SigningKey::generate(&mut OsRng))
-    }
-
-    // Retain the same test identity across a real signed session renewal.
-    pub(super) fn pair_with_key(port: u16, name: &str, key: &SigningKey) -> (String, String) {
-        let (status, pending) = public(
-            port,
-            "POST",
-            "/v1/devices/requests",
-            Some(json!({
-                "name": name, "kind": "computer", "address": "127.0.0.1",
-                "publicKey": BASE64.encode(key.verifying_key().to_bytes()),
-            })),
-        );
-        assert_eq!(status, 200);
-        let id = pending["pending"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| entry["name"] == name)
-            .unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        assert_eq!(
-            admin(
-                port,
-                "POST",
-                &format!("/v1/devices/{id}/approve"),
-                Some(json!({}))
-            )
-            .0,
-            200
-        );
-        let (status, session) = issue_session(port, &id, key);
-        assert_eq!(status, 201);
-        (id, session["token"].as_str().unwrap().to_owned())
-    }
-
-    pub(super) fn issue_session(port: u16, id: &str, key: &SigningKey) -> (u16, Value) {
-        let (status, challenge) = public(
-            port,
-            "POST",
-            "/v1/device-sessions/challenges",
-            Some(json!({"deviceId": id})),
-        );
-        if status != 201 {
-            return (status, challenge);
-        }
-        let nonce = Uuid::new_v4().to_string();
-        let message = device_session_signature_message(
-            id,
-            challenge["challengeId"].as_str().unwrap(),
-            challenge["challenge"].as_str().unwrap(),
-            &nonce,
-        );
-        public(
-            port,
-            "POST",
-            "/v1/device-sessions",
-            Some(json!({
-                "deviceId": id, "challengeId": challenge["challengeId"], "clientNonce": nonce,
-                "signature": BASE64.encode(key.sign(message.as_bytes()).to_bytes()),
-            })),
-        )
-    }
+    pub(super) use super::wall_http_client::{
+        admin, device, issue_session, pair, pair_with_key, public, response,
+    };
 
     #[test]
     fn wall_http_authentication_mapping_registration_and_restart_are_real_daemon_paths() {

@@ -8,7 +8,7 @@ fn device_pairing_issues_short_lived_session_rejects_replay_and_revokes_on_disab
         &root,
         DaemonConfig::localhost(0).with_bearer_token("loom-admin-test"),
     );
-    let signing_key = SigningKey::generate(&mut OsRng);
+    let signing_key = SigningKey::from_bytes(&loom_security::os_random_bytes());
     let public_key = BASE64.encode(signing_key.verifying_key().to_bytes());
     let pairing_body = json!({
         "name": "Paired Otter",
@@ -323,6 +323,103 @@ fn initial_surface_recovery_advances_without_skipping_the_first_broadcast() {
         "the reserved recovery cursor must not skip the first real broadcast"
     );
     let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn surface_stream_resumes_after_recovery_without_acknowledging_unsent_history() {
+    let root = tempfile::tempdir().unwrap();
+    let instances = Arc::new(Mutex::new(
+        SurfaceInstanceStore::new(root.path().join("instances.json")).unwrap(),
+    ));
+    {
+        let mut store = instances.lock().unwrap();
+        let instance = store
+            .create(
+                "surface-stream-fixture",
+                "1.0.0",
+                &"a".repeat(64),
+                1,
+                SurfaceInstancePersistence::Persistent,
+                SurfaceInstanceMode::Independent,
+            )
+            .unwrap()
+            .descriptor;
+        let attachment = store
+            .attach(&instance.instance_id, "otter-node:a", "device-a", None)
+            .unwrap();
+        store
+            .put_snapshot(
+                &instance.instance_id,
+                SurfaceSnapshot {
+                    protocol_version: loom_protocol::SURFACE_PROTOCOL_VERSION.into(),
+                    instance_id: instance.instance_id.clone(),
+                    attachment_id: attachment.descriptor.attachment_id,
+                    art_id: instance.art_id,
+                    art_version: instance.art_version,
+                    revision: 1,
+                    runtime: SurfaceRuntimeKind::Declarative,
+                    entry_resource_id: None,
+                    view_id: None,
+                    scene: SurfaceNode {
+                        id: "root".into(),
+                        node_type: "column".into(),
+                        ..SurfaceNode::default()
+                    },
+                    authoritative_state: json!({}),
+                    resources: vec![],
+                    resource_leases: vec![],
+                },
+            )
+            .unwrap();
+    }
+    let bridge = Arc::new(Mutex::new(OtterBridgeRuntime::new(
+        root.path().join("workflows"),
+    )));
+    let hub = bridge.lock().unwrap().broadcast_hub.clone();
+    let history: Vec<_> = (1..=HOOK_BRIDGE_POLL_MAX_MESSAGES)
+        .map(|revision| {
+            json!({
+        "method": SURFACE_EVENT_PATCH, "params": {"deviceId": "device-a", "revision": revision}
+    }).to_string()
+        })
+        .collect();
+    hub.record(&history);
+    let poll = |after: usize| -> Value {
+        let (_, body) = poll_surface_stream(
+            &format!("/v1/surfaces/stream?after={after}&timeoutMs=0"),
+            &bridge,
+            &instances,
+            Some("device-a"),
+        )
+        .unwrap();
+        serde_json::from_str(&body).unwrap()
+    };
+    let first = poll(0);
+    assert_eq!(first["messages"][0]["method"], SURFACE_EVENT_SNAPSHOT);
+    let second = poll(first["next"].as_u64().unwrap() as usize);
+    let revisions: Vec<_> = [&first, &second]
+        .into_iter()
+        .flat_map(|page| page["messages"].as_array().unwrap())
+        .filter_map(|msg| msg["params"]["revision"].as_u64())
+        .collect();
+    assert_eq!(
+        revisions,
+        (1..=HOOK_BRIDGE_POLL_MAX_MESSAGES as u64).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn surface_stream_resets_a_cursor_from_before_daemon_restart() {
+    let hub = OtterBridgeBroadcastHub::new();
+    let (next, reset, entries) = hub.wait_after(100, Duration::ZERO);
+    assert!(reset && entries.is_empty());
+    assert_eq!(next, HOOK_BRIDGE_RECOVERY_CURSOR);
+    hub.record(&[json!({"method": SURFACE_EVENT_PATCH, "params": {"revision": 1}}).to_string()]);
+    let (current, reset, entries) = hub.wait_after(100, Duration::ZERO);
+    assert!(reset);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(current, entries[0].sequence);
+    assert!(!hub.wait_after(current, Duration::ZERO).1);
 }
 
 #[test]

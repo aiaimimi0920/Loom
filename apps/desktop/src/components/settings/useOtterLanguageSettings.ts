@@ -1,8 +1,10 @@
 // Owns bounded polling and receipt tracking, never a persistent language preference.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { uiText } from "../../i18n/index.ts";
+import { startDisplayPolling } from "../../services/displayPolling.ts";
 import { listOtterLocaleDevices, requestOtterLocale } from "../../services/loomApi/otterLocale.ts";
 import type { LoomManagedDevice } from "../../services/loomApi/otterTypes.ts";
+import { selectCanonicalOtterLocaleDevices } from "../../services/managedDeviceGroups.ts";
 import { localeUnavailableReason, observeLocaleRequest, type TrackedLocaleRequest } from "./otterLanguageState.ts";
 
 export function useOtterLanguageSettings(baseUrl: string, online: boolean, active: boolean) {
@@ -25,10 +27,15 @@ export function useOtterLanguageSettings(baseUrl: string, online: boolean, activ
     try {
       const response = await listOtterLocaleDevices(baseUrl);
       if (version !== generation.current || readReceiptVersion !== receiptVersion.current) return;
-      setDevices(response);
+      const canonical = selectCanonicalOtterLocaleDevices(response);
+      setDevices(canonical);
+      setSelectedId(current => {
+        if (current && canonical.some(device => device.id === current)) return current;
+        return canonical.length === 1 ? canonical[0].id : "";
+      });
       setLoadError(null);
       setTracked(current => current
-        ? observeLocaleRequest(current, response.find(device => device.id === current.deviceId)?.locale, performance.now())
+        ? observeLocaleRequest(current, canonical.find(device => device.id === current.deviceId)?.locale, performance.now())
         : null);
     } catch (error) {
       if (version === generation.current) {
@@ -50,13 +57,13 @@ export function useOtterLanguageSettings(baseUrl: string, online: boolean, activ
     setSubmitError(null);
     setLoading(active && online);
     void refresh();
-    const timer = active && online ? window.setInterval(() => {
+    const stop = active && online ? startDisplayPolling(() => {
       setTracked(current => current ? observeLocaleRequest(current, null, performance.now()) : null);
       void refresh();
     }, 2000) : undefined;
     return () => {
       generation.current += 1;
-      window.clearInterval(timer);
+      stop?.();
     };
   }, [active, online, refresh]);
 

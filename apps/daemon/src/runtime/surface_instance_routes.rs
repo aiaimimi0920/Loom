@@ -54,13 +54,18 @@ fn surface_resource_store_error(error: SurfaceResourceStoreError) -> Result<(u16
 }
 
 fn list_surface_instances(surface_instances: &SharedSurfaceInstanceStore) -> Result<(u16, String)> {
+    #[derive(serde::Serialize)]
+    struct Response<'a> {
+        instances: Vec<&'a SurfaceInstanceRecord>,
+    }
+
     let store = surface_instances
         .lock()
         .map_err(|_| anyhow::anyhow!("Surface instance store is unavailable"))?;
-    Ok((
-        200,
-        serde_json::to_string(&json!({ "instances": store.list() }))?,
-    ))
+    let response = Response {
+        instances: store.records().collect(),
+    };
+    Ok((200, serde_json::to_string(&response)?))
 }
 
 fn get_surface_instance(
@@ -202,12 +207,18 @@ fn create_surface_instance(
         if let Some(existing) =
             store.find_shared(&qualified_art_id, version, digest, &request.persistence)
         {
+            #[derive(Serialize)]
+            struct ReusedInstance {
+                reused: bool,
+                instance: SurfaceInstanceRecord,
+            }
+            drop(store);
             return Ok((
                 200,
-                serde_json::to_string(&json!({
-                    "reused": true,
-                    "instance": existing,
-                }))?,
+                serde_json::to_string(&ReusedInstance {
+                    reused: true,
+                    instance: existing,
+                })?,
             ));
         }
     }

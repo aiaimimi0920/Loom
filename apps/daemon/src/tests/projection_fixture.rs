@@ -53,7 +53,7 @@ struct Identity {
 }
 impl Identity {
     fn pair(port: u16, name: &str) -> Self {
-        let key = SigningKey::generate(&mut OsRng);
+        let key = SigningKey::from_bytes(&loom_security::os_random_bytes());
         let (status, pending) = public(
             port,
             "/v1/devices/requests",

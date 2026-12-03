@@ -2,7 +2,6 @@ use anyhow::{Context, Result};
 use loom_daemon::{
     daemon_help_text, daemon_version_text, default_run_store_path, DaemonConfig, LoomDaemon,
 };
-use std::sync::mpsc;
 
 #[cfg(windows)]
 use std::sync::OnceLock;
@@ -16,7 +15,7 @@ use windows_sys::Win32::System::Console::{
 };
 
 #[cfg(windows)]
-static SHUTDOWN_SENDER: OnceLock<mpsc::Sender<()>> = OnceLock::new();
+static SHUTDOWN: OnceLock<loom_daemon::DaemonShutdown> = OnceLock::new();
 
 #[cfg(windows)]
 unsafe extern "system" fn console_control_handler(control_type: u32) -> i32 {
@@ -30,16 +29,16 @@ unsafe extern "system" fn console_control_handler(control_type: u32) -> i32 {
     ) {
         return FALSE;
     }
-    if let Some(sender) = SHUTDOWN_SENDER.get() {
-        let _ = sender.send(());
+    if let Some(signal) = SHUTDOWN.get() {
+        let _ = signal.request();
     }
     TRUE
 }
 
 #[cfg(windows)]
-fn install_shutdown_handler(sender: mpsc::Sender<()>) -> Result<()> {
-    SHUTDOWN_SENDER
-        .set(sender)
+fn install_shutdown_handler(signal: loom_daemon::DaemonShutdown) -> Result<()> {
+    SHUTDOWN
+        .set(signal)
         .map_err(|_| anyhow::anyhow!("Loom daemon shutdown handler was already installed"))?;
     let registered = unsafe { SetConsoleCtrlHandler(Some(console_control_handler), TRUE) };
     if registered == 0 {
@@ -52,7 +51,7 @@ fn install_shutdown_handler(sender: mpsc::Sender<()>) -> Result<()> {
 }
 
 #[cfg(not(windows))]
-fn install_shutdown_handler(_sender: mpsc::Sender<()>) -> Result<()> {
+fn install_shutdown_handler(_signal: loom_daemon::DaemonShutdown) -> Result<()> {
     Ok(())
 }
 
@@ -76,6 +75,7 @@ fn main() -> Result<()> {
         .with_tls_termination_from_env()
         .with_lan_management_from_env()
         .with_management_ui_from_env()
+        .with_local_display_discovery_from_env()
         .with_ai_gateway_from_env()?
         .with_request_executor_from_env()?
         .with_sqlite_run_store(default_run_store_path());
@@ -89,9 +89,8 @@ fn main() -> Result<()> {
             config = config.with_manifest_dir(manifest_dir);
         }
     }
-    let (shutdown_tx, shutdown_rx) = mpsc::channel();
-    install_shutdown_handler(shutdown_tx)?;
     let daemon = LoomDaemon::bind(config)?;
+    install_shutdown_handler(daemon.shutdown_handle())?;
     let address = daemon.local_addr()?;
     loom_daemon::runtime_log_info(format!(
         "loom-daemon {} listening on http://{}",
@@ -99,7 +98,7 @@ fn main() -> Result<()> {
         address
     ));
 
-    let result = daemon.serve_until(shutdown_rx);
+    let result = daemon.serve();
     loom_daemon::shutdown_download_engine();
     result?;
     Ok(())

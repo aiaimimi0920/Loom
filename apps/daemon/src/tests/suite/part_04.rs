@@ -171,6 +171,8 @@ fn remote_art_store_catalog_preserves_platform_global_ids() {
 
 #[test]
 fn publish_route_rejects_arts_that_are_not_locally_authored() {
+    let _guard = lock_ignoring_poison(&ENV_LOCK);
+    let _store = TestEnvOverride::new("LOOM_ART_STORE_URL", None);
     let root = unique_temp_dir("publish-ownership");
     let tools = ToolRegistry::new(root.join("tools"));
     let execution = || ToolExecution::CloudApi {
@@ -224,10 +226,11 @@ fn publish_route_rejects_arts_that_are_not_locally_authored() {
     }));
     tools.save_tool(local).unwrap();
     let (status, body) = publish_art_to_store(r#"{"artId":"local-art"}"#, &tools, &root).unwrap();
-    assert_eq!(status, 400);
+    // Local ownership passes; publishing to Trove still requires an NAccount.
+    assert_eq!(status, 401);
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap()["error"]["code"],
-        "art_store_not_configured"
+        "naccount_signed_out"
     );
     fs::remove_dir_all(root).ok();
 }
@@ -261,127 +264,6 @@ fn platform_global_art_ids_are_applied_as_daemon_managed_metadata() {
             .and_then(Value::as_str)),
         Some("NA40000000000")
     );
-}
-
-fn framework_package_zip(id: &str, version: &str) -> Vec<u8> {
-    let command = match id {
-        "process" => "runtime/loom-framework-process.exe",
-        "cloud_api" => "runtime/loom-framework-cloud-api.exe",
-        "mcp" => "runtime/loom-framework-mcp.exe",
-        "workflow" => "runtime/loom-framework-workflow.exe",
-        other => panic!("unsupported test framework: {other}"),
-    };
-    let manifest = serde_json::json!({
-        "id": id,
-        "name": format!("{id} daemon test framework"),
-        "description": "daemon framework package test",
-        "version": version,
-        "publisher": { "id": "publisher.test", "name": "Publisher Test" },
-        "protocolVersion": "loom.framework.v1",
-        "platforms": ["windows-x64"],
-        "entry": {
-            "kind": "process",
-            "command": command,
-            "args": ["--stdio"],
-            "processModel": "per_execution"
-        },
-        "permissions": ["process.spawn"],
-        "artExecution": {
-            "requestSchema": "loom.art.execute.v1",
-            "responseSchema": "loom.art.result.v1"
-        }
-    });
-    let mut bytes = Vec::new();
-    {
-        let mut writer = zip::ZipWriter::new(Cursor::new(&mut bytes));
-        let options: zip::write::SimpleFileOptions = zip::write::FileOptions::default();
-        writer
-            .start_file("framework.manifest.json", options)
-            .expect("manifest entry");
-        writer
-            .write_all(serde_json::to_string(&manifest).unwrap().as_bytes())
-            .expect("manifest bytes");
-        writer.start_file(command, options).expect("runtime entry");
-        writer
-            .write_all(b"MZ-test-framework")
-            .expect("runtime bytes");
-        writer.finish().expect("finish package");
-    }
-    bytes
-}
-
-/// The same package as `framework_package_zip`, signed with `key`.
-///
-/// A framework package is checked against the trust policy on every readiness probe, not only
-/// when it is installed, so a test that persists a strict policy needs a framework whose
-/// signature satisfies it — otherwise the framework install itself is refused and no Art can
-/// run.
-fn signed_framework_package_zip(
-    id: &str,
-    version: &str,
-    key: &loom_plugin_security::SigningKeyDocument,
-) -> Vec<u8> {
-    let command = match id {
-        "process" => "runtime/loom-framework-process.exe",
-        "cloud_api" => "runtime/loom-framework-cloud-api.exe",
-        "mcp" => "runtime/loom-framework-mcp.exe",
-        "workflow" => "runtime/loom-framework-workflow.exe",
-        other => panic!("unsupported test framework: {other}"),
-    };
-    let package = unique_temp_dir("signed-framework-package");
-    fs::create_dir_all(package.join("runtime")).expect("package directory");
-    let manifest = serde_json::json!({
-        "id": id,
-        "name": format!("{id} daemon test framework"),
-        "description": "daemon framework package test",
-        "version": version,
-        "publisher": {
-            "id": "publisher.test",
-            "name": "Publisher Test",
-            "keyId": key.key_id.clone()
-        },
-        "signature": {
-            "algorithm": "ed25519",
-            "keyId": key.key_id.clone(),
-            "file": "signature.json"
-        },
-        "protocolVersion": "loom.framework.v1",
-        "platforms": ["windows-x64"],
-        "entry": {
-            "kind": "process",
-            "command": command,
-            "args": ["--stdio"],
-            "processModel": "per_execution"
-        },
-        "permissions": ["process.spawn"],
-        "artExecution": {
-            "requestSchema": "loom.art.execute.v1",
-            "responseSchema": "loom.art.result.v1"
-        }
-    });
-    fs::write(
-        package.join("framework.manifest.json"),
-        serde_json::to_vec_pretty(&manifest).expect("manifest bytes"),
-    )
-    .expect("write manifest");
-    fs::write(package.join(command), b"MZ-test-framework").expect("write runtime entry");
-    loom_plugin_security::sign_package(&package, "signature.json", key)
-        .expect("sign framework package");
-
-    let mut bytes = Vec::new();
-    {
-        let mut writer = zip::ZipWriter::new(Cursor::new(&mut bytes));
-        let options: zip::write::SimpleFileOptions = zip::write::FileOptions::default();
-        for relative in ["framework.manifest.json", command, "signature.json"] {
-            writer.start_file(relative, options).expect("package entry");
-            writer
-                .write_all(&fs::read(package.join(relative)).expect("package file"))
-                .expect("package bytes");
-        }
-        writer.finish().expect("finish package");
-    }
-    fs::remove_dir_all(&package).ok();
-    bytes
 }
 
 fn mcp_server_package_zip() -> Vec<u8> {

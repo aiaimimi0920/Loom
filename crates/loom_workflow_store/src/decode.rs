@@ -87,7 +87,14 @@ pub fn workflow_yaml_to_graph_json(yaml: &str) -> WorkflowStoreResult<JsonValue>
 
                 let json_value = serde_json::to_value(value).unwrap_or(JsonValue::Null);
                 if let Some(raw) = value.as_str() {
-                    if let Some((source_node, source_handle)) = parse_workflow_output_reference(raw)
+                    let needs = yaml_node
+                        .get("needs")
+                        .and_then(YamlValue::as_sequence)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(YamlValue::as_str);
+                    if let Some((source_node, source_handle)) =
+                        parse_workflow_output_reference(raw, needs)
                     {
                         edges.push(serde_json::json!({
                             "id": format!("e-{source_node}-{source_handle}-{node_id}-{target_handle}"),

@@ -1,4 +1,18 @@
 // Surface recovery filtering, subscriber channels, and route/tool error mapping.
+fn surface_snapshot_message(
+    hook_node_id: &str,
+    generation: u64,
+    snapshot: &impl Serialize,
+) -> serde_json::Result<Value> {
+    let mut message = json!({
+        "method": SURFACE_EVENT_SNAPSHOT,
+        "params": {"hookNodeId": hook_node_id, "generation": generation},
+    });
+    // Disk-backed fields may fail during serialization; json!(snapshot) would panic.
+    message["params"]["snapshot"] = serde_json::to_value(snapshot)?;
+    Ok(message)
+}
+
 fn surface_snapshot_recovery_messages_for_device(
     surface_instances: &SharedSurfaceInstanceStore,
     authenticated_device_id: Option<&str>,
@@ -6,13 +20,15 @@ fn surface_snapshot_recovery_messages_for_device(
     let Ok(store) = surface_instances.lock() else {
         return Vec::new();
     };
-    let mut latest_by_binding =
-        BTreeMap::<(String, String), (u64, String, u64, SurfaceSnapshot)>::new();
-    for instance in store.list() {
-        let instance_id = instance.descriptor.instance_id.clone();
+    let mut latest_by_binding = BTreeMap::<(&str, &str), (u64, &str, u64, _)>::new();
+    let mut confirmations = Vec::new();
+    for instance in store.records() {
+        let instance_id = instance.descriptor.instance_id.as_str();
         let generation = instance.descriptor.generation;
-        for attachment in instance.attachments.into_values() {
-            if attachment.ephemeral || attachment.lifecycle == loom_protocol::SurfaceLifecycleState::Disposed {
+        for attachment in instance.attachments.values() {
+            if attachment.ephemeral
+                || attachment.lifecycle == loom_protocol::SurfaceLifecycleState::Disposed
+            {
                 continue;
             }
             if authenticated_device_id
@@ -20,68 +36,70 @@ fn surface_snapshot_recovery_messages_for_device(
             {
                 continue;
             }
-            let Some(snapshot) = attachment.snapshot else {
+            let Some(snapshot) = attachment.snapshot.as_ref() else {
                 continue;
             };
             let key = (
-                attachment.descriptor.device_id,
-                attachment.descriptor.hook_node_id,
+                attachment.descriptor.device_id.as_str(),
+                attachment.descriptor.hook_node_id.as_str(),
             );
             let replace = match latest_by_binding.get(&key) {
                 Some((created_at_ms, existing_instance_id, _, _)) => {
-                    (instance.created_at_ms, instance_id.as_str())
-                        > (*created_at_ms, existing_instance_id.as_str())
+                    (instance.created_at_ms, instance_id) > (*created_at_ms, *existing_instance_id)
                 }
                 None => true,
             };
             if replace {
                 latest_by_binding.insert(
                     key,
-                    (
-                        instance.created_at_ms,
-                        instance_id.clone(),
-                        generation,
-                        snapshot,
-                    ),
+                    (instance.created_at_ms, instance_id, generation, snapshot),
                 );
             }
         }
+        confirmations.extend(
+            instance
+                .pending_confirmations
+                .values()
+                .filter_map(|pending| {
+                    let confirmation = &pending.request;
+                    if authenticated_device_id.is_some_and(|id| id != confirmation.device_id)
+                        || instance
+                            .attachments
+                            .get(&confirmation.attachment_id)
+                            .is_none_or(|attachment| attachment.ephemeral)
+                    {
+                        return None;
+                    }
+                    serde_json::to_string(&json!({
+                        "method": SURFACE_EVENT_CONFIRMATION_REQUEST,
+                        "params": confirmation,
+                    }))
+                    .ok()
+                }),
+        );
     }
-    let mut messages = latest_by_binding
+    // Keep only selected snapshots alive outside the store lock during payload reads.
+    let winners: Vec<_> = latest_by_binding
         .into_iter()
-        .filter_map(
-            |((_device_id, hook_node_id), (_created_at_ms, _instance_id, generation, snapshot))| {
-                serde_json::to_string(&json!({
-                    "method": SURFACE_EVENT_SNAPSHOT,
-                    "params": {
-                        "hookNodeId": hook_node_id,
-                        "snapshot": snapshot,
-                        "generation": generation,
-                    },
-                }))
-                .ok()
-            },
-        )
+        .map(|((_, node), (_, _, generation, snapshot))| {
+            (node.to_owned(), generation, snapshot.clone())
+        })
+        .collect();
+    drop(store);
+    let mut messages = winners
+        .into_iter()
+        .filter_map(|(hook_node_id, generation, snapshot)| {
+            let message = surface_snapshot_message(&hook_node_id, generation, &snapshot)
+                .map_err(|error| {
+                    runtime_log_warn(format!(
+                        "loom Surface recovery snapshot could not be read: {error}"
+                    ))
+                })
+                .ok()?;
+            serde_json::to_string(&message).ok()
+        })
         .collect::<Vec<_>>();
-    messages.extend(
-        store
-            .pending_confirmations()
-            .into_iter()
-            .filter_map(|confirmation| {
-                if store.get(&confirmation.instance_id).and_then(|instance| instance.attachments.get(&confirmation.attachment_id).cloned())
-                    .is_none_or(|attachment| attachment.ephemeral) { return None; }
-                if authenticated_device_id
-                    .is_some_and(|device_id| confirmation.device_id != device_id)
-                {
-                    return None;
-                }
-                serde_json::to_string(&json!({
-                    "method": SURFACE_EVENT_CONFIRMATION_REQUEST,
-                    "params": confirmation,
-                }))
-                .ok()
-            }),
-    );
+    messages.extend(confirmations);
     messages
 }
 
@@ -101,16 +119,17 @@ fn surface_message_visible_to_device(
     };
     let attachment_matches = |instance_id: &str, attachment_id: &str| {
         store
-            .get(instance_id)
-            .and_then(|instance| instance.attachments.get(attachment_id).cloned())
-            .is_some_and(|attachment| !attachment.ephemeral && attachment.descriptor.device_id == device_id)
+            .record(instance_id)
+            .and_then(|instance| instance.attachments.get(attachment_id))
+            .is_some_and(|attachment| {
+                !attachment.ephemeral && attachment.descriptor.device_id == device_id
+            })
     };
     let instance_matches = |instance_id: &str| {
-        store.get(instance_id).is_some_and(|instance| {
-            instance
-                .attachments
-                .values()
-                .any(|attachment| !attachment.ephemeral && attachment.descriptor.device_id == device_id)
+        store.record(instance_id).is_some_and(|instance| {
+            instance.attachments.values().any(|attachment| {
+                !attachment.ephemeral && attachment.descriptor.device_id == device_id
+            })
         })
     };
 

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Notice } from "@neuro/ui";
+import { Button } from "@neuro/ui";
 import { useUiText } from "../../i18n/index.ts";
 import { uploadWallImage, WALL_IMAGE_ACCEPT } from "../../services/loomApi/wallImages.ts";
 import type { WallSourceOption } from "../../services/loomApi/wallTypes.ts";
+import { pushAppToast } from "../feedback/AppFeedback.tsx";
 
 export function WallImageImport({
   baseUrl,
@@ -14,7 +15,6 @@ export function WallImageImport({
   const { t } = useUiText();
   const filePicker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const generation = useRef(0);
   const uploading = useRef(false);
   useEffect(
@@ -27,14 +27,16 @@ export function WallImageImport({
     if (uploading.current) return;
     uploading.current = true;
     setBusy(true);
-    setError("");
     const ticket = generation.current;
     try {
       const source = await uploadWallImage(baseUrl, file);
       if (ticket === generation.current) onImported(source);
     } catch (error) {
       if (ticket === generation.current)
-        setError(error instanceof Error ? error.message : t("devices.wall.image.error.uploadFailed"));
+        pushAppToast({
+          level: "error",
+          text: error instanceof Error ? error.message : t("devices.wall.image.error.uploadFailed"),
+        });
     } finally {
       uploading.current = false;
       if (ticket === generation.current) setBusy(false);
@@ -46,7 +48,6 @@ export function WallImageImport({
         <Button loading={busy} onClick={() => filePicker.current?.click()}>
           {t("devices.wall.image.importAction")}
         </Button>
-        <Badge>{t("devices.wall.image.maxSizeBadge")}</Badge>
         <input
           ref={filePicker}
           hidden
@@ -60,8 +61,6 @@ export function WallImageImport({
           }}
         />
       </div>
-      <Notice tone="info">{t("devices.wall.image.limitsNotice")}</Notice>
-      {error && <Notice tone="danger">{error}</Notice>}
     </div>
   );
 }

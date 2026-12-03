@@ -35,6 +35,8 @@ jobs:
     name: Build and publish Loom release
     needs: dependency-security
     runs-on: windows-latest
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     defaults:
       run:
         working-directory: Project/Loom
@@ -58,6 +60,10 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: |
+            nas_home/NeuroDesign/package-lock.json
+            Project/Loom/apps/desktop/package-lock.json
 
       - name: Setup npm
         run: npm install --global npm@11.21.1 --no-audit --no-fund
@@ -68,9 +74,11 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
+          shared-key: release-windows
           workspaces: |
             Project/Loom -> target
             Project/Loom/apps/desktop/src-tauri -> target
+            Project/Loom/framework-packages/runtime-host -> target
 
       - name: Resolve and validate release tag
         shell: powershell
@@ -121,9 +129,21 @@ jobs:
               "-VersionId", $env:LOOM_TAG, "-OutputRoot", ".\release\Loom", "-RequireCleanSource"
             )
 
+      - name: Checkout optional plugin smoke fixtures
+        uses: ./Project/Loom/.github/actions/checkout-plugin-fixtures
+        with:
+          path: Project/loom-plugin
+
       - name: Build authenticated native smoke probe
         shell: powershell
         run: cargo build --locked -p loom_local_channel --example bridge_probe
+
+      - name: Build optional runtime frameworks outside the desktop candidate
+        shell: powershell
+        run: |
+          $root = ".\release\Loom\optional-frameworks-$env:LOOM_TAG"
+          & .\scripts\Build-LoomArtFrameworkPackages.ps1 -OutputRoot $root
+          & .\scripts\tests\Test-ArtFrameworkPackageContract.ps1 -ArtifactRoot $root
 
       - name: Verify and smoke standalone Loom release
         shell: powershell
@@ -134,8 +154,16 @@ jobs:
             -Executable "powershell" `
             -CommandArguments @(
               "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\scripts\verify-release.ps1",
-              "-PackageDir", ".\release\Loom\$env:LOOM_TAG", "-RunSmoke", "-RequireCleanSource"
+              "-PackageDir", ".\release\Loom\$env:LOOM_TAG", "-RunSmoke", "-RunOptionalPluginSmoke",
+              "-FrameworkArtifactRoot", ".\release\Loom\optional-frameworks-$env:LOOM_TAG", "-RequireCleanSource"
             )
+
+      - name: Retain optional framework packages for separate store distribution
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: optional-frameworks-${{ env.LOOM_TAG }}-windows-x64
+          path: Project/Loom/release/Loom/optional-frameworks-${{ env.LOOM_TAG }}/
+          if-no-files-found: error
 
       - name: Attest release build provenance
         uses: actions/attest-build-provenance@v2

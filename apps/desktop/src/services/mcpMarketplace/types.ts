@@ -1,5 +1,7 @@
 // Defines marketplace view models and the upstream Registry response shape.
 
+import type { CloudPublication } from "../cloudCatalog.ts";
+
 export type McpMarketCategory =
   | "Search"
   | "Web"
@@ -24,7 +26,8 @@ export interface McpMarketServer {
   headers: Record<string, string>;
   sourceUrl: string;
   sourceLabel: string;
-  sourceKind: "registry" | "curated";
+  sourceKind: "registry" | "curated" | "trove";
+  cloudPublication?: CloudPublication;
   installSource: {
     registry: "npm" | "pypi" | "oci" | "remote";
     packageName: string;

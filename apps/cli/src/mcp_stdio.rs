@@ -9,6 +9,8 @@ use anyhow::{anyhow, bail, Context, Result};
 use crate::{parse_http_url, MAX_CLI_RESPONSE_BYTES};
 
 const MCP_STDIO_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+// /mcp uses the daemon's ordinary 1 MiB request-body limit.
+const MAX_MCP_STDIO_BODY_BYTES: usize = 1024 * 1024;
 
 pub(crate) fn run_mcp_stdio_bridge<R, W>(
     reader: R,
@@ -20,25 +22,52 @@ where
     R: Read,
     W: Write,
 {
-    let buffered = BufReader::new(reader);
-    for line_result in buffered.lines() {
-        let raw_line = line_result.context("read MCP stdio line")?;
-        let trimmed = raw_line.trim_start_matches('\u{feff}').trim();
+    let mut buffered = BufReader::new(reader);
+    let mut line = Vec::new();
+    while let Some(trimmed) = read_mcp_line(&mut buffered, &mut line)? {
         if trimmed.is_empty() {
             continue;
         }
         let (status, response_body) =
             post_mcp_jsonrpc(daemon_url, bearer_token, trimmed.as_bytes())?;
-        if status == 202 || response_body.trim().is_empty() {
-            continue;
-        }
         if !(200..300).contains(&status) {
             bail!("Loom /mcp returned HTTP {status}: {response_body}");
+        }
+        if status == 202 || response_body.trim().is_empty() {
+            continue;
         }
         writeln!(writer, "{}", response_body.trim())?;
         writer.flush()?;
     }
     Ok(())
+}
+
+fn read_mcp_line<'a>(
+    reader: &mut impl BufRead,
+    buffer: &'a mut Vec<u8>,
+) -> Result<Option<&'a str>> {
+    buffer.clear();
+    // Allow an optional UTF-8 BOM and CRLF without charging them to the JSON body.
+    let read = reader
+        .take((MAX_MCP_STDIO_BODY_BYTES + 5) as u64)
+        .read_until(b'\n', buffer)
+        .context("read MCP stdio line")?;
+    if read == 0 {
+        return Ok(None);
+    }
+    let line = buffer.strip_prefix(b"\xef\xbb\xbf").unwrap_or(buffer);
+    let line = line
+        .strip_suffix(b"\r\n")
+        .or_else(|| line.strip_suffix(b"\n"))
+        .unwrap_or(line);
+    if line.len() > MAX_MCP_STDIO_BODY_BYTES {
+        bail!("MCP stdio request exceeded {MAX_MCP_STDIO_BODY_BYTES} bytes");
+    }
+    Ok(Some(
+        std::str::from_utf8(line)
+            .context("MCP stdio line is not UTF-8")?
+            .trim(),
+    ))
 }
 
 fn post_mcp_jsonrpc(
@@ -96,6 +125,54 @@ mod tests {
     use std::io::Cursor;
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn mcp_stdio_size_limit_excludes_bom_and_crlf_and_preserves_a_final_line() {
+        let payload = "x".repeat(MAX_MCP_STDIO_BODY_BYTES);
+        let mut input = Cursor::new(format!("\u{feff}{payload}\r\nlast"));
+        let mut line = Vec::new();
+        assert_eq!(
+            read_mcp_line(&mut input, &mut line).unwrap(),
+            Some(payload.as_str())
+        );
+        assert_eq!(read_mcp_line(&mut input, &mut line).unwrap(), Some("last"));
+        assert_eq!(read_mcp_line(&mut input, &mut line).unwrap(), None);
+        let mut over = Cursor::new(format!("{payload}x"));
+        assert!(read_mcp_line(&mut over, &mut line)
+            .unwrap_err()
+            .to_string()
+            .contains("exceeded"));
+    }
+
+    #[test]
+    fn mcp_stdio_does_not_ignore_an_empty_http_error_response() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let fixture = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&socket);
+            let mut header = String::new();
+            loop {
+                header.clear();
+                assert!(reader.read_line(&mut header).unwrap() > 0);
+                if header == "\r\n" {
+                    break;
+                }
+            }
+            reader.read_exact(&mut [0; 2]).unwrap();
+            write!(socket, "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        });
+        let mut out = Vec::new();
+        let result = run_mcp_stdio_bridge(
+            Cursor::new(b"{}\n"),
+            &mut out,
+            &format!("http://{addr}"),
+            None,
+        );
+        fixture.join().unwrap();
+        assert!(result.unwrap_err().to_string().contains("HTTP 503"));
+        assert!(out.is_empty());
+    }
 
     #[test]
     fn mcp_stdio_forwards_jsonrpc_and_skips_202_notifications() {

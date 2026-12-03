@@ -1,0 +1,470 @@
+/* Owns the bottom-left Account rail entry, NAccount identity bar, and Master-Detail Hosted Vault UI. */
+
+.rail-account-divider {
+  margin-top: 4px;
+  border-top: 1px solid var(--loom-theme-line);
+  padding-top: 6px;
+}
+
+.rail-account-avatar-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rail-account-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.rail-account-avatar {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--loom-theme-accent) 22%, var(--loom-theme-control));
+  border: 1px solid color-mix(in srgb, var(--loom-theme-accent) 45%, var(--loom-theme-line));
+  color: var(--loom-theme-text);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.rail-account-avatar__img,
+.account-identity-card__avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.rail-account-online-dot,
+.account-identity-card__online-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  border: 1.5px solid var(--loom-theme-rail);
+}
+
+.account-workspace__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.account-identity-card {
+  padding: 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.account-identity-card__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  flex-wrap: wrap;
+}
+
+.account-identity-card__person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.account-identity-card__avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.account-identity-card__avatar {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--loom-theme-accent) 20%, var(--loom-theme-control));
+  border: 1px solid color-mix(in srgb, var(--loom-theme-accent) 45%, var(--loom-theme-line));
+  color: var(--loom-theme-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.account-identity-card__avatar--placeholder {
+  width: 28px;
+  height: 28px;
+  background: var(--loom-theme-control);
+  border-color: var(--loom-theme-line);
+  color: var(--loom-theme-muted);
+}
+
+.account-identity-card__online-dot {
+  width: 8px;
+  height: 8px;
+  border-color: var(--loom-theme-panel);
+}
+
+.account-identity-card__inline {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.account-identity-card__email {
+  font-size: 0.74rem;
+  color: var(--loom-theme-muted);
+}
+
+.account-identity-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hosted-vault-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+  flex-wrap: wrap;
+}
+
+.hosted-vault-card__header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.hosted-vault-card__header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.neuro-root .hosted-vault-filter-tabs,
+.neuro-root .hosted-vault-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 0;
+}
+
+.neuro-root .hosted-vault-filter-tabs > .n-tab,
+.neuro-root .hosted-vault-mode-tabs > .n-tab {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.neuro-root .hosted-vault-filter-tabs > .n-tab[data-state="active"],
+.neuro-root .hosted-vault-mode-tabs > .n-tab[data-state="active"] {
+  background: color-mix(in srgb, var(--loom-theme-accent) 14%, var(--loom-theme-panel));
+  border-color: color-mix(in srgb, var(--loom-theme-accent) 48%, var(--loom-theme-line));
+  color: var(--loom-theme-text);
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.hosted-vault-card__search {
+  width: min(200px, 100%);
+}
+
+.hosted-vault-card__banner {
+  padding: 10px 16px 0;
+}
+
+.hosted-vault-card__empty {
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--loom-theme-muted);
+  font-size: 0.76rem;
+}
+
+.hosted-vault-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.hosted-vault-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+  flex-wrap: wrap;
+}
+
+.hosted-vault-row:last-child {
+  border-bottom: 0;
+}
+
+.hosted-vault-row__main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.hosted-vault-row__icon,
+.hosted-vault-dialog__banner-icon {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  align-items: center;
+  justify-content: center;
+  background: var(--loom-theme-control);
+  border: 1px solid var(--loom-theme-line);
+  flex-shrink: 0;
+}
+
+.hosted-platform-svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+
+.hosted-platform-svg--feishu { color: #00d6b9; }
+.hosted-platform-svg--dingtalk { color: #1677ff; }
+.hosted-platform-svg--wecom { color: #2bad13; }
+.hosted-platform-svg--yuque { color: #25b864; }
+.hosted-platform-svg--slack { color: #e01e5a; }
+.hosted-platform-svg--email { color: #60a5fa; }
+.hosted-platform-svg--google { color: #4285f4; }
+.hosted-platform-svg--gitlab { color: #fc6d26; }
+.hosted-platform-svg--gitee { color: #c71d23; }
+.hosted-platform-svg--jira { color: #2684ff; }
+.hosted-platform-svg--linear { color: #818cf8; }
+.hosted-platform-svg--cloudflare { color: #f6821f; }
+.hosted-platform-svg--aws { color: #ff9900; }
+.hosted-platform-svg--aliyun { color: #ff6a00; }
+.hosted-platform-svg--bilibili { color: #fb7299; }
+.hosted-platform-svg--openai { color: #10a37f; }
+
+.hosted-vault-row__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.hosted-vault-row__hint {
+  font-family: var(--n-mono);
+  font-size: 0.72rem;
+  color: var(--loom-theme-muted);
+}
+
+.hosted-vault-row__controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.neuro-root .n-dialog.hosted-vault-dialog {
+  width: min(620px, calc(100vw - 32px));
+  max-width: 620px;
+}
+
+.hosted-vault-dialog__split {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 14px;
+  min-height: 320px;
+  max-height: min(420px, 64vh);
+}
+
+.hosted-vault-dialog__sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--loom-theme-line);
+  padding-right: 10px;
+  gap: 8px;
+}
+
+.hosted-vault-dialog__directory {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+
+.hosted-vault-dialog__group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hosted-vault-dialog__group-title {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--loom-theme-muted);
+  padding: 2px 6px;
+}
+
+.n-navigation-item.hosted-vault-dialog__platform-item {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 8px;
+  gap: 8px;
+  font-size: 0.76rem;
+}
+
+.hosted-vault-dialog__platform-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+}
+
+.hosted-vault-dialog__platform-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hosted-vault-dialog__custom-pin {
+  border-top: 1px solid var(--loom-theme-line);
+  padding-top: 6px;
+}
+
+.hosted-vault-dialog__empty-dir {
+  font-size: 0.74rem;
+  color: var(--loom-theme-muted);
+  padding: 8px 6px;
+}
+
+.hosted-vault-dialog__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.hosted-vault-dialog__platform-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
+.hosted-vault-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hosted-vault-field > span {
+  font-size: 0.74rem;
+  color: var(--loom-theme-muted);
+}
+
+.hosted-vault-dialog__row-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.hosted-vault-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.unified-secret-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.unified-secret-field__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.unified-secret-field__label {
+  font-family: var(--n-mono);
+  font-size: 0.75rem;
+  color: var(--loom-theme-muted);
+}
+
+.unified-secret-field__modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.neuro-root .n-button.unified-secret-field__pill {
+  min-height: 24px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--loom-theme-muted);
+  box-shadow: none;
+}
+
+.neuro-root .n-button.unified-secret-field__pill--active {
+  background: color-mix(in srgb, var(--loom-theme-accent) 14%, var(--loom-theme-panel));
+  border-color: color-mix(in srgb, var(--loom-theme-accent) 48%, var(--loom-theme-line));
+  color: var(--loom-theme-text);
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .hosted-vault-dialog__split,
+  .hosted-vault-dialog__row-2col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

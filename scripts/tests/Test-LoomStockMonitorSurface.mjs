@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const defaultSurfacePath = path.resolve(
-  scriptDirectory,
-  "../../art-packages/samples/stock-monitor/surface/main.js",
+  process.env.LOOM_PLUGIN_SOURCE_ROOT || path.resolve(scriptDirectory, "../../../loom-plugin"),
+  "art/stock-monitor/surface/main.js",
 );
 const surfacePath = path.resolve(process.argv[2] || defaultSurfacePath);
 const packageRoot = path.dirname(path.dirname(surfacePath));

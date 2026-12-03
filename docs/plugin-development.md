@@ -12,8 +12,8 @@ Download `Loom-Plugin-SDK-<version>-windows-x64.zip`. It contains:
 - `protocol/README.md`;
 - public v1 JSON Schemas, including capability package/runtime/extension;
 - the clean-host capability conformance harness under `scripts/`;
-- Rust, TypeScript, and Python capability templates plus a fake host under `sdk/capability/`;
-- signing, security, permission, migration, and provenance documentation.
+- Rust, TypeScript, and Python capability templates plus a fake host under `sdk/capability/`, and `loom.surface.v1` authoring declarations under `sdk/surface/`;
+- development, security/permission/trust, and provenance documentation (`docs/plugin-development.md`, `docs/plugin-security.md`, and `docs/release-provenance.md`).
 
 ## Create a framework
 
@@ -136,18 +136,16 @@ Commands, PowerShell and Python Arts use the process framework; adding a third-p
 Art does not require an Art-ID execution branch in Loom or Otter. Package operations
 must not edit either repository's source.
 
-`art-packages/samples` and `art-packages/surface-prototypes` have distinct catalogs.
-The latter are separately built test/development packages; a passing prototype
-smoke does not imply that every prototype ships in the formal sample catalog.
+The separate `loom-plugin` repository maintains both sample Arts and Surface
+prototypes. A passing acceptance smoke does not install these packages for users.
 Use the actual release manifest to establish payload membership and trust state.
 Bundled availability or a checksum alone does not establish a trusted signature.
 
 Workflow child packages stay independent and are not reference-counted or
 automatically garbage-collected when a parent is removed; see
-[workflow dependencies](WORKFLOW_CONTRACT.md). Hosted marketplace operation,
-payment/licensing and remote publisher governance are outside the local package
-platform's implementation boundary. OS sandbox and Unix key-storage limits remain
-explicit in [security](plugin-security.md) and [permissions](plugin-permissions.md).
+[Otter and workflow integration in the Loom source repository](https://github.com/aiaimimi0920/Loom/blob/main/docs/OTTER_INTEGRATION.md#4-workflow-contract-loomworkflowv1-hybrid-relay-and-child-art-dependencies). Hosted marketplace governance and
+payment/licensing remain outside the local package runtime boundary. OS sandbox and Unix key-storage limits remain
+explicit in [plugin security, permissions, and trust](plugin-security.md).
 
 ## Compatibility
 

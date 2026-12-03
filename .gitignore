@@ -8,6 +8,7 @@ capability-packages/*/launcher/target/
 # Desktop dependencies and generated frontend output
 /apps/desktop/node_modules/
 /apps/desktop/dist/
+/apps/desktop/web-bundle/.built
 /apps/desktop/.rsbuild/
 /apps/desktop/.playwright-cli/
 /apps/desktop/output/
@@ -55,3 +56,12 @@ __pycache__/
 .DS_Store
 Thumbs.db
 Desktop.ini
+## Business package sources now live in loom-plugin. Do not re-add stale
+## source copies, model weights, or prior development fixtures after upgrading.
+/art-packages/
+/mcp-server-packages/
+/capability-packages/
+/apps/ocr-host/
+/apps/text-translation-host/
+/crates/loom_ocr/
+/resources/ocr/

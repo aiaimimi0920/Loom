@@ -50,19 +50,15 @@ export function OfficialOcrCapabilityCard({
       : catalogDiagnostic || t("settings.capabilities.ocr.detailUnconfigured");
   const statusTone = installed
     ? capabilityStatusTone(installed.status)
-    : catalogItem?.compatible ? "success" : "warning";
+    : catalogItem
+      ? (catalogItem.compatible ? "success" : "warning")
+      : "neutral";
 
   return (
     <Panel className="capability-ocr-quickstart" aria-labelledby="official-ocr-title">
       <div className="capability-ocr-quickstart__copy">
         <h3 id="official-ocr-title">{t("settings.capabilities.ocr.title")}</h3>
-        <p>{detail}</p>
-        <div className="capability-ocr-quickstart__signals" aria-label={t("settings.capabilities.ocr.signalsAria")}>
-          <Badge>{t("settings.capabilities.ocr.signalLocalInference")}</Badge>
-          <Badge>{t("settings.capabilities.ocr.signalOnDemand")}</Badge>
-          <Badge>{t("settings.capabilities.ocr.signalSignedPackage")}</Badge>
-          <Badge>{t("settings.capabilities.ocr.signalLeastPrivilege")}</Badge>
-        </div>
+        {!installed ? <p>{detail}</p> : null}
       </div>
       <div className="capability-ocr-quickstart__action">
         <Badge tone={statusTone} role="status" aria-live="polite">
@@ -73,19 +69,24 @@ export function OfficialOcrCapabilityCard({
             {t("settings.capabilities.ocr.manageAction")}
           </Button>
         ) : (
-          <Button compact variant="primary"
-            disabled={busy || loading || !canInstall}
-            aria-describedby="official-ocr-install-help"
-            onClick={() => catalogItem && onInstall(catalogItem)}
-          >
-            {busy ? t("settings.capabilities.ocr.verifyingAction") : canInstall ? t("settings.capabilities.ocr.installAction") : t("settings.capabilities.ocr.unavailableAction")}
-          </Button>
+          <>
+            <Button compact variant={canInstall ? "primary" : "secondary"}
+              loading={busy}
+              disabled={busy || loading || !canInstall}
+              aria-describedby={!canInstall ? "official-ocr-install-help" : undefined}
+              onClick={() => catalogItem && onInstall(catalogItem)}
+            >
+              {canInstall ? t("settings.capabilities.ocr.installAction") : t("settings.capabilities.ocr.unavailableAction")}
+            </Button>
+            {!canInstall ? (
+              <small id="official-ocr-install-help" className={catalogItem && !catalogItem.compatible ? undefined : "n-sr-only"}>
+                {catalogItem && !catalogItem.compatible
+                  ? catalogItem.compatibilityDetail || t("settings.capabilities.ocr.incompatibleFallback")
+                  : t("settings.capabilities.ocr.catalogOnlyNote")}
+              </small>
+            ) : null}
+          </>
         )}
-        <small id="official-ocr-install-help">
-          {catalogItem && !catalogItem.compatible
-            ? catalogItem.compatibilityDetail || t("settings.capabilities.ocr.incompatibleFallback")
-            : t("settings.capabilities.ocr.catalogOnlyNote")}
-        </small>
       </div>
     </Panel>
   );

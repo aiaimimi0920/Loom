@@ -102,6 +102,21 @@ pub(crate) struct OtterCanvasNode {
     pub result_candidates: Vec<OtterCanvasResultCandidate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_result_index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+    #[serde(default)]
+    pub input_ports: Vec<OtterCanvasPort>,
+    #[serde(default)]
+    pub output_ports: Vec<OtterCanvasPort>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OtterCanvasPort {
+    pub id: String,
+    pub label: String,
+    pub point: OtterCanvasPoint,
+    pub connected: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -192,11 +207,22 @@ struct OtterCanvasResolvedPreview {
     depth_limited: bool,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OtterCanvasGroup {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub hidden: bool,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct OtterCanvasDocument {
     pub snapshot: OtterCanvasSnapshot,
+    pub groups: Vec<OtterCanvasGroup>,
     preview_sources: HashMap<String, OtterCanvasPreviewSource>,
     preview_roots: Vec<PathBuf>,
+    pub(crate) coordinate_space: OtterCoordinateSpace,
 }
 
 #[derive(Debug, Error)]

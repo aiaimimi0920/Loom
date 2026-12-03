@@ -7,7 +7,15 @@ on:
   pull_request:
     paths:
       - ".github/workflows/build-windows.yml"
+      - "scripts/build-release/**"
+      - "scripts/verify-release/**"
+      - "scripts/Build-Loom*Packages.ps1"
+      - "framework-packages/**"
       - "scripts/smoke-release.ps1"
+      - "scripts/verify-release.ps1"
+      - "scripts/Invoke-LoomFrameworkArtStoreOtterSmoke.ps1"
+      - "scripts/Invoke-LoomOtterCanvasUiSmoke.ps1"
+      - "scripts/Invoke-LoomSurfacePrototypeSmoke.ps1"
       - "scripts/smoke-release/**"
       - "scripts/framework-art-store-otter-smoke/**"
       - "scripts/tests/Test-FrameworkArtStoreOtterSmokeModules.ps1"
@@ -30,9 +38,33 @@ permissions:
   contents: read
 
 jobs:
+  change-scope:
+    name: Classify candidate build scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tier: ${{ steps.tier.outputs.tier }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select build scope
+        id: tier
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: python3 scripts/ci_test_tier.py --force-full "false"
+
   build:
     name: Build and verify Windows candidate
+    needs: change-scope
+    if: github.event_name == 'workflow_dispatch' || needs.change-scope.outputs.tier != 'skip'
     runs-on: windows-latest
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+      NEURO_NPM_VERSION: "11.21.1"
     defaults:
       run:
         working-directory: Project/Loom
@@ -44,6 +76,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout Neuro UI source
+        id: neuro-ui-source
         uses: actions/checkout@v5
         with:
           repository: aiaimimi0920/NeuroDesign
@@ -52,12 +85,17 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
+        id: node
         uses: actions/setup-node@v6
         with:
           node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: |
+            nas_home/NeuroDesign/package-lock.json
+            Project/Loom/apps/desktop/package-lock.json
 
       - name: Setup npm
-        run: npm install --global npm@11.21.1 --no-audit --no-fund
+        run: npm install --global "npm@$env:NEURO_NPM_VERSION" --no-audit --no-fund
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b # 1.95.0
@@ -65,9 +103,11 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
+          key: candidate-thin-cgu16-v1
           workspaces: |
             Project/Loom -> target
             Project/Loom/apps/desktop/src-tauri -> target
+            Project/Loom/framework-packages/runtime-host -> target
 
       - name: Resolve CI version
         shell: powershell
@@ -84,7 +124,15 @@ jobs:
         shell: powershell
         run: .\scripts\tests\Test-FrameworkSmokeCleanup.ps1
 
+      - name: Cache Neuro UI dependencies
+        id: neuro-ui-nm
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: nas_home/NeuroDesign/node_modules
+          key: neuro-ui-nm-${{ runner.os }}-${{ runner.arch }}-${{ steps.neuro-ui-source.outputs.commit }}-${{ steps.node.outputs.node-version }}-npm${{ env.NEURO_NPM_VERSION }}-${{ hashFiles('nas_home/NeuroDesign/package-lock.json', 'nas_home/NeuroDesign/package.json', 'nas_home/NeuroDesign/.npmrc') }}
+
       - name: Install Neuro UI dependencies
+        if: steps.neuro-ui-nm.outputs.cache-hit != 'true'
         working-directory: nas_home/NeuroDesign
         run: npm ci --no-audit --no-fund
 
@@ -94,6 +142,10 @@ jobs:
 
       - name: Build standalone Loom release
         shell: powershell
+        env:
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_RELEASE_LTO: thin
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: |
           $ErrorActionPreference = "Stop"
           & .\scripts\Invoke-CiCommand.ps1 `
@@ -104,9 +156,18 @@ jobs:
               "-VersionId", $env:LOOM_VERSION, "-OutputRoot", ".\release\Loom", "-RequireCleanSource"
             )
 
+      - name: Checkout optional plugin smoke fixtures
+        uses: ./Project/Loom/.github/actions/checkout-plugin-fixtures
+        with:
+          path: Project/loom-plugin
+
       - name: Build authenticated native smoke probe
         shell: powershell
         run: cargo build --locked -p loom_local_channel --example bridge_probe
+
+      - name: Build optional runtime framework fixtures outside the desktop package
+        shell: powershell
+        run: .\scripts\Build-LoomArtFrameworkPackages.ps1 -OutputRoot .\target\optional-framework-artifacts
 
       - name: Verify standalone Loom release
         shell: powershell
@@ -117,7 +178,8 @@ jobs:
             -Executable "powershell" `
             -CommandArguments @(
               "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\scripts\verify-release.ps1",
-              "-PackageDir", ".\release\Loom\$env:LOOM_VERSION", "-RunSmoke", "-RequireCleanSource"
+              "-PackageDir", ".\release\Loom\$env:LOOM_VERSION", "-RunSmoke", "-RunOptionalPluginSmoke", "-RequireCleanSource",
+              "-FrameworkArtifactRoot", ".\target\optional-framework-artifacts"
             )
 
       - name: Upload bounded smoke phase diagnostics
@@ -137,3 +199,25 @@ jobs:
           name: loom-windows-x64-${{ github.sha }}
           path: Project/Loom/release/Loom/${{ env.LOOM_VERSION }}
           if-no-files-found: error
+
+  build-windows-gate:
+    name: Windows candidate gate summary
+    needs: [change-scope, build]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify Windows candidate gate
+        env:
+          SCOPE: ${{ needs.change-scope.result }}
+          TIER: ${{ needs.change-scope.outputs.tier }}
+          EVENT: ${{ github.event_name }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          test "$SCOPE" = "success"
+          if [ "$EVENT" != "workflow_dispatch" ] && [ "$TIER" = "skip" ]; then
+            test "$BUILD" = "skipped"
+            echo "Documentation-only push; skipped Windows candidate build." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test "$BUILD" = "success"

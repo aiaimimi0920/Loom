@@ -67,23 +67,20 @@ function Assert-ArtIdentityMetadata {
 
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptRoot)
-$packagesRoot = Join-Path $repoRoot "art-packages\samples"
+. (Join-Path $scriptRoot "../LoomPluginSource.ps1")
+$packagesRoot = Join-Path (Get-LoomPluginSourceRoot) "art"
 $buildScript = Join-Path $repoRoot "scripts\Build-LoomSampleArtPackages.ps1"
 $expected = [ordered]@{
     "image-compress" = [ordered]@{ id = "custom-1770146354922"; framework = "process"; executionType = "framework_art"; globalId = "NA20260802001"; version = "0.1.2" }
     "remove-bg" = [ordered]@{ id = "custom-remove-bg-cloud"; framework = "cloud_api"; executionType = "framework_art"; globalId = "NA20260802002"; version = "0.1.1" }
     "image-search" = [ordered]@{ id = "custom-image-search"; framework = "mcp"; executionType = "framework_art"; globalId = "NA20260802003"; version = "0.4.0" }
     "color-transfer" = [ordered]@{ id = "custom-1770131241684"; framework = "process"; executionType = "framework_art"; globalId = "NA20260802004"; version = "0.1.4" }
-    "image-blend" = [ordered]@{ id = "custom-image-blend-script"; framework = "process"; executionType = "framework_art"; globalId = "NA20260802005"; version = "0.1.0" }
-    "image-blend-compress" = [ordered]@{ id = "custom-image-blend-compress-workflow"; framework = "workflow"; executionType = "workflow"; globalId = "NA20260802006"; version = "0.1.0" }
     "stock-monitor" = [ordered]@{ id = "custom-stock-monitor"; framework = "mcp"; executionType = "framework_art"; globalId = "NA20260802007"; version = "1.6.0" }
 }
 
 Assert-True (Test-Path -LiteralPath $packagesRoot -PathType Container) "Sample Art package source directory is required: $packagesRoot"
 Assert-True (Test-Path -LiteralPath $buildScript -PathType Leaf) "Independent sample Art package build script is required: $buildScript"
 
-$sourceDirectories = @(Get-ChildItem -LiteralPath $packagesRoot -Directory)
-Assert-True ($sourceDirectories.Count -eq $expected.Count) "Expected exactly $($expected.Count) sample Art source directories, found $($sourceDirectories.Count)."
 $seenSourceGlobalIds = @{}
 
 foreach ($entry in $expected.GetEnumerator()) {
@@ -106,7 +103,7 @@ foreach ($entry in $expected.GetEnumerator()) {
         Assert-True (Test-Path -LiteralPath $runtimePath -PathType Leaf) "Sample Art runtime manifest is required: $runtimePath"
     }
     else {
-        Assert-True ([string]$manifest.execution.workflowId -eq "image-blend-compress-workflow") "Workflow sample Art id mismatch: $manifestPath"
+        Assert-True (-not [string]::IsNullOrWhiteSpace($manifest.execution.workflowId)) "Workflow sample Art id is required: $manifestPath"
         Assert-True (Test-Path -LiteralPath $workflowPath -PathType Leaf) "Workflow sample Art definition is required: $workflowPath"
         Assert-True (-not (Test-Path -LiteralPath $runtimePath)) "Workflow sample Art must not bundle a local reimplementation runtime: $runtimePath"
     }
@@ -177,18 +174,6 @@ foreach ($entry in $expected.GetEnumerator()) {
             Assert-True ($runtimeSource -match [regex]::Escape($parameterId)) "Color Transfer runtime does not consume parameter: $parameterId"
             Assert-True ($fragmentShader -match [regex]::Escape("u_$parameterId")) "Color Transfer shader does not expose uniform: $parameterId"
         }
-    }
-    if ($entry.Key -eq "image-blend-compress") {
-        $dependencyArts = @($manifest.metadata.dependencies.arts | ForEach-Object { [string]$_ })
-        Assert-True ($dependencyArts.Count -eq 2) "Workflow sample Art must declare exactly two child Art dependencies."
-        Assert-True ($dependencyArts -contains "neuro.official/custom-image-blend-script") "Workflow sample Art must depend on publisher-qualified image blend."
-        Assert-True ($dependencyArts -contains "neuro.official/custom-1770146354922") "Workflow sample Art must depend on publisher-qualified image compression."
-        $workflowSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $workflowPath
-        Assert-True ($workflowSource -match 'uses:\s*neuro\.official/custom-image-blend-script') "Workflow sample Art must execute the publisher-qualified image-blend child Art."
-        Assert-True ($workflowSource -match 'uses:\s*neuro\.official/custom-1770146354922') "Workflow sample Art must execute the publisher-qualified image-compress child Art."
-        Assert-True ($workflowSource -notmatch 'Blend-Bitmaps|Save-Png') "Workflow sample Art must not reimplement child Art behavior."
-        Assert-True (@($manifest.execution.workflowBindings.inputs).Count -eq 4) "Workflow sample Art must expose all four workflow bindings."
-        Assert-True ([string]$manifest.execution.workflowBindings.primaryOutput.nodeId -eq "compress") "Workflow sample Art must return the compression child result."
     }
     if ($entry.Key -eq "stock-monitor") {
         $mcpFrameworkManifestPath = Join-Path $repoRoot "framework-packages\mcp\framework.manifest.json"
@@ -454,17 +439,6 @@ if (-not [string]::IsNullOrWhiteSpace($ArtifactRoot)) {
                     $bundledRuntimeEntry = $archive.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq $runtimeFile[0].Replace('\', '/') } | Select-Object -First 1
                     Assert-True ($null -ne $bundledRuntimeEntry) "Sample Art ZIP runtime file is not bundled: $zipPath -> $runtimeFile"
                 }
-            }
-            else {
-                $workflowReader = [System.IO.StreamReader]::new($workflowEntry.Open())
-                try {
-                    $zipWorkflow = $workflowReader.ReadToEnd()
-                }
-                finally {
-                    $workflowReader.Dispose()
-                }
-                Assert-True ($zipWorkflow -match 'uses:\s*neuro\.official/custom-image-blend-script') "Packaged workflow must execute publisher-qualified image blend: $zipPath"
-                Assert-True ($zipWorkflow -match 'uses:\s*neuro\.official/custom-1770146354922') "Packaged workflow must execute publisher-qualified image compression: $zipPath"
             }
         }
         finally {

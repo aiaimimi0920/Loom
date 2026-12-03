@@ -4,10 +4,11 @@ Set-StrictMode -Version Latest
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptRoot)
 . (Join-Path $scriptRoot "stock-monitor-art\Helpers.ps1")
-$runtimeRoot = Join-Path $repoRoot "art-packages\samples\stock-monitor\runtime"
+. (Join-Path $scriptRoot "../LoomPluginSource.ps1")
+$runtimeRoot = Join-Path (Get-LoomPluginSourceRoot) "art\stock-monitor\runtime"
 $script:StockMonitorRuntimeRoot = $runtimeRoot
 foreach ($moduleName in @("Constants.ps1", "Protocol.ps1", "Domain.ps1", "Mcp.ps1", "Transforms.ps1", "Snapshot.ps1", "Output.ps1")) {
-    . (Join-Path (Join-Path $runtimeRoot "lib") $moduleName)
+    . ([ScriptBlock]::Create([IO.File]::ReadAllText((Join-Path (Join-Path $runtimeRoot "lib") $moduleName))))
 }
 
 Assert-True ($null -eq (Convert-NullableNumber @("1", "2"))) "Array values must not be coerced into provider numbers."

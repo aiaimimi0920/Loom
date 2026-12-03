@@ -1,4 +1,6 @@
 // Action cancellation, acknowledgement updates, rollback transactions, and durable replacement.
+include!("cold_index.rs");
+
 impl SurfaceInstanceStore {
     pub(crate) fn request_cancel(
         &mut self,
@@ -50,7 +52,7 @@ impl SurfaceInstanceStore {
             instance
                 .event_acks
                 .insert(cancel_ack.event_id.clone(), cancel_ack.clone());
-            instance.updated_at_ms = unix_time_millis();
+            instance.touch_durable_event(&cancel_ack.event_id);
             Ok((event, cancel_ack))
         })
     }
@@ -83,7 +85,7 @@ impl SurfaceInstanceStore {
                     .pending_events
                     .retain(|event| event.event_id != ack.event_id);
             }
-            instance.updated_at_ms = unix_time_millis();
+            instance.touch_durable_event(&ack.event_id);
             Ok(ack)
         })
     }
@@ -94,6 +96,7 @@ impl SurfaceInstanceStore {
             &mut BTreeMap<String, SurfaceInstanceRecord>,
         ) -> Result<T, SurfaceStoreError>,
     ) -> Result<T, SurfaceStoreError> {
+        self.prepare_persisted_digest()?;
         let previous = self.instances.clone();
         let output = match change(&mut self.instances) {
             Ok(output) => output,
@@ -110,31 +113,54 @@ impl SurfaceInstanceStore {
     }
 
     fn persist(&mut self) -> Result<(), SurfaceStoreError> {
+        self.prepare_persisted_digest()?;
         let parent = self.path.parent().ok_or_else(|| {
             SurfaceStoreError::Invalid("Surface store path has no parent".to_owned())
         })?;
-        let bytes = document_bytes(&self.instances)?;
-        // Serializing is cheap next to `create_dir_all` plus a temporary file plus an `fsync` plus an
-        // atomic replace, so the comparison happens first and the filesystem is only touched when the
-        // projection actually moved. Nothing is deferred: whatever does change is durable before the
-        // transaction that changed it returns, which `recover_pending` depends on.
-        if self.persisted.as_deref() == Some(bytes.as_slice()) {
+        let mut bytes = Vec::new();
+        write_document(&self.instances, &mut bytes, MAX_SURFACE_STORE_BYTES)?;
+        let digest: [u8; 32] = Sha256::digest(&bytes).into();
+        if self.persisted_digest == Some(digest) {
             return Ok(());
+        }
+        // Never install a document that recovery would reject. Generated JSON has valid
+        // syntax; only the depth budget and a possible serde representation marker need checking.
+        validate_store_depth(&bytes)?;
+        if std::str::from_utf8(&bytes)
+            .expect("serialized JSON is UTF-8")
+            .contains("\"$serde_json::private::RawValue\"")
+        {
+            serde_json::from_slice::<CheckedJson>(&bytes)
+                .map_err(|error| invalid_persisted_store(error.to_string()))?;
         }
         fs::create_dir_all(parent)?;
         let (temporary, mut file) = create_sensitive_temporary(&self.path)?;
-        let result = (|| -> Result<(), SurfaceStoreError> {
+        let result = (|| -> Result<ColdIndex, SurfaceStoreError> {
             file.write_all(&bytes)?;
             file.sync_all()?;
             drop(file);
-            replace_sensitive_file(&temporary, &self.path)?;
-            Ok(())
+            let source = disk_json::DiskSource::pin_written(&temporary, &bytes)?;
+            let cold = source
+                .with_input(&bytes, || serde_json::from_slice::<ColdIndex>(&bytes))
+                .map_err(|error| invalid_persisted_store(error.to_string()))?;
+            disk_json::replace_generation(&temporary, &self.path)?;
+            Ok(cold)
         })();
-        if result.is_err() {
+        let cold = result.inspect_err(|_| {
             let _ = fs::remove_file(&temporary);
-            return result;
+        })?;
+        // A failed sync/replace must leave both the old state and its fingerprint intact.
+        self.persisted_digest = Some(digest);
+        cold.install(&mut self.instances);
+        Ok(())
+    }
+
+    fn prepare_persisted_digest(&mut self) -> Result<(), SurfaceStoreError> {
+        if self.deferred_digest {
+            // Legacy formatting/defaults need the canonical baseline, not a hash of the input.
+            self.persisted_digest = Some(document_digest(&self.instances)?);
+            self.deferred_digest = false;
         }
-        self.persisted = Some(bytes);
-        result
+        Ok(())
     }
 }

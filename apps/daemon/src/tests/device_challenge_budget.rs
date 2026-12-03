@@ -27,7 +27,7 @@ fn challenge_budget_snapshot(store: &DeviceRegistryStore) -> Vec<(String, String
 fn device_challenge_budget_preserves_existing_signed_challenge() {
     use ed25519_dalek::{Signer as _, SigningKey};
     let f = Fixture::new();
-    let key = SigningKey::generate(&mut OsRng);
+    let key = SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (id, _) = wall_http::pair_with_key(f.port, "Challenge budget", &key);
     let mut first = Value::Null;
     for index in 0..4 {

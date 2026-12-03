@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -19,6 +20,7 @@ mod images;
 mod input;
 mod leases;
 mod live;
+mod local_displays;
 mod persistence;
 mod presentation;
 mod surface_requests;
@@ -30,6 +32,7 @@ mod timing;
 pub(crate) type SharedWallStore = Arc<WallStore>;
 pub(crate) use identification::{WallIdentification, WallIdentificationOutcome};
 pub(crate) use input::{WallInputBinding, WallInputTarget};
+pub(crate) use local_displays::{enumerate_local_displays, LOCAL_HOST_DEVICE_ID};
 pub(crate) use presentation::{WallPresentation, WallPresentationMode, WallPresentationReport};
 use surface_requests::WallSurfaceRequests;
 pub(crate) use surfaces::WallSurfaceLink;
@@ -87,6 +90,7 @@ struct WallDocument {
 
 pub(crate) struct WallStore {
     path: PathBuf,
+    discover_local_displays: AtomicBool,
     state: Mutex<WallState>,
     surface_links: Mutex<BTreeMap<(String, String), WallSurfaceLink>>,
     // The OS releases this exclusive writer lock on normal exit and process failure.
@@ -97,6 +101,8 @@ struct WallState {
     document: WallDocument,
     timeline: timing::WallTimeline,
     leases: BTreeMap<String, EndpointLease>,
+    local_online_endpoints: BTreeSet<String>,
+    last_local_probe: Option<Instant>,
     write_failed: bool,
 }
 

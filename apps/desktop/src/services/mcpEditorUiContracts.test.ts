@@ -10,11 +10,9 @@ const mcpStyle = readFileSync(new URL("../styles/mcp-dialogs.css", import.meta.u
 const shortcutsStyle = readFileSync(new URL("../styles/settings-shortcuts.css", import.meta.url), "utf8");
 const hub = readFileSync(new URL("../components/mcp/McpHub.tsx", import.meta.url), "utf8");
 
-test("MCP editor fields delegate labels and identity to standard Field", () => {
+test("MCP editor fields delegate labels to standard Field without manual ID or explanatory prose", () => {
   for (const key of [
     "mcp.dialog.field.name",
-    "mcp.dialog.field.id",
-    "mcp.dialog.field.description",
     "mcp.dialog.field.transport",
     "mcp.dialog.field.command",
     "mcp.dialog.field.args",
@@ -26,12 +24,11 @@ test("MCP editor fields delegate labels and identity to standard Field", () => {
     assert.ok(uiTextFor("en", key).length > 0);
     assert.ok(uiTextFor("zh-Hans", key).length > 0);
   }
-  for (const source of [server, credentials]) {
-    assert.match(source, /\bField\b[^;]+from "@neuro\/ui"/);
-    assert.doesNotMatch(source, /<label\b|mcp-server-dialog__warning/);
-  }
-  assert.match(credentials, /<Field\s+label=\{tf\(/);
-  assert.match(credentials, /<EmptyState title=\{t\("mcp\.credentials\.empty"\)\} \/>/);
+  assert.doesNotMatch(server, /mcp\.dialog\.field\.id|mcp\.dialog\.field\.description/);
+  assert.doesNotMatch(credentials, /mcp\.credentials\.notice/);
+  assert.match(server, /\bField\b[^;]+from "@neuro\/ui"/);
+  assert.match(credentials, /UnifiedSecretField/);
+  assert.match(credentials, /<EmptyState compact title=\{t\("mcp\.credentials\.empty"\)\} \/>/);
   assert.doesNotMatch(
     mcpStyle,
     /\.mcp-server-dialog__(?:scroll|grid|credential)\s*>\s*label|\.mcp-server-dialog__warning/,
@@ -61,16 +58,12 @@ test("all seven MCP diagnostics remain standard notices with stable IDs and fiel
   assert.match(server, /if \(!canSave \|\| busy\) return/);
 });
 
-test("loading keeps MCP action labels while mutation and secret handling remain application-owned", () => {
-  for (const source of [server, credentials]) {
-    assert.match(source, /type="submit" loading=\{busy\} disabled=\{!canSave\}/);
-    assert.doesNotMatch(source, /busy \?/);
-  }
+test("loading keeps MCP action labels while mutation and unified secret handling remain application-owned", () => {
+  assert.match(server, /type="submit" loading=\{busy\} disabled=\{!canSave\}/);
+  assert.match(credentials, /type="submit" loading=\{effectiveBusy\} disabled=\{!canSave\}/);
+  assert.doesNotMatch(server + credentials, /busy \?/);
   assert.match(server, /editor\.mode === "install" \? t\("mcp\.action\.install"\) : t\("mcp\.action\.save"\)/);
-  assert.match(credentials, />\s*\{t\("mcp\.credentials\.save"\)\}\s*<\/Button>/);
-  assert.match(credentials, /void onSave\(enteredValues, \[\.\.\.clear\]\)/);
-  assert.match(credentials, /type="password"/);
-  assert.match(credentials, /disabled=\{clear\.has\(requirement\.id\)\}/);
+  assert.match(credentials, /await onSave\(resolvedValues, \[\]\)/);
 });
 
 test("quick binding uses standard Field without moving business key capture into the package", () => {

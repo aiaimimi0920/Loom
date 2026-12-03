@@ -41,10 +41,10 @@ mod local_trigger_joint {
                 .to_ascii_lowercase()
         );
         let mut f = Fixture::build_scoped("local.js", &sha256_bytes(&source), false, &source, true);
-        let source_key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+        let source_key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
         let (source_device, _) =
             super::super::wall_http::pair_with_key(f.port, "Local trigger Source", &source_key);
-        let viewer_key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+        let viewer_key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
         let (viewer_device, token) =
             super::super::wall_http::pair_with_key(f.port, "Local trigger Viewer", &viewer_key);
         f.device = viewer_device.clone();

@@ -2,7 +2,7 @@
 #[test]
 fn disabled_approval_distinguishes_pending_and_preserves_disable_on_registration() {
     let f = Fixture::new();
-    let key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     let registration = json!({
         "name":"Pending disabled Otter", "kind":"computer", "address":"hook://test",
         "publicKey":BASE64.encode(key.verifying_key().to_bytes())

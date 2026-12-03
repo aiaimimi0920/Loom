@@ -16,6 +16,23 @@ struct CachedDocument {
 }
 
 impl OtterCanvasDocumentCache {
+    /// Keep a synchronized live document until the same file supplies a newer valid checkpoint.
+    pub(super) fn newer_checkpoint(
+        &mut self,
+        path: &Path,
+        revision: u64,
+    ) -> Option<std::sync::Arc<OtterCanvasDocument>> {
+        let (bytes, root) = read_session_value(path).ok()??;
+        if super::otter_session_document_revision(&root).ok()? <= revision {
+            return None;
+        }
+        let updated_at = modified_at_millis(path);
+        Some(
+            self.cached(path, &bytes, &updated_at)
+                .unwrap_or_else(|| self.build(path, bytes, root, updated_at)),
+        )
+    }
+
     pub(crate) fn read(
         &mut self,
         path: &Path,

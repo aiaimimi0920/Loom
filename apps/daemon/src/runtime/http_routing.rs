@@ -351,7 +351,14 @@ fn route_request(runtime: &DaemonRuntime, request: &ParsedHttpRequest) -> RouteR
                 )
                 .map(|(status, body)| RouteResponse::Text { status, body });
             }
-            return otter_canvas_preview_response(&node_id);
+            let target = request.query_parameter("target");
+            return otter_canvas_preview_response_for_target(
+                &node_id,
+                target.as_deref(),
+                &runtime.device_registry,
+                &runtime.walls,
+                &runtime.control_plane_root,
+            );
         }
         route_with_runtime(runtime, request)
             .map(|(status, body)| RouteResponse::Text { status, body })

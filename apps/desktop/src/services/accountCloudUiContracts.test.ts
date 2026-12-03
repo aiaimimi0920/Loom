@@ -47,6 +47,7 @@ test("download controls retain task identity, stale-response guards and timer cl
   assert.match(controls, /controlCloudDownload\(baseUrl, taskId, "status"\)/);
   assert.match(controls, /controlCloudDownload\(baseUrl, taskId, action\)/);
   assert.match(controls, /expected === revision.current/);
-  assert.match(controls, /stopped = true; alive.current = false; revision.current\+\+; clearTimeout\(timer\)/);
+  assert.match(controls, /const stop = startSerialDisplayPolling\(poll, 500\)/);
+  assert.match(controls, /stopped = true; alive.current = false; revision.current\+\+; stop\(\)/);
   assert.equal((controls.match(/disabled=\{busy \|\| status.control === 1\}/g) || []).length, 2);
 });

@@ -2013,11 +2013,12 @@ dependencies = [
  "loom_local_data",
  "serde",
  "serde_json",
- "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
  "tungstenite",
+ "webview2-com",
+ "windows-core",
  "windows-sys 0.61.2",
 ]
 

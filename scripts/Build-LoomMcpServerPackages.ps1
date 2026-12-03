@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputRoot = ".loom-art-store-data\mcp-servers",
+    [ValidateSet("All", "Desktop", "Stock")][string]$Selection = "All",
     [string]$SigningKeyPath = $env:LOOM_PACKAGE_SIGNING_KEY_PATH,
     [string]$SigningPublisherId = $env:LOOM_PACKAGE_SIGNING_PUBLISHER_ID
 )
@@ -129,16 +130,33 @@ function Add-StockApiNodeRuntime {
     New-Item -ItemType Directory -Force -Path $nodeTarget | Out-Null
     Copy-Item -LiteralPath $nodePath -Destination (Join-Path $nodeTarget "node.exe") -Force
     Copy-Item -LiteralPath $nodeLicensePath -Destination (Join-Path $nodeTarget "LICENSE") -Force
+
+    $sbom = [ordered]@{
+        bomFormat = "CycloneDX"; specVersion = "1.6"; version = 1
+        metadata = @{ component = [ordered]@{ type = "application"; name = "neuro.official/stock-api"; version = $ServerManifest.version } }
+        components = @(
+            [ordered]@{ type = "library"; name = "stock-api"; version = $upstreamMetadata.version; purl = "pkg:npm/stock-api@$($upstreamMetadata.version)"
+                licenses = @(@{ license = @{ id = $upstreamMetadata.license } }) }
+            [ordered]@{ type = "library"; name = "pysnowball"; version = $pysnowballMetadata.version; purl = $pysnowballMetadata.packageUrl
+                description = $pysnowballMetadata.integrationMode; licenses = @(@{ license = @{ id = $pysnowballMetadata.license } }) }
+            [ordered]@{ type = "application"; name = "nodejs"; version = $nodeMetadata.version; purl = "pkg:generic/nodejs@$($nodeMetadata.version)"
+                hashes = @([ordered]@{ alg = "SHA-256"; content = $nodeHash }); licenses = @(@{ license = @{ id = $nodeMetadata.license } }) }
+        )
+    }
+    Write-Utf8NoBomFile -Path (Join-Path $runtimeRoot "stock-api.cdx.json") -Content (($sbom | ConvertTo-Json -Depth 10) + "`n")
 }
 
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent $scriptRoot
 . (Join-Path $scriptRoot "PackageSigning.ps1")
+. (Join-Path $scriptRoot "NativePackageArchive.ps1")
 $signingContext = New-LoomPackageSigningContext `
     -RepoRoot $repoRoot `
     -KeyPath $SigningKeyPath `
     -PublisherId $SigningPublisherId
-$sourceRoot = Join-Path $repoRoot "mcp-server-packages"
+. (Join-Path $scriptRoot "LoomPluginSource.ps1")
+$pluginRoot = Get-LoomPluginSourceRoot
+$sourceRoot = Join-Path $pluginRoot "mcp"
 $outputRootPath = if ([System.IO.Path]::IsPathRooted($OutputRoot)) {
     [System.IO.Path]::GetFullPath($OutputRoot)
 }
@@ -146,7 +164,10 @@ else {
     [System.IO.Path]::GetFullPath((Join-Path $repoRoot $OutputRoot))
 }
 $stagingRoot = Join-Path $outputRootPath ".staging"
-$packageSources = @("image-search", "stock-api")
+$packageSources = @(
+    if ($Selection -ne "Stock") { "image-search" }
+    if ($Selection -ne "Desktop") { "stock-api" }
+)
 
 New-Item -ItemType Directory -Force -Path $outputRootPath | Out-Null
 Assert-PathInside -Path $stagingRoot -Root $outputRootPath -Label "MCP package staging root"
@@ -166,6 +187,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     foreach ($sourceName in $packageSources) {
         $sourceDir = Join-Path $sourceRoot $sourceName
+        Assert-LoomPluginFixtureInputs $pluginRoot $sourceDir
         $manifestPath = Join-Path $sourceDir "mcp.server.json"
         if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
             throw "MCP server package manifest not found: $manifestPath"
@@ -201,7 +223,7 @@ try {
         }
         Invoke-LoomPackageSigning -Context $signingContext -PackageDirectory $stageDir
         $zipPath = Join-Path $outputRootPath "$id.zip"
-        [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath)
+        Write-LoomNativePackageArchive -Stage $stageDir -Destination $zipPath
         $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
         Write-Utf8NoBomFile -Path "$zipPath.sha256" -Content "$hash  $id.zip`n"
         $servers += [ordered]@{
@@ -210,7 +232,7 @@ try {
             version = [string]$manifest.version
             transport = [string]$manifest.transport
             tools = @($manifest.tools | ForEach-Object { [string]$_ })
-            manifest = "mcp-server-packages/$sourceName/mcp.server.json"
+            manifest = "mcp/$sourceName/mcp.server.json"
             zip = "$id.zip"
             bytes = (Get-Item -LiteralPath $zipPath).Length
             sha256 = $hash

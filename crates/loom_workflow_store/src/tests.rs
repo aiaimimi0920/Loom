@@ -95,6 +95,83 @@ fn list_workflows_includes_otter_live_alias_when_latest_yaml_exists() {
 }
 
 #[test]
+fn live_storage_name_cannot_overwrite_or_delete_the_live_workflow() {
+    let root = temp_root("live-storage-name");
+    let store = WorkflowStore::new(&root);
+    let original = "name: Live\nnodes: []\n";
+    let live = store.save_workflow("hook-live", original).unwrap();
+    // Older versions could also index this single physical file as a named workflow.
+    let alias = WorkflowMetadata {
+        id: "latest".into(),
+        ..live
+    };
+    fs::write(
+        root.join(WORKFLOW_INDEX_FILE),
+        serde_json::to_vec(&[alias]).unwrap(),
+    )
+    .unwrap();
+
+    for id in ["latest", "LaTeSt"] {
+        if id != "latest" && !root.join(format!("{id}.yaml")).exists() {
+            continue; // A genuinely distinct name on a case-sensitive filesystem.
+        }
+        assert!(matches!(
+            store.save_workflow(id, "nodes: []\n"),
+            Err(WorkflowStoreError::InvalidWorkflowId(_))
+        ));
+        assert!(matches!(
+            store.delete_workflow(id),
+            Err(WorkflowStoreError::InvalidWorkflowId(_))
+        ));
+        assert!(matches!(
+            store.load_workflow(id),
+            Err(WorkflowStoreError::InvalidWorkflowId(_))
+        ));
+    }
+    let listed = store.list_workflows().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, "hook-live");
+    assert_eq!(store.load_workflow("hook-live").unwrap(), original);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn failed_index_validation_preserves_existing_workflows() {
+    let root = temp_root("index-validation");
+    let store = WorkflowStore::new(&root);
+    let original = "name: Original\nnodes: []\n";
+    store.save_workflow("paint", original).unwrap();
+    fs::write(root.join(WORKFLOW_INDEX_FILE), b"{").unwrap();
+    assert!(store
+        .save_workflow("paint", "name: New\nnodes: []\n")
+        .is_err());
+    assert_eq!(store.load_workflow("paint").unwrap(), original);
+    assert!(store.delete_workflow("paint").is_err());
+    assert_eq!(store.load_workflow("paint").unwrap(), original);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn full_workflow_index_rejects_a_new_document_before_creating_it() {
+    let root = temp_root("index-capacity");
+    let store = WorkflowStore::new(&root);
+    let index: Vec<_> = (0..validation::MAX_STORED_WORKFLOWS)
+        .map(|n| WorkflowMetadata {
+            id: format!("existing-{n}"),
+            name: "Test".into(),
+            node_count: 0,
+            updated_at: "1".into(),
+        })
+        .collect();
+    let bytes = serde_json::to_vec(&index).unwrap();
+    fs::write(root.join(WORKFLOW_INDEX_FILE), &bytes).unwrap();
+    assert!(store.save_workflow("new", "nodes: []\n").is_err());
+    assert!(!root.join("new.yaml").exists());
+    assert_eq!(fs::read(root.join(WORKFLOW_INDEX_FILE)).unwrap(), bytes);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn save_load_list_and_delete_workflow_roundtrip() {
     let root = temp_root("roundtrip");
     let store = WorkflowStore::new(&root);
@@ -137,6 +214,28 @@ nodes:
         .is_empty());
 
     fs::remove_dir_all(root).expect("cleanup temp workflow root");
+}
+
+#[test]
+fn output_references_with_dotted_ids_and_ports_use_declared_dependencies() {
+    let yaml = r#"
+nodes:
+  - id: prep.outputs.stage
+    uses: local/prep
+  - id: out
+    uses: local/out
+    needs: [prep.outputs.stage]
+    with:
+      input: ${{ nodes.prep.outputs.stage.outputs.port.with.dots }}
+"#;
+    let graph = workflow_yaml_to_graph_json(yaml).unwrap();
+    assert_eq!(graph["edges"][0]["source"], "prep.outputs.stage");
+    assert_eq!(graph["edges"][0]["sourceHandle"], "port.with.dots");
+    let legacy = "${{ nodes.prep.outputs.stage.outputs.text }}";
+    assert_eq!(
+        crate::parse_workflow_output_reference(legacy, ["prep"].into_iter()),
+        Some(("prep", "stage.outputs.text"))
+    );
 }
 
 #[test]

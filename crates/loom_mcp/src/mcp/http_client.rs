@@ -8,6 +8,7 @@ pub struct StreamableHttpMcpClient {
     url: String,
     headers: HeaderMap,
     sensitive_values: Vec<String>,
+    request_timeout: Duration,
     pub(super) session_id: Option<String>,
     pub(super) protocol_version: String,
     next_id: u64,
@@ -67,6 +68,7 @@ impl StreamableHttpMcpClient {
             url: config.url.trim().to_owned(),
             headers,
             sensitive_values: collect_sensitive_values(config.headers.values()),
+            request_timeout,
             session_id: None,
             protocol_version: MCP_PREFERRED_PROTOCOL_VERSION.to_owned(),
             next_id: 1,
@@ -131,8 +133,15 @@ impl StreamableHttpMcpClient {
         &mut self,
         cancellation: Option<&AtomicBool>,
     ) -> McpResult<JsonValue> {
-        let id = self.next_request_id();
-        self.send_message_with_cancellation(&tools_list_request(id), Some(id), cancellation)
+        tool_pages::collect(self.request_timeout, cancellation, |cursor, remaining| {
+            let id = self.next_request_id();
+            self.send_timed_message(
+                &tool_pages::page_request(id, cursor),
+                Some(id),
+                cancellation,
+                remaining,
+            )
+        })
     }
 
     pub fn call_tool(&mut self, name: &str, arguments: JsonValue) -> McpResult<JsonValue> {
@@ -183,6 +192,8 @@ impl StreamableHttpMcpClient {
         let request = self
             .client
             .delete(&self.url)
+            // Cleanup is best effort; never hold a completed operation for a long tool timeout.
+            .timeout(self.request_timeout.min(Duration::from_secs(2)))
             .header(ACCEPT, "application/json, text/event-stream")
             .header("MCP-Protocol-Version", &self.protocol_version)
             .header("MCP-Session-Id", session_id)
@@ -215,9 +226,21 @@ impl StreamableHttpMcpClient {
         expected_id: Option<u64>,
         cancellation: Option<&AtomicBool>,
     ) -> McpResult<JsonValue> {
+        self.send_timed_message(message, expected_id, cancellation, self.request_timeout)
+            .map(|(value, _)| value)
+    }
+
+    fn send_timed_message(
+        &mut self,
+        message: &JsonValue,
+        expected_id: Option<u64>,
+        cancellation: Option<&AtomicBool>,
+        timeout: Duration,
+    ) -> McpResult<(JsonValue, usize)> {
         let mut request = self
             .client
             .post(&self.url)
+            .timeout(timeout)
             .header(CONTENT_TYPE, "application/json")
             .header(ACCEPT, "application/json, text/event-stream")
             .header("MCP-Protocol-Version", &self.protocol_version)
@@ -243,7 +266,7 @@ impl StreamableHttpMcpClient {
         }
         if body.is_empty() {
             return expected_id.map_or_else(
-                || Ok(JsonValue::Null),
+                || Ok((JsonValue::Null, 0)),
                 |id| {
                     Err(McpError::Protocol(format!(
                         "MCP HTTP response id {id} had an empty body"
@@ -257,10 +280,11 @@ impl StreamableHttpMcpClient {
         } else {
             parse_json_messages(&body)?
         };
-        match expected_id {
+        let result = match expected_id {
             Some(id) => result_from_messages(messages, id),
             None => Ok(JsonValue::Null),
-        }
+        }?;
+        Ok((result, body.len()))
     }
 }
 

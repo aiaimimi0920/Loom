@@ -52,12 +52,9 @@ new package manager, detached manifest, or lockfile is introduced, update the
 policy, GitHub workflow, Dependabot configuration, contract, and this document
 in the same pull request.
 
-`mcp-server-packages/stock-api/runtime/vendor/stock-api/package.json` is vendored
-source without a committed lockfile and is not covered by the lockfile scan. It
-currently declares development dependencies rather than installed runtime
-dependencies, but changes to that vendored snapshot still require provenance,
-license, source review, and package tests. Do not describe it as OSV-covered
-unless a reproducible committed dependency resolution is added.
+The optional packages in the separate `loom-plugin` repository are outside
+this host lockfile scan. Verify their lockfiles, vendored source provenance
+and runtime checksums separately.
 
 ## 3. Local scan
 
@@ -239,6 +236,11 @@ unmaintained/Linux-desktop-only transitive entries were reassessed and renewed
 through 2027-02-20 with maintainer approval. Headless Linux `api`/`web` server
 editions do not link Tauri GTK/D-Bus crates; Linux Tauri desktop publication
 remains blocked until upstream replaces `glib` 0.18.
+
+On 2026-12-02 the root and detached runtime-host lockfiles converged on
+`ed25519-dalek` 3.0.0 and `curve25519-dalek` 5.1.0 to remove RUSTSEC-2026-0620.
+The existing Ed25519 wire and key formats are unchanged; the signing regression
+checks the RFC 8032 reference bytes rather than only verifying a newly generated signature.
 
 This scheme does not prove source code safety, runtime reachability, absence of
 zero-days, or safety of untracked/vendored inputs. It also does not replace Rust

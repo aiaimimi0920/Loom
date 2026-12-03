@@ -10,10 +10,10 @@ mod tests;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CatalogDevice {
-    device_id: String,
-    name: String,
-    policy: String,
+pub(super) struct CatalogDevice {
+    pub(super) device_id: String,
+    pub(super) name: String,
+    pub(super) policy: String,
 }
 
 impl CatalogDevice {
@@ -28,13 +28,13 @@ impl CatalogDevice {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CatalogProof {
-    challenge: Challenge,
-    devices: Vec<CatalogDevice>,
-    users: Vec<crate::connected_users::User>,
-    expires_at_ms: u64,
-    transfer_protocol: String,
-    signature: String,
+pub(super) struct CatalogProof {
+    pub(super) challenge: Challenge,
+    pub(super) devices: Vec<CatalogDevice>,
+    pub(super) users: Vec<crate::connected_users::User>,
+    pub(super) expires_at_ms: u64,
+    pub(super) transfer_protocol: String,
+    pub(super) signature: String,
 }
 
 impl CatalogProof {
@@ -51,7 +51,7 @@ impl CatalogProof {
         Ok(message)
     }
 
-    fn verify(&self, peer: &Peer, challenge: &Challenge) -> PeerResult<()> {
+    pub(super) fn verify(&self, peer: &Peer, challenge: &Challenge) -> PeerResult<()> {
         challenge.validate(unix_time_millis())?;
         let mut ids = BTreeSet::new();
         if self.challenge != *challenge

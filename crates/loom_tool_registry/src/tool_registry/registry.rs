@@ -302,68 +302,7 @@ fn read_bounded_registry_file(path: &Path) -> std::io::Result<String> {
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
 
-#[cfg(not(windows))]
-pub(crate) fn replace_registry_file(source: &Path, destination: &Path) -> std::io::Result<()> {
-    fs::rename(source, destination)
-}
-
-#[cfg(windows)]
-pub(crate) fn replace_registry_file(source: &Path, destination: &Path) -> std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{
-        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
-    };
-
-    fn extended_length_path(path: &Path) -> std::io::Result<Vec<u16>> {
-        // Canonicalize only the parent. Following the final component would turn a
-        // destination symlink into an overwrite of its target instead of replacing
-        // the directory entry selected by the caller.
-        let parent = path.parent().ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "registry file path has no parent",
-            )
-        })?;
-        let file_name = path.file_name().ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "registry file path has no file name",
-            )
-        })?;
-        let absolute = fs::canonicalize(parent)?.join(file_name);
-        let wide = absolute.as_os_str().encode_wide().collect::<Vec<_>>();
-        let mut extended =
-            if wide.starts_with(&[b'\\' as u16, b'\\' as u16, b'?' as u16, b'\\' as u16])
-                || wide.starts_with(&[b'\\' as u16, b'\\' as u16, b'.' as u16, b'\\' as u16])
-            {
-                wide
-            } else if wide.starts_with(&[b'\\' as u16, b'\\' as u16]) {
-                let mut path = r"\\?\UNC\".encode_utf16().collect::<Vec<_>>();
-                path.extend_from_slice(&wide[2..]);
-                path
-            } else {
-                let mut path = r"\\?\".encode_utf16().collect::<Vec<_>>();
-                path.extend_from_slice(&wide);
-                path
-            };
-        extended.push(0);
-        Ok(extended)
-    }
-
-    let source = extended_length_path(source)?;
-    let destination = extended_length_path(destination)?;
-    let moved = unsafe {
-        MoveFileExW(
-            source.as_ptr(),
-            destination.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if moved == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
-}
+pub(crate) use loom_plugin_security::replace_file_atomic as replace_registry_file;
 
 pub(super) fn sort_tools(tools: &mut [ToolDefinition]) {
     tools.sort_by_key(ToolDefinition::qualified_id);

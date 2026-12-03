@@ -15,9 +15,13 @@ fn request_concurrency_class(request: &ParsedHttpRequest) -> RequestConcurrencyC
     match (request.method.as_str(), route_path) {
         ("GET", "/health" | "/status" | "/v1/capabilities") => RequestConcurrencyClass::Concurrent,
         ("POST", "/mcp" | "/v1/cloud-relay/mcp") => RequestConcurrencyClass::Concurrent,
-        ("GET", "/v1/devices/hierarchy" | "/v1/otter-sync/devices" | "/v1/otter-sync/history" | "/v1/cloud-relay/status") => {
-            RequestConcurrencyClass::Concurrent
-        }
+        (
+            "GET",
+            "/v1/devices/hierarchy"
+            | "/v1/otter-sync/devices"
+            | "/v1/otter-sync/history"
+            | "/v1/cloud-relay/status",
+        ) => RequestConcurrencyClass::Concurrent,
         ("GET" | "HEAD", "/ui") => RequestConcurrencyClass::Concurrent,
         ("GET" | "HEAD", path) if path.starts_with("/ui/") => RequestConcurrencyClass::Concurrent,
         ("GET", "/v1/ai/status" | "/v1/ai/models") => RequestConcurrencyClass::Concurrent,
@@ -31,7 +35,9 @@ fn request_concurrency_class(request: &ParsedHttpRequest) -> RequestConcurrencyC
             RequestConcurrencyClass::Concurrent
         }
         ("GET", "/v1/mcp/registry") => RequestConcurrencyClass::Concurrent,
-        ("GET", "/v1/hook-bridge/canvas") => RequestConcurrencyClass::Concurrent,
+        ("GET", "/v1/hook-bridge/canvas" | "/v1/hook-bridge/canvas/sources") => {
+            RequestConcurrencyClass::Concurrent
+        }
         ("GET", "/v1/surfaces/stream") => RequestConcurrencyClass::Concurrent,
         ("GET", path) if live_session_suffix_id(path, "/events").is_some() => {
             RequestConcurrencyClass::Concurrent

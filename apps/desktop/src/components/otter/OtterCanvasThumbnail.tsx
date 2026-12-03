@@ -1,4 +1,4 @@
-// Orchestrates live/frozen Otter canvas state while focused modules own rendering.
+// Orchestrates live/frozen canvas state with a full-bleed viewport, single-line toolbar, and modal parameter config.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Notice } from "@neuro/ui";
@@ -13,6 +13,7 @@ import {
   listCanvasWorkflows,
   readCanvasWorkflowSnapshot,
   type CanvasWorkflowSummary,
+  type OwnedCanvasSnapshot,
   type OtterCanvasSnapshot,
 } from "../../services/otterCanvas.ts";
 import {
@@ -23,18 +24,18 @@ import {
   saveWorkflowBundle,
   type LoomToolDefinition,
 } from "../../services/loomApi.ts";
-import { OtterCanvasNodeProperties } from "./OtterCanvasNodeProperties.tsx";
+import { pushAppToast } from "../feedback/AppFeedback.tsx";
+import { OtterCanvasParamsDialog } from "./OtterCanvasParamsDialog.tsx";
 import { OtterCanvasRenameDialog } from "./OtterCanvasRenameDialog.tsx";
 import { OtterCanvasSurface } from "./OtterCanvasSurface.tsx";
 import { OtterCanvasToolbar } from "./OtterCanvasToolbar.tsx";
-import { OtterCanvasWorkflowInterface } from "./OtterCanvasWorkflowInterface.tsx";
 import {
   buildExposableParams,
   buildNodeParamGroups,
   LIVE_WORKFLOW_ID,
-  type StatusMessage,
   type WorkflowArtCreationRequest,
 } from "./otterCanvasThumbnailModel.ts";
+import { useOtterCanvasLiveTarget } from "./useOtterCanvasLiveTarget.ts";
 import { useOtterCanvasViewport } from "./useOtterCanvasViewport.ts";
 
 export type { WorkflowArtCreationRequest } from "./otterCanvasThumbnailModel.ts";
@@ -60,7 +61,12 @@ const EMPTY_SNAPSHOT: OtterCanvasSnapshot = {
   warnings: [],
 };
 
-export function OtterCanvasThumbnail({
+export function OtterCanvasThumbnail(props: OtterCanvasThumbnailProps) {
+  // Lists, drafts, selections and in-flight actions all belong to a single daemon.
+  return <CanvasWorkspace key={props.baseUrl} {...props} />;
+}
+
+function CanvasWorkspace({
   snapshot,
   baseUrl,
   error,
@@ -70,20 +76,26 @@ export function OtterCanvasThumbnail({
   const { t, tf } = useUiText();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState<StatusMessage | null>(null);
   const [workflows, setWorkflows] = useState<CanvasWorkflowSummary[]>([]);
   const [selectedWorkflow, setSelectedWorkflow] = useState(LIVE_WORKFLOW_ID);
-  const [savedSnapshot, setSavedSnapshot] = useState<OtterCanvasSnapshot | null>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState<OwnedCanvasSnapshot | null>(null);
   const [renameDraft, setRenameDraft] = useState<string | null>(null);
+  const [paramsOpen, setParamsOpen] = useState(false);
   const [workflowBusy, setWorkflowBusy] = useState(false);
   const [workflowBusyAction, setWorkflowBusyAction] = useState<"desktop" | "art" | null>(null);
-  const [artMessage, setArtMessage] = useState<StatusMessage | null>(null);
-  const [exposedParams, setExposedParams] = useState<Set<string>>(new Set());
-  const [paramValues, setParamValues] = useState<Record<string, string>>({});
+  const [exposureDraft, setExposureDraft] = useState<Set<string>>(new Set());
+  const [valueDraft, setValueDraft] = useState<Record<string, string>>({});
   const workflowListGeneration = useRef(0);
+  const mounted = useRef(false);
 
   const isLive = selectedWorkflow === LIVE_WORKFLOW_ID;
-  const sourceSnapshot = isLive ? snapshot : savedSnapshot;
+  const liveTarget = useOtterCanvasLiveTarget({
+    baseUrl,
+    isLive,
+    defaultLiveSnapshot: snapshot,
+  });
+  const sourceSnapshot = isLive ? liveTarget.effectiveLiveSnapshot :
+    savedSnapshot?.owner === selectedWorkflow ? savedSnapshot.snapshot : null;
   const activeSnapshot = sourceSnapshot ?? EMPTY_SNAPSHOT;
   const hasNodes = Boolean(sourceSnapshot?.nodes.length);
   const revision = sourceSnapshot?.revision ?? "empty";
@@ -100,8 +112,10 @@ export function OtterCanvasThumbnail({
   }, [baseUrl]);
 
   useEffect(() => {
+    mounted.current = true;
     refreshWorkflowList();
     return () => {
+      mounted.current = false;
       workflowListGeneration.current += 1;
     };
   }, [refreshWorkflowList]);
@@ -109,12 +123,13 @@ export function OtterCanvasThumbnail({
   useEffect(() => {
     if (isLive) {
       setSavedSnapshot(null);
+      setParamsOpen(false);
       return;
     }
     let cancelled = false;
     void readCanvasWorkflowSnapshot(baseUrl, selectedWorkflow)
       .then((nextSnapshot) => {
-        if (!cancelled) setSavedSnapshot(nextSnapshot);
+        if (!cancelled) setSavedSnapshot({ owner: selectedWorkflow, snapshot: nextSnapshot });
       })
       .catch(() => {
         if (!cancelled) setSavedSnapshot(null);
@@ -126,7 +141,7 @@ export function OtterCanvasThumbnail({
 
   useEffect(() => {
     setSelectedNodeId(null);
-  }, [revision, selectedWorkflow]);
+  }, [liveTarget.selectedLiveTarget, revision, selectedWorkflow]);
 
   const highlighted = useMemo(
     () =>
@@ -135,81 +150,70 @@ export function OtterCanvasThumbnail({
         : new Set<string>(selectedNodeId ? [selectedNodeId] : []),
     [activeSnapshot, isLive, selectedNodeId],
   );
-  const selectedNode = useMemo(
-    () => (selectedNodeId ? (activeSnapshot.nodes.find((node) => node.id === selectedNodeId) ?? null) : null),
-    [activeSnapshot, selectedNodeId],
+  const paramGroups = useMemo(
+    () => isLive ? [] : buildNodeParamGroups(activeSnapshot, tools),
+    [activeSnapshot, isLive, tools],
   );
-  const workflowInterface = useMemo(() => inferCanvasWorkflowInterface(activeSnapshot), [activeSnapshot]);
-  const paramGroups = useMemo(() => buildNodeParamGroups(activeSnapshot, tools), [activeSnapshot, tools]);
-
-  useEffect(() => {
-    setParamValues((previous) => {
-      const next: Record<string, string> = {};
-      for (const group of paramGroups) {
-        for (const row of group.rows) next[row.key] = previous[row.key] ?? row.currentValue;
+  const { paramValues, exposedParams, totalParamCount } = useMemo(() => {
+    const values: Record<string, string> = {};
+    const exposed = new Set<string>();
+    let count = 0;
+    for (const group of paramGroups) {
+      for (const row of group.rows) {
+        values[row.key] = valueDraft[row.key] ?? row.currentValue;
+        if (exposureDraft.has(row.key)) exposed.add(row.key);
+        count += 1;
       }
-      return next;
-    });
-    setExposedParams((previous) => {
-      const validKeys = new Set(paramGroups.flatMap((group) => group.rows.map((row) => row.key)));
-      return new Set([...previous].filter((key) => validKeys.has(key)));
-    });
-  }, [paramGroups]);
-
-  const exposedParamRows = useMemo(
-    () =>
-      paramGroups.flatMap((group) =>
-        group.rows
-          .filter((row) => exposedParams.has(row.key))
-          .map((row) => ({ key: row.key, label: `${group.label} / ${row.label}` })),
-      ),
-    [exposedParams, paramGroups],
-  );
+    }
+    return { paramValues: values, exposedParams: exposed, totalParamCount: count };
+  }, [paramGroups, valueDraft, exposureDraft]);
 
   const onNodeSelect = useCallback((nodeId: string) => {
-    setSaveMessage(null);
     setSelectedNodeId((current) => (current === nodeId ? null : nodeId));
   }, []);
   const canvasViewport = useOtterCanvasViewport({
     snapshot: activeSnapshot,
     hasNodes,
     revision,
-    selectedWorkflow,
+    selectedWorkflow: isLive ? `${LIVE_WORKFLOW_ID}:${liveTarget.selectedLiveTarget}` : selectedWorkflow,
     onNodeSelect,
   });
 
   const currentWorkflowName = workflows.find((workflow) => workflow.id === selectedWorkflow)?.name ?? selectedWorkflow;
 
   const saveAsWorkflow = async () => {
-    if (!snapshot || !selectedNodeId || !highlighted.size) return;
+    const liveSnapshot = liveTarget.effectiveLiveSnapshot;
+    if (!liveSnapshot || !selectedNodeId || !highlighted.size) return;
     const workflowId = `otter-pipeline-${selectedNodeId.slice(0, 8)}`;
     setSaving(true);
-    setSaveMessage(null);
     try {
       try {
         await saveOtterCanvasWorkflow(baseUrl, {
           workflowId,
           selectedNodeId,
           workflowName: workflowId,
+          target: liveTarget.selectedLiveTarget,
         });
       } catch (saveError) {
+        if (!mounted.current) return;
         const message = saveError instanceof Error ? saveError.message : String(saveError);
         if (!message.includes("/v1/hook-bridge/canvas/workflows/") || !message.includes("HTTP 404")) {
           throw saveError;
         }
-        const yaml = buildSubWorkflowYaml(snapshot, highlighted, workflowId);
+        const yaml = buildSubWorkflowYaml(liveSnapshot, highlighted, workflowId);
         await saveWorkflowBundle(baseUrl, { id: workflowId }, yaml);
       }
-      setSaveMessage({
-        ok: true,
+      if (!mounted.current) return;
+      pushAppToast({
+        level: "info",
         text: tf("otter.canvas.workflowSaved", { workflowId, count: highlighted.size }),
       });
       refreshWorkflowList();
-      setSelectedNodeId(null);
-      setSelectedWorkflow(workflowId);
+      handleWorkflowChange(workflowId);
     } catch (saveError) {
-      setSaveMessage({
-        ok: false,
+      if (!mounted.current) return;
+      pushAppToast({
+        level: "error",
         text: saveError instanceof Error ? saveError.message : t("otter.canvas.saveWorkflowFailed"),
       });
     } finally {
@@ -223,9 +227,8 @@ export function OtterCanvasThumbnail({
     setWorkflowBusy(true);
     try {
       await deleteCanvasWorkflow(baseUrl, target);
-      setSelectedWorkflow(LIVE_WORKFLOW_ID);
-      setSavedSnapshot(null);
-      setArtMessage(null);
+      if (!mounted.current) return;
+      handleWorkflowChange(LIVE_WORKFLOW_ID);
       refreshWorkflowList();
     } catch {
       // Preserve the selected workflow when the daemon rejects deletion.
@@ -244,7 +247,7 @@ export function OtterCanvasThumbnail({
     setWorkflowBusy(true);
     try {
       await renameCanvasWorkflow(baseUrl, target, name);
-      refreshWorkflowList();
+      if (mounted.current) refreshWorkflowList();
     } catch {
       // A later refresh keeps the last confirmed daemon name.
     } finally {
@@ -257,7 +260,6 @@ export function OtterCanvasThumbnail({
     if (isLive || !hasNodes) return;
     setWorkflowBusy(true);
     setWorkflowBusyAction("desktop");
-    setArtMessage(null);
     try {
       const graph = buildOtterWorkflowInstantiationGraph(activeSnapshot, baseUrl);
       await instantiateOtterWorkflow(baseUrl, {
@@ -265,13 +267,15 @@ export function OtterCanvasThumbnail({
         mode: "reference",
         workflowId: selectedWorkflow,
       });
-      setArtMessage({
-        ok: true,
+      if (!mounted.current) return;
+      pushAppToast({
+        level: "info",
         text: tf("otter.interface.addedToDesktop", { name: currentWorkflowName }),
       });
     } catch (actionError) {
-      setArtMessage({
-        ok: false,
+      if (!mounted.current) return;
+      pushAppToast({
+        level: "error",
         text: actionError instanceof Error ? actionError.message : t("otter.interface.addToDesktopFailed"),
       });
     } finally {
@@ -281,32 +285,32 @@ export function OtterCanvasThumbnail({
   };
 
   const addWorkflowAsArt = async () => {
-    if (isLive) return;
+    if (isLive || !hasNodes) return;
     if (!onCreateWorkflowArt) {
-      setArtMessage({ ok: false, text: t("otter.interface.artCreatorUnavailable") });
+      pushAppToast({ level: "error", text: t("otter.interface.artCreatorUnavailable") });
       return;
     }
-    if (!workflowInterface.inputs.length) {
-      setArtMessage({ ok: false, text: t("otter.interface.missingInputImage") });
+    if (!inferCanvasWorkflowInterface(activeSnapshot).inputs.length) {
+      pushAppToast({ level: "error", text: t("otter.interface.missingInputImage") });
       return;
     }
-    const { yaml, tool } = buildWorkflowArtBundle({
-      snapshot: activeSnapshot,
-      workflowId: selectedWorkflow,
-      workflowName: currentWorkflowName,
-      params: buildExposableParams(paramGroups),
-      exposed: exposedParams,
-      values: paramValues,
-    });
     setWorkflowBusy(true);
     setWorkflowBusyAction("art");
-    setArtMessage(null);
     try {
+      const { yaml, tool } = buildWorkflowArtBundle({
+        snapshot: activeSnapshot,
+        workflowId: selectedWorkflow,
+        workflowName: currentWorkflowName,
+        params: buildExposableParams(paramGroups),
+        exposed: exposedParams,
+        values: paramValues,
+      });
       await saveWorkflowBundle(baseUrl, { id: selectedWorkflow }, yaml);
-      onCreateWorkflowArt({ workflowId: selectedWorkflow, workflowName: currentWorkflowName, tool });
+      if (mounted.current) onCreateWorkflowArt({ workflowId: selectedWorkflow, workflowName: currentWorkflowName, tool });
     } catch (actionError) {
-      setArtMessage({
-        ok: false,
+      if (!mounted.current) return;
+      pushAppToast({
+        level: "error",
         text: actionError instanceof Error ? actionError.message : t("otter.interface.addAsArtFailed"),
       });
     } finally {
@@ -317,12 +321,15 @@ export function OtterCanvasThumbnail({
 
   const handleWorkflowChange = (workflowId: string) => {
     setSelectedNodeId(null);
-    setSaveMessage(null);
-    setArtMessage(null);
+    setParamsOpen(false);
+    setRenameDraft(null);
+    setValueDraft({});
+    setExposureDraft(new Set());
+    setSavedSnapshot(null);
     setSelectedWorkflow(workflowId);
   };
   const handleExposureChange = (key: string, exposed: boolean) => {
-    setExposedParams((previous) => {
+    setExposureDraft((previous) => {
       const next = new Set(previous);
       if (exposed) next.add(key);
       else next.delete(key);
@@ -330,38 +337,50 @@ export function OtterCanvasThumbnail({
     });
   };
   const handleValueChange = (key: string, value: string) => {
-    setParamValues((previous) => ({ ...previous, [key]: value }));
+    setValueDraft((previous) => ({ ...previous, [key]: value }));
   };
+
+  const showOfflineNotice = Boolean(error && !snapshot);
 
   return (
     <section
-      className="otter-canvas-thumbnail"
+      className={`otter-canvas-thumbnail${showOfflineNotice ? " otter-canvas-thumbnail--with-notice" : ""}`}
       data-testid="otter-canvas-thumbnail"
-      data-revision={snapshot?.revision ?? "empty"}
+      data-revision={revision}
     >
       <OtterCanvasToolbar
         workflows={workflows}
         selectedWorkflow={selectedWorkflow}
         isLive={isLive}
+        liveDevices={liveTarget.liveDevices}
+        liveDesktops={liveTarget.liveDesktops}
+        selectedLiveTarget={liveTarget.selectedLiveTarget}
         hasNodes={hasNodes}
+        selectedCount={selectedNodeId ? highlighted.size : 0}
+        paramCount={totalParamCount}
+        exposedCount={exposedParams.size}
         workflowBusy={workflowBusy}
+        workflowBusyAction={workflowBusyAction}
         saving={saving}
         canSave={Boolean(selectedNodeId && highlighted.size)}
         saveLabel={t("otter.canvas.saveWorkflow")}
-        scale={canvasViewport.viewport.scale}
-        showMinimap={canvasViewport.showMinimap}
-        saveMessage={saveMessage}
         onWorkflowChange={handleWorkflowChange}
+        onLiveTargetChange={(id) => { setSelectedNodeId(null); liveTarget.setSelectedLiveTarget(id); }}
         onRename={() => setRenameDraft(currentWorkflowName)}
         onDelete={() => void deleteSelectedWorkflow()}
         onSave={() => void saveAsWorkflow()}
-        onScaleChange={canvasViewport.zoomToScale}
-        onToggleMinimap={canvasViewport.toggleMinimap}
+        onOpenParams={() => setParamsOpen(true)}
+        onAddToDesktop={() => void addWorkflowToDesktop()}
+        onAddAsArt={() => void addWorkflowAsArt()}
       />
+      {error && !snapshot ? <Notice tone="danger">{error}</Notice> : null}
       <OtterCanvasSurface
         snapshot={activeSnapshot}
         layout={canvasViewport.layout}
         baseUrl={baseUrl}
+        surfaceWidth={canvasViewport.surfaceWidth}
+        surfaceHeight={canvasViewport.surfaceHeight}
+        scale={canvasViewport.viewport.scale}
         hasNodes={hasNodes}
         isPanning={canvasViewport.isPanning}
         selectedNodeId={selectedNodeId}
@@ -375,25 +394,20 @@ export function OtterCanvasThumbnail({
         onMinimapPointerDown={canvasViewport.handleMinimapPointerDown}
         onKeyDown={canvasViewport.handleSurfaceKeyDown}
         onSelect={canvasViewport.handleNodeSelect}
+        onZoomIn={canvasViewport.zoomIn}
+        onZoomOut={canvasViewport.zoomOut}
+        onResetZoom={canvasViewport.resetViewport}
+        onToggleMinimap={canvasViewport.toggleMinimap}
       />
-      {error && !snapshot ? <Notice tone="danger">{error}</Notice> : null}
-      {!isLive && hasNodes ? (
-        <OtterCanvasWorkflowInterface
-          workflowInterface={workflowInterface}
-          exposedParamRows={exposedParamRows}
-          paramGroups={paramGroups}
-          exposedParams={exposedParams}
-          paramValues={paramValues}
-          workflowBusy={workflowBusy}
-          workflowBusyAction={workflowBusyAction}
-          message={artMessage}
-          onAddToDesktop={() => void addWorkflowToDesktop()}
-          onAddAsArt={() => void addWorkflowAsArt()}
-          onExposureChange={handleExposureChange}
-          onValueChange={handleValueChange}
-        />
-      ) : null}
-      {selectedNode ? <OtterCanvasNodeProperties node={selectedNode} /> : null}
+      <OtterCanvasParamsDialog
+        open={paramsOpen}
+        groups={paramGroups}
+        exposed={exposedParams}
+        values={paramValues}
+        onExposureChange={handleExposureChange}
+        onValueChange={handleValueChange}
+        onClose={() => setParamsOpen(false)}
+      />
       {renameDraft !== null ? (
         <OtterCanvasRenameDialog
           value={renameDraft}

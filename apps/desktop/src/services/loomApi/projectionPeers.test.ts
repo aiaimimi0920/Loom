@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { listProjectionPeers, parseProjectionPeerState, probeProjectionPeer, removeProjectionPeer, saveProjectionPeer } from "./projectionPeers.ts";
+import {
+  connectProjectionPeer,
+  decidePendingProjectionPeers,
+  encodePeerInviteCode,
+  listProjectionPeers,
+  loadProjectionPeerBridge,
+  parseProjectionPeerState,
+  probeProjectionPeer,
+  removeProjectionPeer,
+  saveProjectionPeer,
+  shortPeerSafetyCode,
+} from "./projectionPeers.ts";
 import { deleteJson } from "./transport.ts";
 
 const peer = { peerId: "loom-" + "a".repeat(64), publicKey: "a".repeat(43) + "=", name: "PC3", origin: "https://pc3.example.test", enabled: true };
@@ -60,4 +71,38 @@ test("public TLS export and peer certificate survive roundtrip without unbounded
     assert.throws(() => parseProjectionPeerState({ ...input, peers: [{ ...peer, certificate: bad }] }));
   }
   assert.throws(() => parseProjectionPeerState({ ...input, localConnection: {} }));
+});
+
+test("peer bridge view, safety code, and single-string invite code roundtrip cleanly", async (context) => {
+  assert.equal(shortPeerSafetyCode("loom-9f3a7c12" + "0".repeat(56)), "9f3a-7c12");
+  assert.equal(encodePeerInviteCode(state, "Studio A"), null);
+  const withLan = {
+    ...state,
+    localConnection: { origin: "https://100.64.0.10:8766", certificate: "Y2VydA==" },
+  };
+  const code = encodePeerInviteCode(withLan, "Studio A");
+  assert.ok(code && code.startsWith("loom-peer://v1."));
+
+  const bridgePayload = {
+    state: withLan,
+    localName: "Studio A",
+    pending: [
+      {
+        peerId: peer.peerId,
+        publicKey: peer.publicKey,
+        name: "Studio B",
+        origin: "https://100.64.0.20:8766",
+        certificate: "Y2VydA==",
+        requestedAtMs: 1000,
+      },
+    ],
+    livePeers: [{ peerId: peer.peerId, online: true, devices: [{ deviceId: "dev-1", name: "Mac", policy: "auto" }] }],
+  };
+  context.mock.method(globalThis, "fetch", async () => Response.json(bridgePayload));
+  const loaded = await loadProjectionPeerBridge("http://localhost:8765");
+  assert.equal(loaded.localName, "Studio A");
+  assert.equal(loaded.pending.length, 1);
+  assert.equal(loaded.livePeers[0].devices[0].name, "Mac");
+  await connectProjectionPeer("http://localhost:8765", "100.64.0.20:8766");
+  await decidePendingProjectionPeers("http://localhost:8765", [peer.peerId], []);
 });

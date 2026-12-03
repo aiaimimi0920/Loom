@@ -33,6 +33,26 @@ fn route_surfaces_devices(
     walls: &SharedWallStore,
 ) -> Result<(u16, String)> {
     match (request.method.as_str(), route_path) {
+        ("GET", "/v1/hook-bridge/canvas/sources") => {
+            list_otter_canvas_sources(device_registry, walls, control_plane_root)
+        }
+        ("GET", "/v1/hook-bridge/canvas") => otter_canvas_snapshot_for_target(
+            request.query_parameter("target").as_deref(),
+            device_registry,
+            walls,
+            control_plane_root,
+        ),
+        ("PUT", path) if path_id(path, "/v1/hook-bridge/canvas/workflows/").is_some() => {
+            save_otter_canvas_workflow_for_target(
+                path_id(path, "/v1/hook-bridge/canvas/workflows/").expect("checked path"),
+                &request.body,
+                workflow_store,
+                canvas_workflow_root,
+                device_registry,
+                walls,
+                control_plane_root,
+            )
+        }
         ("POST", path) if PROJECTION_ROUTES.contains(&path) => handle_projection_route(
             path, &request.body, authenticated_device_id.as_deref(), device_registry,
         ),

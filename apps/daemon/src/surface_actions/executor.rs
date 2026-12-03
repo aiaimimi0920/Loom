@@ -388,6 +388,7 @@ impl SurfaceActionExecutor {
                 broadcast_ack(&self.hook_bridge, &ack);
                 return Ok(ack);
             }
+            let authoritative_state = instance.authoritative_state.get_value()?;
             let cancellation = reserve_action(&self.coordinator, instance_id, &action, &event)?;
             let ack = match previous_ack {
                 Some(ack) => ack,
@@ -419,7 +420,7 @@ impl SurfaceActionExecutor {
                 generation: event.generation,
                 base_revision: event.base_revision,
                 payload: event.payload.clone(),
-                authoritative_state: instance.authoritative_state,
+                authoritative_state,
             };
             break (tool, action, invocation, ack, cancellation);
         };

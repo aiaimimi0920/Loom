@@ -107,7 +107,7 @@ fn record_terminal_worker_heartbeat(root: &Path, device_id: &str) {
     }
 }
 
-fn has_active_http_relay_worker(root: &Path, preferred_device_id: Option<&str>) -> bool {
+pub(crate) fn has_active_http_relay_worker(root: &Path, preferred_device_id: Option<&str>) -> bool {
     let Ok(state) = global_relay_hub().state.lock() else {
         return false;
     };

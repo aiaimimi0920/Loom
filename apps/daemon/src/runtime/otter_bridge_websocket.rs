@@ -1,31 +1,4 @@
-// Otter session paths, bridge lifecycle, and WebSocket connection ownership.
-fn otter_session_path() -> PathBuf {
-    // An explicit full-path override wins so isolated smokes and advanced setups
-    // can point Loom at a specific session file.
-    if let Some(path) = loom_local_channel::brand_env::var_os("LOOM_HOOK_SESSION_PATH") {
-        let path = PathBuf::from(path);
-        if !path.as_os_str().is_empty() {
-            return path;
-        }
-    }
-    let appdata = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    // An explicit identifier-directory override still resolves `session.json`
-    // beneath it.
-    if let Some(dir) = loom_local_channel::brand_env::var_os("LOOM_HOOK_APPDATA_DIR") {
-        let dir = PathBuf::from(dir);
-        if !dir.as_os_str().is_empty() {
-            return dir.join("session.json");
-        }
-    }
-    resolve_otter_session_path(&appdata)
-}
-
-fn resolve_otter_session_path(appdata: &Path) -> PathBuf {
-    appdata.join("com.yamiyu.hook").join("session.json")
-}
-
+// Otter bridge lifecycle and WebSocket connection ownership.
 fn start_otter_bridge(
     body: &str,
     hook_bridge: &SharedOtterBridgeRuntime,
@@ -89,16 +62,15 @@ fn start_otter_bridge(
         .local_addr()
         .context("read hook bridge local address")?
         .port();
-    listener
-        .set_nonblocking(true)
-        .context("set hook bridge listener nonblocking")?;
+    let listener = ListenerEvents::new(listener).context("register hook bridge listener")?;
+    let owner = listener_events::ListenerOwner::new(&listener);
+    let stopped = Arc::clone(&owner.stop);
     let identity = Arc::new(loom_local_channel::ServerIdentity::generate(assigned_port)?);
     runtime
         .discovery
         .as_ref()
         .context("missing bridge discovery")?
         .publish_bridge(Some(identity.discovery()))?;
-    let (shutdown_tx, shutdown_rx) = mpsc::channel();
     runtime.connections.prepare_start();
     let connections = runtime.connections.clone();
     let connected_clients = Arc::clone(&runtime.connected_clients);
@@ -129,7 +101,7 @@ fn start_otter_bridge(
             run_otter_bridge_websocket_server(
                 listener,
                 identity,
-                shutdown_rx,
+                stopped,
                 connected_clients,
                 extension_clients,
                 ocr_text_clients,
@@ -163,7 +135,7 @@ fn start_otter_bridge(
             return Err(error).context("spawn Otter bridge accept worker");
         }
     };
-    runtime.shutdown_tx = Some(shutdown_tx);
+    runtime.listener_owner = Some(owner);
     runtime.worker = Some(worker);
     runtime.port = Some(assigned_port);
 
@@ -186,9 +158,7 @@ fn stop_otter_bridge(
         .as_ref()
         .map(|owner| owner.publish_bridge(None))
         .transpose();
-    if let Some(shutdown_tx) = runtime.shutdown_tx.take() {
-        let _ = shutdown_tx.send(());
-    }
+    drop(runtime.listener_owner.take());
     runtime.connections.cancelled.store(true, Ordering::SeqCst);
     if let Some(worker) = runtime.worker.take() {
         let _ = worker.join();

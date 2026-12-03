@@ -111,15 +111,6 @@ pub(super) fn http_post_json(base_url: &str, path: &str, body: &Value) -> Result
     http_request_json(base_url, "POST", path, Some(body))
 }
 
-pub(super) fn http_post_json_with_timeout(
-    base_url: &str,
-    path: &str,
-    body: &Value,
-    timeout: Duration,
-) -> Result<Value, String> {
-    http_request_json_with_timeout(base_url, "POST", path, Some(body), timeout)
-}
-
 pub(super) fn http_put_json(base_url: &str, path: &str, body: &Value) -> Result<Value, String> {
     http_request_json(base_url, "PUT", path, Some(body))
 }
@@ -155,6 +146,15 @@ pub(super) fn http_request_json(
 }
 
 pub(super) fn daemon_action_timeout(path: &str) -> Duration {
+    // Both ZIP import and an explicit catalog install can outlast the local RPC budget.
+    if path == "/v1/frameworks/install"
+        || path
+            .strip_prefix("/v1/frameworks/")
+            .and_then(|tail| tail.strip_suffix("/install"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+    {
+        return Duration::from_secs(60);
+    }
     // Cloud authentication and downloads perform multiple bounded upstream requests and cannot share the fast three-second local budget.
     if matches!(
         path,
@@ -168,6 +168,11 @@ pub(super) fn daemon_action_timeout(path: &str) -> Duration {
             | "/v1/naccount/status"
             | "/v1/naccount/refresh"
             | "/v1/naccount/logout"
+            | "/v1/hosted-accounts/list"
+            | "/v1/hosted-accounts/upsert"
+            | "/v1/hosted-accounts/reveal"
+            | "/v1/hosted-accounts/delete"
+            | "/v1/hosted-accounts/sync"
             | "/v1/asset-library/catalog"
             | "/v1/asset-library/library"
             | "/v1/asset-library/resources"

@@ -79,6 +79,8 @@ if (-not [string]::IsNullOrWhiteSpace($ArtifactRoot)) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zipFiles = @(Get-ChildItem -LiteralPath $artifactRootPath -Filter *.zip -File)
     Assert-True ($zipFiles.Count -eq $expectedIds.Count) "Expected exactly $($expectedIds.Count) framework ZIPs, found $($zipFiles.Count)."
+    $runtimeHashes = @{}
+    $runtimeLengths = @{}
     foreach ($expectedId in $expectedIds) {
         $zipPath = Join-Path $artifactRootPath "$expectedId.zip"
         $hashPath = "$zipPath.sha256"
@@ -99,6 +101,18 @@ if (-not [string]::IsNullOrWhiteSpace($ArtifactRoot)) {
             $command = ([string]$zipManifest.entry.command).Replace('\', '/')
             $runtimeEntry = $archive.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq $command } | Select-Object -First 1
             Assert-True ($null -ne $runtimeEntry) "Framework ZIP entry.command is not staged: $zipPath -> $command"
+            $stream = $runtimeEntry.Open()
+            $digest = [Security.Cryptography.SHA256]::Create()
+            try {
+                $hash = [BitConverter]::ToString($digest.ComputeHash($stream))
+            }
+            finally {
+                $digest.Dispose()
+                $stream.Dispose()
+            }
+            Assert-True (-not $runtimeHashes.ContainsKey($hash)) "A generic executable was duplicated in framework ZIP: $expectedId"
+            $runtimeHashes[$hash] = $expectedId
+            $runtimeLengths[$expectedId] = $runtimeEntry.Length
         }
         finally {
             $archive.Dispose()
@@ -111,6 +125,11 @@ if (-not [string]::IsNullOrWhiteSpace($ArtifactRoot)) {
     $summaryPath = Join-Path $artifactRootPath "summary.json"
     Assert-True (Test-Path -LiteralPath $summaryPath -PathType Leaf) "Framework package summary is required: $summaryPath"
     $summary = Get-Content -Raw -Encoding UTF8 -LiteralPath $summaryPath | ConvertFrom-Json
+    if ($summary.configuration -eq "Release") {
+        foreach ($id in @("process", "cloud_api", "workflow")) {
+            Assert-True ($runtimeLengths[$id] -lt $runtimeLengths["mcp"]) "Non-MCP host must be smaller than the MCP host: $id"
+        }
+    }
     Assert-True ([string]$summary.configuration -in @("Debug", "Release")) "Framework package summary configuration is invalid."
     Assert-True (@($summary.frameworks).Count -eq $expectedIds.Count) "Framework package summary entry count mismatch."
     foreach ($expectedId in $expectedIds) {

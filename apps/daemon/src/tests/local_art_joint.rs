@@ -74,22 +74,41 @@ NeuroSurface.define({async mount({root}) {
     }
     #[test]
     #[ignore = "explicit real HTTPS signed service image result and native drawImage"]
-    fn local_art_joint_otter_image_output_and_approval_revocation() { run_joint(3); }
+    fn local_art_joint_otter_image_output_and_approval_revocation() {
+        run_joint(3);
+    }
     #[test]
     #[ignore = "explicit real HTTPS sensitive service with trusted test host, not user UI"]
-    fn local_art_joint_otter_confirmation_and_approval_revocation() { run_joint(4); }
+    fn local_art_joint_otter_confirmation_and_approval_revocation() {
+        run_joint(4);
+    }
     fn run_joint(mode: u8) {
         let images = matches!(mode, 1..=3);
         let executable = PathBuf::from(
             std::env::var_os("OTTER_NATIVE_TEST_EXE").expect("explicit Otter test EXE"),
         );
         assert!(executable.is_absolute() && executable.is_file());
-        let confirmed_source = std::str::from_utf8(SOURCE).unwrap()
-            .replace("NeuroSurface.service(", "NeuroSurface.serviceWithConfirmation(")
+        let confirmed_source = std::str::from_utf8(SOURCE)
+            .unwrap()
+            .replace(
+                "NeuroSurface.service(",
+                "NeuroSurface.serviceWithConfirmation(",
+            )
             .replace(",5000)", ",{timeoutMs:5000})");
-        let source = match mode { 0 => SOURCE, 1 => IMAGE_SOURCE, 2 => CANVAS_SOURCE, 3 => IMAGE_OUTPUT_SOURCE, _ => confirmed_source.as_bytes() };
+        let source = match mode {
+            0 => SOURCE,
+            1 => IMAGE_SOURCE,
+            2 => CANVAS_SOURCE,
+            3 => IMAGE_OUTPUT_SOURCE,
+            _ => confirmed_source.as_bytes(),
+        };
         let mut f = if mode == 4 {
-            Fixture::build_package_service(&package("local.js", &sha256_bytes(source), &[SERVICE_ID], source), true, false, true)
+            Fixture::build_package_service(
+                &package("local.js", &sha256_bytes(source), &[SERVICE_ID], source),
+                true,
+                false,
+                true,
+            )
         } else if images {
             Fixture::build_package_images(
                 &package("local.js", &sha256_bytes(source), &[SERVICE_ID], source),
@@ -99,7 +118,7 @@ NeuroSurface.define({async mount({root}) {
         } else {
             Fixture::build_source("local.js", &sha256_bytes(source), true, source)
         };
-        let key = SigningKey::generate(&mut OsRng);
+        let key = SigningKey::from_bytes(&loom_security::os_random_bytes());
         let (device, token) =
             super::super::wall_http::pair_with_key(f.port, "Otter joint service", &key);
         f.device = device.clone();

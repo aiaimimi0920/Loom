@@ -244,14 +244,16 @@ fn route(
             return response;
         }
     }
-    if let Some(response) = otter_locale::handle(
-        request,
-        route_path,
-        authenticated_device_id.as_deref(),
-        admin_authenticated,
-        device_registry,
-    ) {
-        return response;
+    for handle in [otter_locale::handle, otter_shortcuts::handle] {
+        if let Some(response) = handle(
+            request,
+            route_path,
+            authenticated_device_id.as_deref(),
+            admin_authenticated,
+            device_registry,
+        ) {
+            return response;
+        }
     }
     if let Some(response) = local_art::route(
         request,
@@ -306,7 +308,9 @@ fn route(
         return route_projection_settings(request, device_registry);
     }
     if request.method == "POST"
-        && (route_path.starts_with("/v1/naccount/") || route_path.starts_with("/v1/asset-library/"))
+        && (route_path.starts_with("/v1/naccount/")
+            || route_path.starts_with("/v1/hosted-accounts/")
+            || route_path.starts_with("/v1/asset-library/"))
     {
         if !admin_authenticated {
             return structured_error(403, json!({"code":"cloud_account_admin_required"}));
@@ -345,6 +349,8 @@ fn route(
                 );
             }
             naccount::handle(control_plane_root, action)
+        } else if let Some(action) = route_path.strip_prefix("/v1/hosted-accounts/") {
+            hosted_accounts::handle(control_plane_root, action, &request.body)
         } else {
             asset_library::handle(control_plane_root, &route_path[18..], &request.body)
         };

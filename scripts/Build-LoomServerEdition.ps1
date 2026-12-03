@@ -96,9 +96,11 @@ $logRoot = Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePat
 New-Item -ItemType Directory -Path $logRoot | Out-Null
 
 $prevRequirePrebuilt = $env:LOOM_REQUIRE_PREBUILT_WEB_UI
+$prevEmbeddedDistDir = $env:LOOM_EMBEDDED_UI_DIST_DIR
 try {
     if ($Edition -eq "web") {
         $env:LOOM_REQUIRE_PREBUILT_WEB_UI = "1"
+        $env:LOOM_EMBEDDED_UI_DIST_DIR = Join-Path $repoRoot "apps\desktop\dist\web"
     }
     $commandRecords = @()
     foreach ($cmd in $commands) {
@@ -115,6 +117,11 @@ try {
         Remove-Item Env:LOOM_REQUIRE_PREBUILT_WEB_UI -ErrorAction SilentlyContinue
     } else {
         $env:LOOM_REQUIRE_PREBUILT_WEB_UI = $prevRequirePrebuilt
+    }
+    if ($null -eq $prevEmbeddedDistDir) {
+        Remove-Item Env:LOOM_EMBEDDED_UI_DIST_DIR -ErrorAction SilentlyContinue
+    } else {
+        $env:LOOM_EMBEDDED_UI_DIST_DIR = $prevEmbeddedDistDir
     }
 }
 

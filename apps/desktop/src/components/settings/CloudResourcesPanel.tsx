@@ -26,10 +26,17 @@ export function CloudResourcesPanel({ baseUrl }: { baseUrl: string }) {
     finally { if (generation.current === token) setBusy(false); }
   }
   return <div className="settings-cloud-panel" aria-label={t("settings.cloud.resources.panelAria")}>
-    <h4>AssetLibrary</h4>
-    <Stack horizontal><Button compact disabled={busy} onClick={() => void read()}>{t("settings.cloud.resources.load")}</Button></Stack>
-    {page?.items.map((resource) => <p key={resource.id}>{resource.title} · {resource.kind}</p>)}
-    {page?.items.length === 0 && <EmptyState title={t("settings.cloud.resources.empty")} />}
+    <div className="settings-cloud-panel__header">
+      <h4>{t("settings.cloud.resources.panelAria")}</h4>
+      <Button compact disabled={busy} onClick={() => void read()}>{t("settings.cloud.resources.load")}</Button>
+    </div>
+    {page?.items.map((resource) => (
+      <div className="settings-cloud-resource-row" key={resource.id}>
+        <span>{resource.title}</span>
+        <code>{resource.kind}</code>
+      </div>
+    ))}
+    {page?.items.length === 0 && <EmptyState title={t("settings.cloud.resources.empty")} compact />}
     {page?.nextCursor && <Stack horizontal><Button compact disabled={busy} onClick={() => void read(page.nextCursor!)}>{t("settings.cloud.resources.nextPage")}</Button></Stack>}
     {busy && <Notice>{t("settings.cloud.resources.loading")}</Notice>}
     {error && <Notice tone="danger">{error}</Notice>}

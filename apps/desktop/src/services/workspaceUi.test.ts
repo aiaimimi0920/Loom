@@ -13,7 +13,11 @@ const otterCanvasToolbarSource = readFileSync(
   new URL("../components/otter/OtterCanvasToolbar.tsx", import.meta.url),
   "utf8",
 );
-const otterCanvasSource = `${otterCanvasThumbnailSource}\n${otterCanvasToolbarSource}`;
+const otterCanvasSurfaceSource = readFileSync(
+  new URL("../components/otter/OtterCanvasSurface.tsx", import.meta.url),
+  "utf8",
+);
+const otterCanvasSource = `${otterCanvasThumbnailSource}\n${otterCanvasToolbarSource}\n${otterCanvasSurfaceSource}`;
 
 test("removes the standalone workflow workbench and its navigation entry points", () => {
   assert.doesNotMatch(appSource, /id: "workflows"/);
@@ -23,29 +27,26 @@ test("removes the standalone workflow workbench and its navigation entry points"
   assert.doesNotMatch(otterCanvasSource, /openVisualWorkflow/i);
 });
 
-test("keeps save workflow beside the live canvas zoom controls", () => {
+test("keeps save workflow in the compact toolbar controls while zoom lives on the canvas HUD", () => {
   assert.match(
-    otterCanvasSource,
-    /<div className="otter-canvas-toolbar__controls">[\s\S]*?otter-canvas-save-workflow[\s\S]*?className="otter-canvas-zoom"/,
+    otterCanvasToolbarSource,
+    /<div className="otter-canvas-toolbar__controls">[\s\S]*?otter-canvas-save-workflow/,
   );
   assert.match(styleSource, /\.otter-canvas-toolbar__controls \{[\s\S]*?position: relative;[\s\S]*?margin-left: auto;/);
   assert.match(styleSource, /\.otter-canvas-save-workflow \{[\s\S]*?min-width: 96px;/);
 });
 
-test("keeps Otter zoom controls readable while preserving the fixed dark canvas", () => {
-  assert.match(otterCanvasSource, /<Field label=\{t\("otter\.toolbar\.zoomLabel"\)\}>/);
-  assert.match(
-    otterCanvasSource,
-    /<Range[\s\S]*?className="otter-canvas-zoom__slider"[\s\S]*?min=\{0\}[\s\S]*?max=\{1000\}[\s\S]*?step=\{1\}[\s\S]*?aria-label=\{t\("otter\.toolbar\.zoomAria"\)\}/,
-  );
-  assert.match(otterCanvasSource, /className="otter-canvas-zoom__value">\{Math\.round\(scale \* 100\)\}%/);
-  assert.match(otterCanvasSource, /aria-pressed=\{showMinimap\}/);
+test("keeps Otter zoom HUD readable while preserving the fixed dark full-bleed canvas", () => {
+  assert.match(otterCanvasSurfaceSource, /className="otter-canvas-hud"/);
+  assert.match(otterCanvasSurfaceSource, /className="otter-canvas-zoom__value"/);
+  assert.match(otterCanvasSurfaceSource, /\{Math\.round\(scale \* 100\)\}%/);
+  assert.match(otterCanvasSurfaceSource, /aria-pressed=\{showMinimap\}/);
   assert.match(otterCanvasToolbarSource, /from "@neuro\/ui"/);
   assert.match(styleSource, /\.otter-canvas-zoom__value \{[\s\S]*?font-variant-numeric: tabular-nums;/);
   assert.doesNotMatch(styleSource, /\.otter-canvas-zoom__slider(?:::|:focus|\s*\{)/);
   assert.match(
     styleSource,
-    /\.otter-canvas-surface \{[\s\S]*?linear-gradient\(135deg, #101722, #18252b 58%, #11171d\);/,
+    /\.otter-canvas-surface \{[\s\S]*?linear-gradient\(180deg, #080b10, #0b0f16\);/,
   );
   assert.match(styleSource, /\.otter-canvas-surface \{[\s\S]*?color-scheme: dark;/);
   assert.doesNotMatch(styleSource, /:root\[data-loom-theme="light"\] \.otter-canvas-surface/);

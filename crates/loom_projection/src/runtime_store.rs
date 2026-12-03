@@ -9,11 +9,40 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 const MAX_ENTRIES: usize = 64;
 const MAX_BYTES: usize = 48 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 12 * 1024 * 1024;
+
+// Durable entries are cloned for sync, outbox transitions and disk writes. Share immutable PNG
+// storage across these operations; the on-disk value is still an ordinary Snapshot.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(from = "Snapshot")]
+pub(crate) struct StoredSnapshot(Arc<Snapshot>);
+
+impl From<Snapshot> for StoredSnapshot {
+    fn from(snapshot: Snapshot) -> Self {
+        Self(Arc::new(snapshot))
+    }
+}
+
+impl std::ops::Deref for StoredSnapshot {
+    type Target = Snapshot;
+    fn deref(&self) -> &Snapshot {
+        &self.0
+    }
+}
+
+impl Serialize for StoredSnapshot {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        self.0.as_ref().serialize(serializer)
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -22,8 +51,8 @@ pub(crate) struct Entry {
     pub unit_id: String,
     pub source: bool,
     pub envelope: Envelope,
-    pub snapshot: Snapshot,
-    pub pending_snapshot: Option<Snapshot>,
+    pub snapshot: StoredSnapshot,
+    pub pending_snapshot: Option<StoredSnapshot>,
     pub pending: Option<CentralOperation>,
     pub view: Option<View>,
     pub stopped: bool,

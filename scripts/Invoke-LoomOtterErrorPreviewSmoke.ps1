@@ -157,7 +157,7 @@ function Write-OtterFixture {
             [ordered]@{
                 id = "failed-art"
                 type = "art"
-                artId = "custom-1770131241684"
+                artId = "test.publisher/fixture-failed-art"
                 status = "error"
                 src = $failedArtPath
                 x = 600

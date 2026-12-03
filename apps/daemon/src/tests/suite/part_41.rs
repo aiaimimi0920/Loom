@@ -1,29 +1,4 @@
 // Phase 7/8 deterministic trigger evaluation, offline policy, and trust safety.
-fn phase_seven_trigger_envelope(
-    session_id: &str,
-    revision: u64,
-    rising_edge: bool,
-    stable_for_ms: u32,
-) -> LiveControlEnvelope {
-    LiveControlEnvelope {
-        protocol_version: loom_protocol::LIVE_PROTOCOL_VERSION.to_owned(),
-        session_id: session_id.to_owned(),
-        epoch: 1,
-        sequence: revision + 1,
-        message: LiveControlMessage::TriggerCondition(LiveTriggerCondition {
-            condition_id: "condition:progress-complete".to_owned(),
-            revision,
-            observation_id: "uia:progress_bar:buildProgress".to_owned(),
-            operator: LiveConditionOperator::GreaterOrEqual,
-            operand: json!({ "path": "/value", "value": 100 }),
-            stable_for_ms,
-            rising_edge,
-            rearm: true,
-            minimum_confidence: LiveObservationConfidence::Exact,
-        }),
-    }
-}
-
 fn phase_seven_register(
     store: &LiveSessionStore,
     session_id: &str,
@@ -45,37 +20,6 @@ fn phase_seven_register(
             phase_seven_trigger_envelope(session_id, 1, rising_edge, stable_for_ms),
         )
         .expect("register Phase 7 trigger");
-}
-
-fn phase_seven_observation(
-    session_id: &str,
-    sequence: u64,
-    value: f64,
-    stable_age_ms: u64,
-) -> LiveControlEnvelope {
-    let now = unix_time_millis();
-    let mut envelope = phase_six_observation(session_id, sequence + 1, sequence);
-    let LiveControlMessage::Observation(observation) = &mut envelope.message else {
-        unreachable!();
-    };
-    observation.observed_at_ms = now;
-    observation.stable_since_ms = Some(now.saturating_sub(stable_age_ms));
-    observation.value = Some(json!({ "value": value, "minimum": 0, "maximum": 100 }));
-    envelope
-}
-
-fn phase_seven_close_envelope(session_id: &str, sequence: u64) -> LiveControlEnvelope {
-    LiveControlEnvelope {
-        protocol_version: loom_protocol::LIVE_PROTOCOL_VERSION.to_owned(),
-        session_id: session_id.to_owned(),
-        epoch: 1,
-        sequence,
-        message: LiveControlMessage::SessionEnd(loom_protocol::LiveSessionEnd {
-            reason: loom_protocol::LiveSessionEndReason::Closed,
-            ended_by_device_id: "device-source".to_owned(),
-            detail: None,
-        }),
-    }
 }
 
 #[test]

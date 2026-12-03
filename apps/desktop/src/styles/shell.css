@@ -1,15 +1,22 @@
 /* Owns the desktop shell, title bar, rail navigation, window controls, and collapsed-shell transitions. */
 
+.loom-settings-navigation-root,
+.loom-settings-app-root,
+.loom-account-tabs-root,
+.otter-shortcut-filter-root {
+  display: contents;
+}
+
 .desktop-shell {
-  --shell-rail-width: 186px;
-  --shell-titlebar-height: 50px;
+  --shell-rail-width: 204px;
+  --shell-titlebar-height: 46px;
   display: grid;
   grid-template-columns: var(--shell-rail-width) minmax(0, 1fr);
   grid-template-rows: var(--shell-titlebar-height) minmax(0, 1fr);
   width: 100%;
   height: 100%;
-  background: linear-gradient(120deg, var(--loom-theme-hover), transparent 38%), var(--loom-theme-bg);
-  transition: --shell-rail-width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: var(--loom-theme-bg);
+  transition: --shell-rail-width 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .desktop-shell--rail-collapsed {
@@ -36,8 +43,9 @@
   flex: 0 0 var(--shell-titlebar-height);
   min-width: 0;
   align-items: center;
-  gap: 12px;
-  padding: 0 14px;
+  gap: 8px;
+  border-bottom: 1px solid var(--loom-theme-line);
+  padding: 0 10px 0 8px;
   overflow: hidden;
   transition:
     gap 220ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -45,10 +53,11 @@
 }
 
 .app-titlebar__product-name {
-  flex: 0 1 120px;
-  max-width: 120px;
+  flex: 0 1 116px;
+  max-width: 116px;
   overflow: hidden;
-  font-size: 1rem;
+  font-size: 0.86rem;
+  font-weight: 650;
   letter-spacing: 0.01em;
   opacity: 1;
   text-overflow: ellipsis;
@@ -65,38 +74,164 @@
   display: flex;
   min-width: 0;
   align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  overflow: hidden;
   cursor: default;
 }
 
+.loom-page-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 0.84375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.loom-page-title__parent {
+  color: var(--loom-theme-muted);
+  font-weight: 400;
+}
+
+.loom-page-title__separator {
+  color: var(--loom-theme-muted);
+  font-weight: 400;
+  opacity: 0.65;
+}
+
 .n-icon-button.app-titlebar__back {
-  width: 44px;
-  height: 100%;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+  margin-left: -6px;
+}
+
+.desktop-shell:not(.desktop-shell--rail-collapsed) .app-titlebar__back {
+  display: none;
 }
 
 .app-titlebar__controls {
   display: flex;
   min-width: 0;
-  align-items: stretch;
+  align-items: center;
   height: var(--shell-titlebar-height);
+}
+
+.app-titlebar__settings-tools {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+}
+
+.app-titlebar__app-switcher {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.neuro-root .settings-app-tabs {
+  display: inline-grid;
+  grid-template-columns: repeat(2, 68px);
+  height: 28px;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--loom-theme-line);
+  border-radius: 6px;
+  background: var(--loom-theme-control);
+}
+
+.neuro-root .settings-app-tabs > .n-tab {
+  width: 68px;
+  min-width: 68px;
+  max-width: 68px;
+  min-height: 22px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  justify-content: center;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.neuro-root .settings-app-tabs > .n-tab[data-state="active"] {
+  background: var(--loom-theme-panel);
+  border-color: color-mix(in srgb, var(--loom-theme-accent) 48%, var(--loom-theme-line));
+  color: var(--loom-theme-text);
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.loom-settings-search {
+  position: relative;
+  width: 184px;
+  max-width: 100%;
+}
+
+.loom-settings-search > .n-icon {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--loom-theme-muted);
+}
+
+.neuro-root .app-titlebar .loom-settings-search input.n-input {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 26px 0 28px;
+  font-size: 0.75rem;
+  border-radius: 6px;
+}
+
+.app-titlebar .loom-settings-search > .n-icon-button {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 2px;
+  transform: translateY(-50%);
+}
+
+.app-titlebar .loom-settings-search svg {
+  width: 12px;
+  height: 12px;
 }
 
 .shell-icon,
 .loom-mark {
   display: block;
-  width: 22px;
-  height: 22px;
+  width: 16px;
+  height: 16px;
 }
 
 .loom-mark {
-  width: 28px;
-  height: 28px;
+  width: 19px;
+  height: 19px;
 }
 
 .app-titlebar__product-mark {
   display: grid;
-  flex: 0 0 28px;
-  width: 28px;
-  max-width: 28px;
+  flex: 0 0 20px;
+  width: 20px;
+  max-width: 20px;
   place-items: center;
   overflow: hidden;
   opacity: 1;
@@ -111,9 +246,9 @@
 
 .shell-rail-toggle {
   position: relative;
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
   overflow: hidden;
 }
 
@@ -138,27 +273,41 @@
   transform: scale(0.82);
 }
 
-.n-icon-button.loom-window-control {
-  flex-shrink: 1;
-  min-width: 28px;
-  width: 48px;
+.n-icon-button.loom-window-control,
+.n-icon-button.loom-window-control--refresh {
+  flex: 0 0 46px;
+  min-width: 46px;
+  width: 46px;
   height: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--loom-theme-muted);
+}
+
+.n-icon-button.loom-window-control:hover:not(:disabled) {
+  background: var(--loom-theme-hover);
+  color: var(--loom-theme-text);
+}
+
+.n-icon-button.loom-window-control--close:hover:not(:disabled),
+.n-icon-button.loom-window-control--close:active:not(:disabled) {
+  background: var(--loom-theme-danger);
+  color: var(--loom-theme-bg);
 }
 
 .loom-window-control .shell-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.n-icon-button.loom-window-control--refresh {
-  width: 54px;
-  margin-right: 4px;
+  width: 16px;
+  height: 16px;
 }
 
 .left-rail {
   display: flex;
   grid-column: 1;
   grid-row: 1 / 3;
+  width: var(--shell-rail-width);
+  min-width: 0;
   min-height: 0;
   flex-direction: column;
   gap: 0;
@@ -168,14 +317,10 @@
   overflow: hidden;
 }
 
-.rail-footer {
-  color: var(--loom-theme-muted);
-}
-
 .rail-nav,
 .rail-utility-nav {
   display: grid;
-  gap: 5px;
+  gap: 3px;
 }
 
 .rail-nav {
@@ -185,12 +330,12 @@
 .n-navigation-item.rail-item {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
-  gap: 7px;
+  gap: 6px;
   width: 100%;
-  height: 36px;
-  min-height: 36px;
+  height: 32px;
+  min-height: 32px;
   align-items: center;
-  padding: 3px 8px 3px 5px;
+  padding: 2px 8px 2px 4px;
   transition:
     gap 220ms cubic-bezier(0.22, 1, 0.36, 1),
     padding 220ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -206,31 +351,141 @@
 
 .rail-item__label {
   display: block;
-  max-width: 112px;
+  max-width: 132px;
   min-width: 0;
-  font-weight: 800;
+  font-size: 0.8125rem;
+  font-weight: 450;
   overflow: hidden;
   opacity: 1;
   text-overflow: ellipsis;
   white-space: nowrap;
   transform: translateX(0);
   transition:
-    max-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    max-width 200ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 120ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.neuro-root .n-navigation-item.rail-item[aria-current="page"] {
+  background: var(--loom-theme-control);
+  border-color: var(--loom-theme-line);
+  box-shadow: inset 2px 0 var(--loom-theme-accent-text);
+  color: var(--loom-theme-text);
+}
+
+.n-navigation-item.rail-item[aria-current="page"] .rail-item__label {
+  font-weight: 500;
+}
+
+.n-navigation-item.rail-item[aria-current="page"] .rail-item__icon {
+  color: var(--loom-theme-accent-text);
+}
+
+.rail-account-divider {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--loom-theme-line);
+}
+
+.rail-account-avatar {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--loom-theme-accent) 45%, var(--loom-theme-line));
+  background: color-mix(in srgb, var(--loom-theme-accent) 16%, var(--loom-theme-panel));
+  color: var(--loom-theme-accent-text);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.settings-subheader-bar {
+  display: flex;
+  min-height: 38px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--loom-theme-line);
+  background: color-mix(in srgb, var(--loom-theme-rail) 78%, var(--loom-theme-surface));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.settings-subheader-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.settings-subheader-bar__hint {
+  color: var(--loom-theme-muted);
+  font-size: 0.75rem;
+}
+
+.settings-subheader-bar__target {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.neuro-root .settings-subheader-bar select.n-input.settings-otter-target-select {
+  width: 168px;
+  min-width: 168px;
+  height: 26px;
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+}
+
+.neuro-root .loom-settings-tabs {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 0;
+}
+
+.neuro-root .loom-settings-tabs > .n-tab {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+.neuro-root .loom-settings-tabs > .n-tab:hover:not(:disabled) {
+  background: var(--loom-theme-hover);
+}
+
+.neuro-root .loom-settings-tabs > .n-tab[data-state="active"] {
+  background: color-mix(in srgb, var(--loom-theme-accent) 14%, var(--loom-theme-panel));
+  border-color: color-mix(in srgb, var(--loom-theme-accent) 48%, var(--loom-theme-line));
+  color: var(--loom-theme-text);
+  font-weight: 500;
+  box-shadow: none;
 }
 
 .rail-footer {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   margin: auto 8px 9px;
   border-top: 1px solid var(--loom-theme-line);
   padding-top: 8px;
+  color: var(--loom-theme-muted);
 }
 
 .desktop-shell--rail-collapsed .app-titlebar__brand {
   gap: 0;
-  padding-inline: 8px;
+  padding-inline: 9px;
 }
 
 .desktop-shell--rail-collapsed .shell-rail-toggle__icon {
@@ -252,11 +507,12 @@
   transform: translateX(-6px);
 }
 
-.desktop-shell--rail-collapsed .rail-item {
-  height: 36px;
-  min-height: 36px;
+.desktop-shell--rail-collapsed .n-navigation-item.rail-item {
+  grid-template-columns: 28px 0px;
+  height: 32px;
+  min-height: 32px;
   gap: 0;
-  padding: 3px;
+  padding: 2px 4px;
 }
 
 .desktop-shell--rail-collapsed .rail-item__label {

@@ -43,20 +43,54 @@ export function wallsOverlap(a: WallRect, b: WallRect): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 export function parseWallLayout(value: unknown): WallLayout {
-  const l = wireRecord(value, ["protocolVersion", "wallId", "revision", "bounds", "tiles", "placements"]);
+  const l = wireRecord(value, ["protocolVersion", "wallId", "revision", "bounds", "tiles", "placements"], ["name", "color"]);
   check(l.protocolVersion === WALL_PROTOCOL_VERSION && validWallId(l.wallId), "wallIdOrProtocol");
+  let name: string | undefined;
+  if (Object.hasOwn(l, "name")) {
+    check(
+      typeof l.name === "string" &&
+        l.name.trim().length > 0 &&
+        Array.from(l.name).length <= 128 &&
+        !Array.from(l.name).some((c) => c.charCodeAt(0) <= 31 || c === "\x7f"),
+      "wallName",
+    );
+    name = l.name;
+  }
+  let color: string | undefined;
+  if (Object.hasOwn(l, "color")) {
+    check(typeof l.color === "string" && /^#[0-9A-Fa-f]{6}$/.test(l.color), "wallColor");
+    color = l.color;
+  }
   check(number(l.revision, 1, Number.MAX_SAFE_INTEGER, true), "layoutRevision");
   const bounds = rect(l.bounds);
+  const unitCrop: WallRect = { x: 0, y: 0, width: 1, height: 1 };
   const tiles = list(l.tiles, 64).map((value) => {
-    const t = wireRecord(value, ["tileId", "endpointId", "rect", "rotation"]);
+    const t = wireRecord(value, ["tileId", "endpointId", "rect", "rotation"], ["crop"]);
     check(validWallId(t.tileId) && validWallId(t.endpointId), "tileId");
     check(typeof t.rotation === "string" && ["deg0", "deg90", "deg180", "deg270"].includes(t.rotation), "tileRotation");
-    return { tileId: t.tileId, endpointId: t.endpointId, rotation: t.rotation as WallLayout["tiles"][number]["rotation"], rect: rect(t.rect) };
+    let crop: WallRect | undefined;
+    if (Object.hasOwn(t, "crop")) {
+      crop = rect(t.crop);
+      check(wallContains(unitCrop, crop), "tileCrop");
+    }
+    return {
+      tileId: t.tileId,
+      endpointId: t.endpointId,
+      rotation: t.rotation as WallLayout["tiles"][number]["rotation"],
+      rect: rect(t.rect),
+      ...(crop ? { crop } : {}),
+    };
   });
-  check(unique(tiles.map((t) => t.tileId)) && unique(tiles.map((t) => t.endpointId)), "duplicateTile");
+  check(unique(tiles.map((t) => t.tileId)), "duplicateTile");
   tiles.forEach((t, i) => {
-    check(wallContains(bounds, t.rect), "tileOutsideWall");
+    const curCrop = t.crop ?? unitCrop;
     check(!tiles.slice(0, i).some((other) => wallsOverlap(t.rect, other.rect)), "tileOverlap");
+    check(
+      !tiles
+        .slice(0, i)
+        .some((other) => other.endpointId === t.endpointId && wallsOverlap(other.crop ?? unitCrop, curCrop)),
+      "duplicateTile",
+    );
   });
   const placements = list(l.placements, 256).map((value): WallLayout["placements"][number] => {
     const p = wireRecord(value, ["placementId", "source", "rect", "sourceCrop", "zIndex", "interactive"]);
@@ -71,7 +105,16 @@ export function parseWallLayout(value: unknown): WallLayout {
     return { placementId: p.placementId, source: { kind: s.kind, id: s.id }, rect: rect(p.rect), sourceCrop, zIndex: p.zIndex, interactive: p.interactive };
   });
   check(unique(placements.map((p) => p.placementId)), "duplicatePlacement");
-  return { protocolVersion: WALL_PROTOCOL_VERSION, wallId: l.wallId, revision: l.revision, bounds, tiles, placements };
+  return {
+    protocolVersion: WALL_PROTOCOL_VERSION,
+    wallId: l.wallId,
+    ...(name ? { name } : {}),
+    ...(color ? { color } : {}),
+    revision: l.revision,
+    bounds,
+    tiles,
+    placements,
+  };
 }
 export function parseWallState(value: unknown): WallState {
   const s = wireRecord(value, ["protocolVersion", "revision", "endpoints", "layouts"], ["presentations", "timing"]);
@@ -79,7 +122,6 @@ export function parseWallState(value: unknown): WallState {
   const revision = s.revision;
   const layouts = list(s.layouts, 64).map(parseWallLayout);
   check(unique(layouts.map((l) => l.wallId)) && layouts.every((l) => l.revision <= revision), "wallRevision");
-  check(unique(layouts.flatMap((l) => l.tiles.map((t) => t.endpointId))), "duplicateEndpointAcrossWalls");
   const timing = Object.hasOwn(s, "timing") ? parseTiming(s.timing, layouts) : undefined;
   const presentations: WallPresentation[] = (Object.hasOwn(s, "presentations") ? list(s.presentations, 64) : []).map((value) => {
     const control = wireRecord(value, ["wallId", "revision", "mode"]);
@@ -106,7 +148,11 @@ export function parseWallState(value: unknown): WallState {
         && !Array.from(d.name).some((c) => c.charCodeAt(0) <= 31 || c === "\x7f") && typeof d.canIdentify === "boolean", "displayInfo");
       display = { name: d.name, canIdentify: d.canIdentify };
     }
-    const layout = layouts.find((l) => l.tiles.some((t) => t.endpointId === e.endpointId));
+    const candidateLayouts = layouts.filter((l) => l.tiles.some((t) => t.endpointId === e.endpointId));
+    const layout = candidateLayouts.reduce<WallLayout | undefined>(
+      (best, item) => (!best || item.revision >= best.revision ? item : best),
+      undefined,
+    );
     check(typeof status.online === "boolean" && (status.appliedRevision === null
       || (status.online && number(status.appliedRevision, 1, revision, true) && status.appliedRevision === layout?.revision)), "appliedAck");
     const scene = Object.hasOwn(status, "scene") ? parseSceneReport(status.scene, layout?.revision, status.appliedRevision as number | null) : undefined;

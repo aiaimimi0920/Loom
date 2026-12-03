@@ -40,9 +40,16 @@ impl<'a> WallGeometry<'a> {
         )?;
         // A pixel identifies its center. This keeps rotated edge pixels inside
         // their tile and preserves half-open seam ownership without epsilon hacks.
-        let u = (f64::from(pixel.x) + 0.5) / f64::from(size.width);
-        let v = (f64::from(pixel.y) + 0.5) / f64::from(size.height);
-        let (u, v) = rotate(u, v, self.tile.rotation);
+        let nx = (f64::from(pixel.x) + 0.5) / f64::from(size.width);
+        let ny = (f64::from(pixel.y) + 0.5) / f64::from(size.height);
+        let crop = self.tile.normalized_crop();
+        require(
+            contains(crop, WallPoint { x: nx, y: ny }),
+            "pixel outside tile crop",
+        )?;
+        let cu = (nx - crop.x) / crop.width;
+        let cv = (ny - crop.y) / crop.height;
+        let (u, v) = rotate(cu, cv, self.tile.rotation);
         Ok(WallPoint {
             x: self.tile.rect.x + u * self.tile.rect.width,
             y: self.tile.rect.y + v * self.tile.rect.height,
@@ -50,7 +57,7 @@ impl<'a> WallGeometry<'a> {
     }
 
     pub fn wall_to_pixel(&self, point: WallPoint) -> Option<TilePixelPoint> {
-        if !contains(self.tile.rect, point) {
+        if !contains(self.layout.bounds, point) || !contains(self.tile.rect, point) {
             return None;
         }
         let native = self.wall_to_native(point);
@@ -72,6 +79,9 @@ impl<'a> WallGeometry<'a> {
     ) -> Result<Option<WallHit>, WallValidationError> {
         require(revision == self.layout.revision, "stale layout revision")?;
         let point = self.pixel_to_wall(pixel)?;
+        if !contains(self.layout.bounds, point) {
+            return Ok(None);
+        }
         let placement = self
             .layout
             .placements
@@ -89,12 +99,15 @@ impl<'a> WallGeometry<'a> {
     }
 
     pub fn projections(&self) -> Vec<WallProjection> {
+        let Some(tile_in_wall) = intersection(self.tile.rect, self.layout.bounds) else {
+            return Vec::new();
+        };
         let mut placements: Vec<_> = self.layout.placements.iter().collect();
         placements.sort_by(|a, b| paint_order(a, b));
         placements
             .into_iter()
             .filter_map(|placement| {
-                let visible = intersection(self.tile.rect, placement.rect)?;
+                let visible = intersection(tile_in_wall, placement.rect)?;
                 let top_left = WallPoint {
                     x: visible.x,
                     y: visible.y,
@@ -141,8 +154,12 @@ impl<'a> WallGeometry<'a> {
             TileRotation::Deg180 => TileRotation::Deg180,
             TileRotation::Deg270 => TileRotation::Deg90,
         };
-        let (x, y) = rotate(u, v, inverse);
-        WallPoint { x, y }
+        let (cu, cv) = rotate(u, v, inverse);
+        let crop = self.tile.normalized_crop();
+        WallPoint {
+            x: crop.x + cu * crop.width,
+            y: crop.y + cv * crop.height,
+        }
     }
 }
 

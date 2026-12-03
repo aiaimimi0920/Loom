@@ -2,9 +2,7 @@
 
 function Get-LoomCatalog {
     param(
-        [string]$FrameworkPackageOutputRoot,
-        [string]$McpServerPackageOutputRoot,
-        [string]$SampleArtPackageOutputRoot
+        [switch]$DevelopmentOnly
     )
 
     if ($env:CARGO_TARGET_DIR -and $env:CARGO_TARGET_DIR -notmatch '^[A-Za-z]:[\\/]') {
@@ -64,39 +62,24 @@ function Get-LoomCatalog {
             New-SupportSpec -Source (Join-Path $repoRoot "sdk\capability\templates\python\runtime.py") -DestinationRelativePath "sdk\capability\templates\python\runtime.py"
             New-SupportSpec -Source (Join-Path $repoRoot "docs\plugin-development.md") -DestinationRelativePath "docs\plugin-development.md"
             New-SupportSpec -Source (Join-Path $repoRoot "docs\plugin-security.md") -DestinationRelativePath "docs\plugin-security.md"
-            New-SupportSpec -Source (Join-Path $repoRoot "docs\plugin-permissions.md") -DestinationRelativePath "docs\plugin-permissions.md"
-            New-SupportSpec -Source (Join-Path $repoRoot "docs\plugin-signing-and-trust.md") -DestinationRelativePath "docs\plugin-signing-and-trust.md"
-            New-SupportSpec -Source (Join-Path $repoRoot "docs\plugin-migration.md") -DestinationRelativePath "docs\plugin-migration.md"
             New-SupportSpec -Source (Join-Path $repoRoot "docs\release-provenance.md") -DestinationRelativePath "docs\release-provenance.md"
         )
     }
 
-    $frameworkPackageCatalog = [ordered]@{
-        outputRoot = [System.IO.Path]::GetFullPath($FrameworkPackageOutputRoot)
-        expectedIds = @(
-            "process",
-            "cloud_api",
-            "mcp",
-            "workflow"
-        )
+    $desktopDir = Join-Path $repoRoot "apps\desktop"
+    $desktopDepsCommand = if ($DevelopmentOnly) {
+        New-CommandSpec -Executable "node" `
+            -Arguments @((Join-Path $repoRoot "scripts\build-release\desktop-deps.mjs")) `
+            -WorkingDirectory $desktopDir `
+            -Display "verify desktop dependency receipt or run npm ci (DevelopmentOnly)" `
+            -LogName "build-02.log"
     }
-
-    $sampleArtPackageCatalog = [ordered]@{
-        outputRoot = [System.IO.Path]::GetFullPath($SampleArtPackageOutputRoot)
-        expected = @(
-            [ordered]@{ id = "custom-1770146354922"; framework = "process" }
-            [ordered]@{ id = "custom-remove-bg-cloud"; framework = "cloud_api" }
-            [ordered]@{ id = "custom-image-search"; framework = "mcp" }
-            [ordered]@{ id = "custom-1770131241684"; framework = "process" }
-            [ordered]@{ id = "custom-image-blend-script"; framework = "process" }
-            [ordered]@{ id = "custom-image-blend-compress-workflow"; framework = "workflow" }
-            [ordered]@{ id = "custom-stock-monitor"; framework = "mcp" }
-        )
-    }
-
-    $mcpServerPackageCatalog = [ordered]@{
-        outputRoot = [System.IO.Path]::GetFullPath($McpServerPackageOutputRoot)
-        expectedIds = @("neuro-image-search", "stock-api")
+    else {
+        New-CommandSpec -Executable "cmd.exe" `
+            -Arguments @("/d", "/c", "npm ci --no-audit --no-fund --prefer-offline") `
+            -WorkingDirectory $desktopDir `
+            -Display "npm ci --no-audit --no-fund --prefer-offline" `
+            -LogName "build-02.log"
     }
 
     return [ordered]@{
@@ -107,57 +90,18 @@ function Get-LoomCatalog {
         supportFiles = $support
         cliArtifact = $cliArtifact
         pluginSdkArtifact = $pluginSdkArtifact
-        frameworkPackageCatalog = $frameworkPackageCatalog
-        mcpServerPackageCatalog = $mcpServerPackageCatalog
-        sampleArtPackageCatalog = $sampleArtPackageCatalog
         commands = @(
             New-CommandSpec -Executable "cargo" `
                 -Arguments @("build", "--locked", "--release", "-p", "loom-daemon", "-p", "loom-cli", "-p", "loom-plugin-cli") `
                 -WorkingDirectory $repoRoot `
                 -Display "cargo build --locked --release -p loom-daemon -p loom-cli -p loom-plugin-cli" `
                 -LogName "build-01.log"
-            New-CommandSpec -Executable "cmd.exe" `
-                -Arguments @("/d", "/c", "npm ci") `
-                -WorkingDirectory (Join-Path $repoRoot "apps\desktop") `
-                -Display "npm ci" `
-                -LogName "build-02.log"
+            $desktopDepsCommand
             New-CommandSpec -Executable "cmd.exe" `
                 -Arguments @("/d", "/c", "npm run tauri build -- --no-bundle") `
-                -WorkingDirectory (Join-Path $repoRoot "apps\desktop") `
+                -WorkingDirectory $desktopDir `
                 -Display "npm run tauri build -- --no-bundle" `
                 -LogName "build-03.log"
-            New-CommandSpec -Executable "powershell.exe" `
-                -Arguments @(
-                    "-NoProfile",
-                    "-ExecutionPolicy", "Bypass",
-                    "-File", (Join-Path $repoRoot "scripts\Build-LoomArtFrameworkPackages.ps1"),
-                    "-OutputRoot", $frameworkPackageCatalog.outputRoot,
-                    "-Configuration", "Release"
-                ) `
-                -WorkingDirectory $repoRoot `
-                -Display "Build-LoomArtFrameworkPackages.ps1 -OutputRoot packages\frameworks -Configuration Release" `
-                -LogName "build-04.log"
-            New-CommandSpec -Executable "powershell.exe" `
-                -Arguments @(
-                    "-NoProfile",
-                    "-ExecutionPolicy", "Bypass",
-                    "-File", (Join-Path $repoRoot "scripts\Build-LoomMcpServerPackages.ps1"),
-                    "-OutputRoot", $mcpServerPackageCatalog.outputRoot
-                ) `
-                -WorkingDirectory $repoRoot `
-                -Display "Build-LoomMcpServerPackages.ps1 -OutputRoot packages\mcp-servers" `
-                -LogName "build-05.log"
-            New-CommandSpec -Executable "powershell.exe" `
-                -Arguments @(
-                    "-NoProfile",
-                    "-ExecutionPolicy", "Bypass",
-                    "-File", (Join-Path $repoRoot "scripts\Build-LoomSampleArtPackages.ps1"),
-                    "-OutputRoot", $sampleArtPackageCatalog.outputRoot,
-                    "-Configuration", "Release"
-                ) `
-                -WorkingDirectory $repoRoot `
-                -Display "Build-LoomSampleArtPackages.ps1 -OutputRoot packages\arts -Configuration Release" `
-                -LogName "build-06.log"
         )
     }
 }

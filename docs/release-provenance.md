@@ -40,7 +40,8 @@ Formal manifests must record `gitDirty=false`, `sourceGitDirty=false`, and `sour
 
 ## Package layout and integrity
 
-- **Desktop package (`-Edition desktop`)**: contains exactly one root executable (`Loom.exe`), the sidecar daemon (`runtime/loom-daemon.exe`), runtime support files, and independent ZIP catalogs under `packages/frameworks`, `packages/mcp-servers`, and `packages/arts`. Optional capability models (such as OCR) are never bundled into the default runtime tree.
+- **Desktop package (`-Edition desktop`)**: contains one root executable (`Loom.exe`), the sidecar daemon (`runtime/loom-daemon.exe`) and host support files. No runtime framework ZIPs, business Arts, MCP servers or capability packages (including OCR models) are bundled.
+- **Optional framework packages**: `scripts/Build-LoomArtFrameworkPackages.ps1 -OutputRoot <separate-directory>` produces one ZIP and SHA-256 sidecar per framework, independently of the desktop ZIP. Use a fresh output directory outside the desktop candidate. `scripts/tests/Test-ArtFrameworkPackageContract.ps1 -ArtifactRoot <separate-directory>` verifies the four packages. Distribution through a trusted store requires its own publishing/signing step; building the ZIPs does not publish them.
 - **CLI & Plugin SDK ZIPs**: `Loom-CLI-<versionId>-windows-x64.zip` contains only `loom.exe`; `Loom-Plugin-SDK-<versionId>-windows-x64.zip` contains `loom-plugin.exe`, public JSON Schemas, SDK templates, conformance harnesses, and plugin docs.
 - **Container & server editions (`-Edition web | api`)**: daemon-first (`loom-daemon` + `loom`), without the Tauri desktop shell. `web` embeds the compiled management UI served under `/ui/`; `api` omits static UI assets.
 
@@ -56,10 +57,10 @@ Formal manifests must record `gitDirty=false`, `sourceGitDirty=false`, and `sour
 ## GitHub Actions attestations, draft verification, and recovery
 
 - `.github/workflows/release-tag.yml` triggers only on canonical uppercase numeric tags (`V[0-9]+.[0-9]+.[0-9]+`, rejecting suffix tags), runs the reusable dependency-security scan on the exact tag ref first, and shares a non-cancelling per-tag concurrency group that refuses pre-existing drafts or published releases.
-- Tag builds generate CycloneDX/SPDX SBOMs and `provenance/build-provenance.json`, sign GitHub OIDC attestations (`actions/attest-build-provenance` and `actions/attest-sbom`), and upload public assets (`Loom-<tag>-windows-x64.zip`, `Loom-Plugin-SDK-<tag>-windows-x64.zip`, and their `.sha256` sidecars) into a draft release.
+- Tag builds publish only the desktop and Plugin SDK ZIPs with individual `.sha256` sidecars. The desktop SBOM attestation refers only to the desktop ZIP. Optional packages maintained by the `loom-plugin` repository are distributed through the plugin store; they are not built, attested or published by the Loom tag workflow.
 - Trusted repository verification fetches the draft by exact release ID, confirms asset completeness, byte counts, and streaming SHA-256 digests, and only then flips `draft` to `false`.
 - `.github/workflows/release-recovery.yml` opens or updates a tracking issue on failed tag runs and permits at most one automatic failed-job rerun strictly for transient infrastructure steps (checkout, toolchain setup, cache, or read-only preflight)—never for security, compile, test, smoke, or digest mismatches.
 
-## Joint release acceptance
+## Cross-product release qualification
 
-Before claiming full cross-product Otter + Loom joint release acceptance, retain commit-bound evidence for clean-source builds in both repositories, strict effective-code-line compliance, OSV dependency scans, packaged `verify-release.ps1 -RunSmoke -RequireCleanSource`, native Otter Surface/Bridge runs, and any applicable [Tile Wall multi-machine checks](TILE_WALL.md). Dirty worktree candidates remain local diagnostic evidence and never substitute for a clean formal release.
+For coordinated Otter + Loom releases, retain commit-bound evidence for clean-source builds in both repositories, strict effective-code-line compliance, OSV dependency scans, packaged `verify-release.ps1 -RunSmoke -RequireCleanSource`, native Otter Surface/Bridge runs, and applicable [Tile Wall protocol checks](../protocol/WALL_PROTOCOL.md). Dirty worktree candidates (`-DevelopmentOnly`) remain local diagnostic builds and never substitute for a clean formal release.

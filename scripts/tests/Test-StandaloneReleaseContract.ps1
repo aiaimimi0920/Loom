@@ -13,9 +13,7 @@ $buildModuleNames = @(
     "Catalog.ps1",
     "Plan.ps1",
     "Execution.ps1",
-    "FrameworkPackages.ps1",
-    "McpPackages.ps1",
-    "ArtPackages.ps1",
+    "PreparedLogs.ps1",
     "Metadata.ps1",
     "Archives.ps1"
 )
@@ -28,9 +26,6 @@ $verifyModuleNames = @(
     "Common.ps1",
     "DesktopPayload.ps1",
     "CliSdkPayload.ps1",
-    "FrameworkPackages.ps1",
-    "McpPackages.ps1",
-    "ArtPackages.ps1",
     "SupplyChain.ps1"
 )
 $verifyModulePaths = @($verifyModuleNames | ForEach-Object { Join-Path $verifyModuleRoot $_ })
@@ -80,11 +75,6 @@ $frameworkArtStoreOtterSmokeContractPaths += @(@(
     "ServiceFixtures.ps1", "ArtFixtures.ps1"
 ) | ForEach-Object { Join-Path $frameworkArtStoreOtterSmokeModuleRoot $_ })
 $surfacePrototypeSmokePath = Join-Path $repoRoot "scripts\Invoke-LoomSurfacePrototypeSmoke.ps1"
-$surfacePrototypeManifestPaths = @(
-    (Join-Path $repoRoot "art-packages\surface-prototypes\stock-card\manifest.json"),
-    (Join-Path $repoRoot "art-packages\surface-prototypes\dashboard\manifest.json"),
-    (Join-Path $repoRoot "art-packages\surface-prototypes\form\manifest.json")
-)
 
 function Assert-True {
     param(
@@ -175,21 +165,8 @@ Assert-ScriptContract `
         'cliArtifact',
         'pluginSdkArtifact',
         'Loom-Plugin-SDK-',
-        'Build-LoomArtFrameworkPackages.ps1',
-        'Build-LoomMcpServerPackages.ps1',
-        'Build-LoomSampleArtPackages.ps1',
-        'frameworkPackageCatalog',
-        'frameworkPackages',
-        'frameworkCatalog',
-        'mcpServerPackageCatalog',
-        'mcpServerPackages',
-        'mcpServerCatalog',
-        'sampleArtPackageCatalog',
-        'sampleArtPackages',
-        'sampleArtCatalog',
         'New-LoomSbom.ps1',
         'build-provenance.json',
-        'expectedIds = @(',
         'sourcePaths = @(".")',
         'checksums.sha256',
         'manifest.json',
@@ -201,6 +178,12 @@ Assert-ScriptContract `
         $commonForbidden
         'New-ExeSpec -Name "loom.exe"'
         'New-ExeSpec -Name "loom-desktop.exe"'
+        'Build-LoomMcpServerPackages.ps1'
+        'Build-LoomArtFrameworkPackages.ps1'
+        'frameworkPackageCatalog'
+        'frameworkPackages'
+        'frameworkCatalog'
+        'Build-LoomSampleArtPackages.ps1'
         'runtime\resources\ocr'
     )
 
@@ -220,6 +203,7 @@ Assert-ScriptContract `
     -ForbiddenText @('fixtures\test_1.png')
 
 . (Join-Path $PSScriptRoot "standalone-release\ExtensionCompatibility.ps1")
+. (Join-Path $PSScriptRoot "standalone-release\PreparedLogs.ps1")
 
 Assert-ScriptContract `
     -Path $verifyContractPaths `
@@ -232,18 +216,12 @@ Assert-ScriptContract `
         'Loom-CLI-',
         'pluginSdkArtifact',
         'Loom-Plugin-SDK-',
-        'function Assert-FrameworkPackages',
-        'function Assert-McpServerPackages',
-        'function Assert-SampleArtPackages',
+        'packages/frameworks/',
         'frameworkPackages',
         'frameworkCatalog',
-        'framework-package-zip-sha256',
-        'mcpServerPackages',
-        'mcpServerCatalog',
-        'mcp-server-package-zip-sha256',
-        'sampleArtPackages',
-        'sampleArtCatalog',
-        'sample-art-package-zip-sha256',
+        'packages/arts/',
+        'packages/mcp-servers/',
+        'packages/capabilities/',
         'Assert-SupplyChainMetadata',
         'Get-LoomReleaseLayout',
         'Assert-ZipChecksumSidecar',
@@ -461,37 +439,20 @@ foreach ($concurrencySmokeModulePath in $concurrencySmokeModulePaths) {
         -ForbiddenText $commonForbidden
 }
 
-foreach ($surfacePrototypeManifestPath in $surfacePrototypeManifestPaths) {
-    $surfacePrototypeManifest = Get-Content -Raw -Encoding UTF8 -LiteralPath $surfacePrototypeManifestPath | ConvertFrom-Json
-    $surfaceActions = @($surfacePrototypeManifest.metadata.capabilities.surface.actions)
-    Assert-True -Condition ($surfaceActions.Count -gt 0) -Message "Surface prototype must declare actions: $surfacePrototypeManifestPath"
-    $runtimeManifestPath = Join-Path (Split-Path -Parent $surfacePrototypeManifestPath) "art.runtime.json"
-    Assert-True -Condition (Test-Path -LiteralPath $runtimeManifestPath -PathType Leaf) -Message "Surface prototype runtime manifest is missing: $runtimeManifestPath"
-    $runtimeManifest = Get-Content -Raw -Encoding UTF8 -LiteralPath $runtimeManifestPath | ConvertFrom-Json
-    $runtimeScriptPath = Join-Path (Split-Path -Parent $surfacePrototypeManifestPath) "runtime\main.ps1"
-    Assert-True -Condition (Test-Path -LiteralPath $runtimeScriptPath -PathType Leaf) -Message "Surface prototype runtime script is missing: $runtimeScriptPath"
-    $runtimeScriptBytes = [System.IO.File]::ReadAllBytes($runtimeScriptPath)
-    $nonAsciiByte = @($runtimeScriptBytes | Where-Object { $_ -gt 0x7F } | Select-Object -First 1)
-    Assert-True `
-        -Condition ($nonAsciiByte.Count -eq 0) `
-        -Message "Surface PowerShell runtime source must stay ASCII-safe for Windows PowerShell 5.1 ACP decoding: $runtimeScriptPath"
-    $maxActionTimeout = [int64](@($surfaceActions | ForEach-Object { [int64]$_.timeoutMs } | Measure-Object -Maximum).Maximum)
-    Assert-True `
-        -Condition ([int64]$runtimeManifest.limits.timeoutMs -ge $maxActionTimeout) `
-        -Message "Surface runtime timeout must cover every declared action: $surfacePrototypeManifestPath runtime=$($runtimeManifest.limits.timeoutMs) action=$maxActionTimeout"
-    foreach ($surfaceAction in $surfaceActions) {
-        Assert-True `
-            -Condition ([int64]$surfaceAction.timeoutMs -ge 10000) `
-            -Message "Surface process action timeout must cover framework and Art runtime startup: $surfacePrototypeManifestPath action=$($surfaceAction.id) timeoutMs=$($surfaceAction.timeoutMs)"
-    }
-}
 
 $versionId = "standalone-contract"
+$depsTestOutput = & node --test (Join-Path $PSScriptRoot "desktop-development-deps.test.mjs") 2>&1
+Assert-Equal -Expected 0 -Actual $LASTEXITCODE -Message "Development dependency cache contract failed: $($depsTestOutput -join [Environment]::NewLine)"
 $pathSafetyOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $pathSafetyPath 2>&1
 Assert-Equal -Expected 0 -Actual $LASTEXITCODE -Message "Release path safety contract failed: $($pathSafetyOutput -join [Environment]::NewLine)"
 $defaultOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $buildPath -VersionId $versionId -NoZip -DryRun 2>&1
 Assert-Equal -Expected 0 -Actual $LASTEXITCODE -Message "Default standalone build dry-run failed: $($defaultOutput -join [Environment]::NewLine)"
 $defaultPlan = ($defaultOutput -join [Environment]::NewLine) | ConvertFrom-Json
+Assert-True (@($defaultPlan.commands | Where-Object { $_.executable -eq "cmd.exe" -and $_.arguments -contains "npm ci --no-audit --no-fund --prefer-offline" }).Count -eq 1) "Formal release must run a clean npm ci."
+$devOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $buildPath -VersionId "internal-standalone-contract" -DevelopmentOnly -NoZip -DryRun 2>&1
+Assert-Equal 0 $LASTEXITCODE "Development dependency plan failed: $($devOutput -join [Environment]::NewLine)"
+$devPlan = ($devOutput -join [Environment]::NewLine) | ConvertFrom-Json
+Assert-True (@($devPlan.commands | Where-Object { $_.executable -eq "node" -and $_.arguments -contains (Join-Path $buildModuleRoot "desktop-deps.mjs") }).Count -eq 1) "Only the development plan may reuse verified desktop dependencies."
 $expectedDefaultRoot = [System.IO.Path]::GetFullPath((Join-Path $repoRoot "release\Loom"))
 Assert-Equal -Expected $expectedDefaultRoot -Actual ([string]$defaultPlan.outputRoot) -Message "Default release output must stay under the standalone repository."
 Assert-Equal -Expected (Join-Path $expectedDefaultRoot $versionId) -Actual ([string]$defaultPlan.destination) -Message "Default candidate destination mismatch."
@@ -501,12 +462,10 @@ Assert-Equal -Expected "loom.exe" -Actual ([string]$defaultPlan.cliArtifact.entr
 Assert-True -Condition ([string]$defaultPlan.cliArtifact.zipNamePattern -eq "Loom-CLI-{versionId}-windows-x64.zip") -Message "Dry-run CLI ZIP naming contract mismatch."
 Assert-Equal -Expected "loom-plugin.exe" -Actual ([string]$defaultPlan.pluginSdkArtifact.pluginCliEntryName) -Message "Dry-run must catalog the plugin developer CLI."
 Assert-True -Condition ([string]$defaultPlan.pluginSdkArtifact.zipNamePattern -eq "Loom-Plugin-SDK-{versionId}-windows-x64.zip") -Message "Dry-run plugin SDK ZIP naming contract mismatch."
-Assert-Equal -Expected 32 -Actual @($defaultPlan.pluginSdkArtifact.files).Count -Message "Dry-run plugin SDK must contain schemas, capability templates, Surface SDK, conformance scripts, and developer documentation."
+Assert-Equal -Expected 29 -Actual @($defaultPlan.pluginSdkArtifact.files).Count -Message "Dry-run plugin SDK must contain schemas, capability templates, Surface SDK, conformance scripts, and developer documentation."
 Assert-Equal -Expected 1 -Actual @($defaultPlan.pluginSdkArtifact.files | Where-Object { [string]$_.destinationRelativePath -eq "protocol\schemas\surface-stream.v1.schema.json" }).Count -Message "Dry-run plugin SDK must include the Surface stream protocol schema."
-Assert-Equal -Expected "process,cloud_api,mcp,workflow" -Actual (@($defaultPlan.frameworkPackageCatalog.expectedIds) -join ",") -Message "Dry-run must catalog all four independent framework packages."
-Assert-Equal -Expected (Join-Path $defaultPlan.destination "packages\frameworks") -Actual ([string]$defaultPlan.frameworkPackageCatalog.outputRoot) -Message "Dry-run framework catalog output must stay inside the candidate."
-Assert-Equal -Expected "neuro-image-search,stock-api" -Actual (@($defaultPlan.mcpServerPackageCatalog.expectedIds) -join ",") -Message "Dry-run must catalog both independent MCP server packages."
-Assert-Equal -Expected (Join-Path $defaultPlan.destination "packages\mcp-servers") -Actual ([string]$defaultPlan.mcpServerPackageCatalog.outputRoot) -Message "Dry-run MCP server catalog output must stay inside the candidate."
+Assert-True -Condition ($null -eq $defaultPlan.PSObject.Properties['frameworkPackageCatalog']) -Message "Desktop must not build or bundle optional frameworks."
+Assert-True -Condition ($null -eq $defaultPlan.PSObject.Properties['mcpServerPackageCatalog'] -and $null -eq $defaultPlan.PSObject.Properties['sampleArtPackageCatalog']) -Message "Desktop must not bundle Art or MCP catalogs."
 Assert-True -Condition (@($defaultPlan.supportFiles | Where-Object { -not ([string]$_.destinationRelativePath).StartsWith("runtime\") }).Count -eq 0) -Message "All daemon-owned support files must live under runtime."
 Assert-True -Condition (@($defaultPlan.supportFiles | Where-Object { ([string]$_.destinationRelativePath).Replace('\', '/').StartsWith("runtime/python/Arts/", [System.StringComparison]::OrdinalIgnoreCase) }).Count -eq 0) -Message "Default release must not package optional Python Arts."
 Assert-Equal -Expected "." -Actual (@($defaultPlan.sourcePaths) -join ",") -Message "Manifest source paths must be standalone-relative."

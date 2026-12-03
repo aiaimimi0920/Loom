@@ -41,7 +41,12 @@ export function findInstalledMcpServer(
   servers: readonly LoomMcpServer[],
   marketItem: Pick<McpMarketServer, "id">,
 ): LoomMcpServer | undefined {
-  return servers.find((server) => server.id === marketItem.id);
+  return servers.find(
+    (server) =>
+      server.id === marketItem.id ||
+      server.package?.qualifiedId === marketItem.id ||
+      server.serverId === marketItem.id,
+  );
 }
 
 export const MCP_MARKET_CATEGORIES: readonly McpMarketCategory[] = [

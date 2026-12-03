@@ -22,15 +22,10 @@ export function useSettingsCacheControls(settingsMountedRef: RefObject<boolean>)
     [],
   );
   const [loomCacheSnapshot, setLoomCacheSnapshot] = useState<LoomCacheSnapshotInfo | null>(null);
-
   const [loomCacheLoading, setLoomCacheLoading] = useState(false);
-
   const [loomCacheBusyKind, setLoomCacheBusyKind] = useState<string | null>(null);
-
   const [otterCacheSnapshot, setOtterCacheSnapshot] = useState<OtterCacheSnapshotInfo | null>(null);
-
   const [otterCacheLoading, setOtterCacheLoading] = useState(false);
-
   const [otterCacheBusyKind, setOtterCacheBusyKind] = useState<string | null>(null);
 
   const refreshLoomCache = useCallback(async () => {
@@ -65,29 +60,42 @@ export function useSettingsCacheControls(settingsMountedRef: RefObject<boolean>)
     }
   }, []);
 
-  const clearLoomCache = async (kind: "artRuntime" | "frameworkTemporary") => {
-    const label = kind === "artRuntime"
-      ? uiText("settings.cache.artRuntimeLabel")
-      : uiText("settings.cache.frameworkTempLabel");
+  const clearLoomCache = async (requestedKind: "all" | "artRuntime" | "frameworkTemporary") => {
+    const label =
+      requestedKind === "all"
+        ? uiText("settings.cache.loomLocalLabel")
+        : requestedKind === "artRuntime"
+          ? uiText("settings.cache.artRuntimeLabel")
+          : uiText("settings.cache.frameworkTempLabel");
     const accepted = await requestAppConfirmation({
       title: uiFormat("settings.cache.confirmClearTitle", { label }),
       message:
-        kind === "artRuntime"
-          ? uiText("settings.cache.confirmClearArtRuntimeBody")
-          : uiText("settings.cache.confirmClearFrameworkTempBody"),
+        requestedKind === "all"
+          ? uiText("settings.cache.confirmClearLoomBody")
+          : requestedKind === "artRuntime"
+            ? uiText("settings.cache.confirmClearArtRuntimeBody")
+            : uiText("settings.cache.confirmClearFrameworkTempBody"),
       confirmLabel: uiText("settings.cache.clearAction"),
       tone: "warning",
     });
     if (!accepted || !settingsMountedRef.current) return;
-    setLoomCacheBusyKind(kind);
+    setLoomCacheBusyKind(requestedKind);
     try {
-      const result = await invoke<LoomCacheClearResult>("clear_loom_cache", { kind });
-      setLoomCacheSnapshot(result.snapshot);
+      let freedBytes = 0;
+      let latestSnapshot: LoomCacheSnapshotInfo | null = null;
+      const targets: readonly ("artRuntime" | "frameworkTemporary")[] =
+        requestedKind === "all" ? ["artRuntime", "frameworkTemporary"] : [requestedKind];
+      for (const kind of targets) {
+        const result = await invoke<LoomCacheClearResult>("clear_loom_cache", { kind });
+        freedBytes += result.freedBytes;
+        latestSnapshot = result.snapshot;
+      }
+      if (latestSnapshot) setLoomCacheSnapshot(latestSnapshot);
       pushAppToast({
         level: "info",
         text: uiFormat("settings.cache.clearedWithFreed", {
           label,
-          size: formatCacheBytes(result.freedBytes),
+          size: formatCacheBytes(freedBytes),
         }),
       });
     } catch (error) {
@@ -148,6 +156,7 @@ export function useSettingsCacheControls(settingsMountedRef: RefObject<boolean>)
       setOtterCacheBusyKind(null);
     }
   };
+
   return {
     loomCacheSnapshot,
     loomCacheLoading,
@@ -156,6 +165,7 @@ export function useSettingsCacheControls(settingsMountedRef: RefObject<boolean>)
     otterCacheLoading,
     otterCacheBusyKind,
     setLoomCacheSnapshot,
+    setOtterCacheSnapshot,
     refreshLoomCache,
     refreshOtterCache,
     clearLoomCache,

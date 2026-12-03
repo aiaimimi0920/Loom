@@ -1,14 +1,11 @@
-// Two-level Host Device -> App Sessions hierarchy and Cloud-Relay-tunneled MCP dispatch.
+// Registry identity -> observed connections. Names and addresses never establish host identity.
 
 fn build_devices_hierarchy_response(
     device_registry: &SharedDeviceRegistryStore,
     hook_bridge: &SharedOtterBridgeRuntime,
     control_plane_root: &Path,
 ) -> Result<(u16, String)> {
-    let connected_ws_clients = hook_bridge
-        .lock()
-        .map(|b| b.connected_clients.load(Ordering::SeqCst))
-        .unwrap_or(0);
+    let _ = hook_bridge; // A global socket count cannot establish a per-device application session.
     let mut store = device_registry
         .lock()
         .map_err(|_| anyhow::anyhow!("device registry is unavailable"))?;
@@ -16,55 +13,56 @@ fn build_devices_hierarchy_response(
     store.expire_pending_pairings(now)?;
 
     let mut hosts = Vec::new();
-    for device in store.devices.values() {
-        if device.approval != "approved" {
-            continue;
-        }
-        let activity = store
-            .sessions
-            .values()
-            .filter(|session| {
-                session.device_id == device.id
-                    && session.session_epoch == device.session_epoch
-                    && session.expires_at_ms > now
-                    && !session.revoked.load(Ordering::SeqCst)
-            })
-            .map(|session| session.last_activity_at_ms)
-            .max();
-        let online = device.is_local
-            || (device.enabled
-                && device.public_key.is_some()
-                && activity.is_some_and(|at| now.saturating_sub(at) < 30_000));
-        let sync_state = otter_sync::device_sync_state(control_plane_root, &device.id);
-        let otter_connected = if device.is_local {
-            connected_ws_clients > 0
+    for device in store
+        .devices
+        .values()
+        .filter(|device| device.approval == "approved")
+    {
+        let (online, activity) = managed_device_online_state(&store, device, now);
+        let otter_connected = online
+            && store.connection_requests.values().any(|connection| {
+                connection.device_id == device.id
+                    && connection.phase == "connected"
+                    && connection.device_epoch == device.session_epoch
+                    && connection.expires_at_ms > now
+            });
+        let sync = otter_sync::device_sync_state(control_plane_root, &device.id);
+        let current_sync = sync.as_ref().filter(|_| otter_connected);
+        let is_otter = device.otter_connected
+            || device.address.starts_with("otter://")
+            || device.address.starts_with("hook://");
+        let apps: Vec<Value> = if is_otter {
+            vec![json!({
+                "appId": "otter",
+                "displayName": "Otter",
+                "connected": otter_connected,
+                "executionState": current_sync
+                    .map(|s| s.execution_state.as_str())
+                    .unwrap_or(if otter_connected { "idle" } else { "offline" }),
+                "activeWorkflowId": current_sync.and_then(|s| s.workflow_id.clone()),
+                "activeWorkflowName": current_sync.and_then(|s| s.workflow_name.clone()),
+                "nodeCount": current_sync.map(|s| s.node_count).unwrap_or(0),
+                "updatedAtMs": sync.as_ref().map(|s| s.updated_at_ms).or(activity),
+            })]
         } else {
-            online && device.otter_connected
+            Vec::new()
         };
-        let current_sync = sync_state.as_ref().filter(|_| otter_connected);
-        let otter_app = json!({
-            "appId": "otter",
-            "displayName": "Otter",
-            "connected": otter_connected,
-            "executionState": current_sync
-                .map(|s| s.execution_state.as_str())
-                .unwrap_or(if otter_connected { "idle" } else { "offline" }),
-            "activeWorkflowId": current_sync.and_then(|s| s.workflow_id.clone()),
-            "activeWorkflowName": current_sync.and_then(|s| s.workflow_name.clone()),
-            "nodeCount": current_sync.map(|s| s.node_count).unwrap_or(0),
-            "updatedAtMs": sync_state.as_ref().map(|s| s.updated_at_ms).or(activity).or(device.last_seen_at),
+        let channel = json!({
+            "kind": if device.is_local { "local" } else { "device_session" },
+            "state": if online { "active" } else { "offline" },
+            "online": online,
         });
         hosts.push(json!({
             "hostId": device.id,
-            "name": device.name,
-            "kind": device.kind,
-            "address": device.address,
-            "isLocal": device.is_local,
-            "enabled": device.enabled,
-            "online": online,
+            "identityScope": if device.is_local { "loom_installation" } else { "registry_record" },
+            "name": device.name, "kind": device.kind, "address": device.address,
+            "isLocal": device.is_local, "enabled": device.enabled, "online": online,
             "lastSeenAt": activity.or(device.last_seen_at),
-            "terminalAgentSlotReady": true,
-            "apps": [otter_app],
+            // A TTL heartbeat has no authorization epoch or resource-availability proof.
+            "terminalAgentSlotReady": Value::Null,
+            "terminalWorkerHeartbeatObserved": terminal_relay::has_active_http_relay_worker(
+                control_plane_root, Some(&device.id)),
+            "apps": apps, "connections": [channel],
         }));
     }
 
@@ -73,7 +71,7 @@ fn build_devices_hierarchy_response(
     Ok((
         200,
         serde_json::to_string(&json!({
-            "schemaVersion": 2,
+            "schemaVersion": 3,
             "model": "host_to_apps",
             "hosts": hosts,
             "otterSync": sync_summary,

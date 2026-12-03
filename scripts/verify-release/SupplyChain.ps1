@@ -16,20 +16,18 @@ function Assert-SupplyChainMetadata {
             Assert-Equal -Expected "CycloneDX" -Actual ([string]$document.bomFormat) -Message "CycloneDX SBOM format mismatch."
             Assert-Equal -Expected "1.6" -Actual ([string]$document.specVersion) -Message "CycloneDX SBOM version mismatch."
             $componentIdentities = @($document.components | ForEach-Object { "$([string]$_.name)@$([string]$_.version)" })
-            Assert-True -Condition ($componentIdentities -contains "stock-api@2.7.3") -Message "CycloneDX SBOM is missing stock-api@2.7.3."
-            Assert-True -Condition ($componentIdentities -contains "pysnowball@0.1.8") -Message "CycloneDX SBOM is missing pysnowball@0.1.8."
-            $pysnowballComponent = @($document.components | Where-Object { [string]$_.name -eq "pysnowball" })[0]
-            Assert-Equal -Expected "Apache-2.0" -Actual ([string]$pysnowballComponent.licenses[0].license.id) -Message "CycloneDX pysnowball license mismatch."
-            Assert-True -Condition ($componentIdentities -contains "nodejs@22.22.2") -Message "CycloneDX SBOM is missing the bundled Node.js runtime."
+            Assert-True -Condition ($componentIdentities -contains "libaria2@1.37.0") -Message "CycloneDX SBOM is missing the bundled libaria2."
+            $aria = @($document.components | Where-Object { [string]$_.name -eq "libaria2" })[0]
+            Assert-Equal -Expected "GPL-2.0-or-later" -Actual ([string]$aria.licenses[0].license.id) -Message "CycloneDX libaria2 license mismatch."
+            Assert-True -Condition (-not @($componentIdentities -match '^(stock-api|pysnowball|nodejs)@').Count) -Message "Desktop SBOM includes optional stock components."
         }
         elseif ($relative.EndsWith(".spdx.json", [System.StringComparison]::OrdinalIgnoreCase)) {
             Assert-Equal -Expected "SPDX-2.3" -Actual ([string]$document.spdxVersion) -Message "SPDX SBOM version mismatch."
             $packageIdentities = @($document.packages | ForEach-Object { "$([string]$_.name)@$([string]$_.versionInfo)" })
-            Assert-True -Condition ($packageIdentities -contains "stock-api@2.7.3") -Message "SPDX SBOM is missing stock-api@2.7.3."
-            Assert-True -Condition ($packageIdentities -contains "pysnowball@0.1.8") -Message "SPDX SBOM is missing pysnowball@0.1.8."
-            $pysnowballPackage = @($document.packages | Where-Object { [string]$_.name -eq "pysnowball" })[0]
-            Assert-Equal -Expected "Apache-2.0" -Actual ([string]$pysnowballPackage.licenseDeclared) -Message "SPDX pysnowball declared license mismatch."
-            Assert-True -Condition ($packageIdentities -contains "nodejs@22.22.2") -Message "SPDX SBOM is missing the bundled Node.js runtime."
+            Assert-True -Condition ($packageIdentities -contains "libaria2@1.37.0") -Message "SPDX SBOM is missing the bundled libaria2."
+            $aria = @($document.packages | Where-Object { [string]$_.name -eq "libaria2" })[0]
+            Assert-Equal -Expected "GPL-2.0-or-later" -Actual ([string]$aria.licenseDeclared) -Message "SPDX libaria2 license mismatch."
+            Assert-True -Condition (-not @($packageIdentities -match '^(stock-api|pysnowball|nodejs)@').Count) -Message "Desktop SBOM includes optional stock components."
         }
         else {
             throw "Unknown SBOM format: $relative"

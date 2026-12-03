@@ -31,6 +31,7 @@ function ConvertFrom-UnicodeCodePoints {
 
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
 $appPath = Join-Path $repoRoot "apps\desktop\src\App.tsx"
+$railPath = Join-Path $repoRoot "apps\desktop\src\components\app\AppLeftRail.tsx"
 $thumbnailPath = Join-Path $repoRoot "apps\desktop\src\components\otter\OtterCanvasThumbnail.tsx"
 $nodePath = Join-Path $repoRoot "apps\desktop\src\components\otter\OtterCanvasNode.tsx"
 $desktopRustPaths = @(
@@ -49,6 +50,7 @@ foreach ($desktopRustPath in $desktopRustPaths) {
 }
 
 $app = Get-Content -Raw -Encoding UTF8 $appPath
+$rail = Get-Content -Raw -Encoding UTF8 $railPath
 $thumbnail = Get-Content -Raw -Encoding UTF8 $thumbnailPath
 $node = Get-Content -Raw -Encoding UTF8 $nodePath
 $desktopRust = ($desktopRustPaths | ForEach-Object {
@@ -62,8 +64,8 @@ $quotaExceededErrorMessage = ConvertFrom-UnicodeCodePoints @(
     0x0020, 0x0034, 0x0030, 0x0032, 0xFF09
 )
 
-Assert-Contains 'data-testid=' $app "Otter navigation needs a stable UI smoke target."
-Assert-Contains 'nav-otter-bridge' $app "Otter navigation needs a stable UI smoke target."
+Assert-Contains '<AppLeftRail' $app "App must mount the primary navigation rail."
+Assert-Contains 'data-testid={item.id === "otter-bridge" ? "nav-otter-bridge" : undefined}' $rail "Otter navigation needs a stable UI smoke target."
 Assert-Contains 'data-testid="otter-canvas-thumbnail"' $thumbnail "Screenshot Sync must render a real Otter canvas thumbnail."
 Assert-NotContains 'data-testid="otter-canvas-open-workflow"' $thumbnail "The removed visual-workflow entry must not return."
 Assert-Contains 'data-testid="otter-canvas-node"' $node "Otter canvas nodes need stable smoke targets."
@@ -187,7 +189,7 @@ try {
 import fs from "node:fs";
 const args = process.argv.slice(2);
 const value = (name) => args[args.indexOf(name) + 1];
-fs.writeFileSync(value("--output"), `${JSON.stringify({ pid: process.pid })}\n`, "utf8");
+fs.writeFileSync(value("--output"), JSON.stringify({ screenshot: value("--screenshot") }), "utf8");
 fs.writeSync(1, "fixture stdout\n");
 fs.writeSync(2, "fixture stderr\n");
 process.exit(7);
@@ -196,7 +198,7 @@ process.exit(7);
 import fs from "node:fs";
 const args = process.argv.slice(2);
 const value = (name) => args[args.indexOf(name) + 1];
-fs.writeFileSync(value("--output"), `${JSON.stringify({ pid: process.pid })}\n`, "utf8");
+fs.writeFileSync(value("--output"), JSON.stringify({ pid: process.pid, capture: args.includes("--screenshot") }), "utf8");
 fs.writeSync(1, "hanging stdout\n");
 fs.writeSync(2, "hanging stderr\n");
 setInterval(() => {}, 1000);
@@ -215,13 +217,14 @@ setInterval(() => {}, 1000);
     Assert-Contains 'exit code 7' $exitFailure "Inspector must report the concrete nonzero exit code. Actual=[$exitFailure]"
     Assert-Contains 'fixture stdout' $exitFailure "Inspector failure must include redirected stdout."
     Assert-Contains 'fixture stderr' $exitFailure "Inspector failure must include redirected stderr."
+    $visual = Get-Content -Raw -Encoding UTF8 -LiteralPath $exitOutputPath | ConvertFrom-Json
+    Assert-True ($visual.screenshot -ceq $exitScreenshotPath) "Visual smoke must forward its screenshot target."
 
     $hangOutputPath = Join-Path $fixtureRoot "hang.json"
-    $hangScreenshotPath = Join-Path $fixtureRoot "hang.png"
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     $hangFailure = $null
     try {
-        Invoke-Inspector -InspectorPath $hangFixturePath -DebugPort 1 -OutputPath $hangOutputPath -ScreenshotPath $hangScreenshotPath -TimeoutSeconds 1 | Out-Null
+        Invoke-Inspector -InspectorPath $hangFixturePath -DebugPort 1 -OutputPath $hangOutputPath -TimeoutSeconds 1 | Out-Null
     }
     catch {
         $hangFailure = $_.Exception.Message
@@ -230,7 +233,9 @@ setInterval(() => {}, 1000);
     Assert-True (-not [string]::IsNullOrWhiteSpace($hangFailure)) "Hanging Inspector fixture unexpectedly succeeded."
     Assert-Contains 'timed out after 1 seconds' $hangFailure "Hanging Inspector fixture must report its timeout."
     Assert-True ($watch.Elapsed.TotalSeconds -lt 6) "Inspector timeout path exceeded its bounded cleanup allowance."
-    $hangPid = [int]((Get-Content -Raw -Encoding UTF8 -LiteralPath $hangOutputPath | ConvertFrom-Json).pid)
+    $observation = Get-Content -Raw -Encoding UTF8 -LiteralPath $hangOutputPath | ConvertFrom-Json
+    Assert-True ($observation.capture -eq $false) "A DOM-only probe must not request a screenshot."
+    $hangPid = [int]$observation.pid
     Start-Sleep -Milliseconds 200
     Assert-True ($null -eq (Get-Process -Id $hangPid -ErrorAction SilentlyContinue)) "Timed-out Inspector process remained alive."
 }

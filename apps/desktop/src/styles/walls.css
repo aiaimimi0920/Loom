@@ -1,57 +1,85 @@
-/* Owns wall domain layout and numerical topology; standard controls own their skins. */
+/* Owns wall domain layout and numerical topology inside the Gateway-style device sheet. */
 .wall-toolbar,
-.wall-list,
-.wall-section-heading,
+.wall-list__choices,
 .wall-draft-status,
 .wall-display-status,
 .wall-endpoint-status,
-.wall-endpoint-assignment,
 .wall-endpoint-action {
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
+
 .wall-management,
 .wall-editor,
 .wall-editor > section,
 .wall-display,
-.wall-image-import {
-  display: grid;
+.wall-draft {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  align-content: start;
-  gap: 14px;
 }
-.wall-management {
-  padding: 16px;
-  box-sizing: border-box;
+
+.wall-image-import {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
 }
+
+.wall-display > .wall-toolbar {
+  min-height: 48px;
+  padding: 8px 16px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
 .wall-management h2,
 .wall-management h3 {
   margin: 0;
 }
-.wall-management h3 {
-  font-size: calc(14rem / 16);
-}
+
 .wall-management code,
 .wall-management .n-notice,
 .wall-endpoint > * {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.wall-toolbar {
-  justify-content: space-between;
-}
-.wall-toolbar > .n-field,
-.wall-list > .n-field {
+
+.wall-list {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  flex: 1 1 200px;
 }
+
+.wall-list__choices {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
+.wall-list > .n-field {
+  display: grid;
+  min-width: 0;
+  min-height: 48px;
+  grid-template-columns: minmax(140px, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
+.wall-list > .n-field > select.n-input {
+  width: 240px;
+  max-width: 100%;
+  justify-self: end;
+}
+
 .wall-list-choice {
   min-width: 0;
   max-width: 100%;
 }
+
 .wall-list-id,
 .wall-row-title {
   min-width: 0;
@@ -59,88 +87,128 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .wall-row-title {
   flex: 1 1 auto;
 }
+
 .wall-endpoints {
   display: grid;
   min-width: 0;
   max-height: 320px;
-  gap: 10px;
   grid-auto-rows: max-content;
   overflow: auto;
   scrollbar-gutter: stable;
 }
+
 .wall-endpoint {
   display: grid;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: 8px 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
 }
-.wall-endpoint-assignment,
+
+.wall-endpoint__meta {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  font-size: 0.75rem;
+}
+
+.wall-endpoint-status > strong {
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
 .wall-endpoint-action {
-  grid-column: 1 / -1;
+  justify-content: flex-end;
 }
+
 .wall-display-status > .n-badge {
   min-width: 4em;
   justify-content: center;
 }
-.wall-draft {
-  padding-top: 16px;
-  border-top: 1px solid var(--loom-theme-line);
-  display: grid;
-  min-width: 0;
-  gap: 14px;
-}
+
 .wall-edit-fields {
   border: 0;
   padding: 0;
   margin: 0;
   min-width: 0;
 }
+
+.wall-editor__block {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
 .wall-geometry {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
   border: 0;
-  padding: 8px 0;
+  padding: 0;
   margin: 0;
   min-width: 0;
 }
+
 .wall-geometry legend {
-  font-size: calc(12rem / 16);
+  padding: 0 0 6px;
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+  font-weight: 550;
 }
+
 .wall-row {
   min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
-.wall-row > div {
-  display: grid;
-  min-width: 0;
-  gap: 12px;
+
+.neuro-root .loom-device-sheet .wall-row > summary {
+  min-height: 36px;
+  padding: 6px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--loom-theme-line);
+  border-radius: 0;
+  background: var(--loom-theme-surface);
+  font-size: 0.78rem;
 }
+
 .wall-preview {
   width: 100%;
-  height: 240px;
+  height: 180px;
   border: 1px solid var(--loom-theme-line);
+  border-radius: 4px;
 }
+
 .wall-preview__background {
   fill: var(--loom-theme-control);
 }
+
 .wall-preview__content {
   fill: color-mix(in srgb, var(--loom-theme-secondary) 14%, transparent);
   stroke: var(--loom-theme-secondary);
   vector-effect: non-scaling-stroke;
 }
+
 .wall-preview__tile {
   fill: none;
   stroke: var(--loom-theme-text);
   stroke-dasharray: 6 3;
   vector-effect: non-scaling-stroke;
 }
+
 .wall-preview text {
   fill: var(--loom-theme-text);
 }
+
 @media (max-width: 700px) {
   .wall-endpoint {
     grid-template-columns: minmax(0, 1fr);
@@ -149,6 +217,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .wall-preview {
-    height: 180px;
+    height: 150px;
   }
 }

@@ -63,6 +63,13 @@ pub fn package_signed_art_to_zip(
         let security = security
             .as_object_mut()
             .expect("Art package security was normalized to an object");
+        if security
+            .get("version")
+            .and_then(serde_json::Value::as_str)
+            .is_none_or(|v| v.trim().is_empty())
+        {
+            security.insert("version".to_owned(), serde_json::json!("0.1.0"));
+        }
         security.insert(
             "publisher".to_owned(),
             serde_json::json!({ "id": publisher_id, "keyId": key.key_id }),
@@ -75,6 +82,27 @@ pub fn package_signed_art_to_zip(
                 "file": "signature.json"
             }),
         );
+        let art_meta = metadata
+            .entry("art".to_owned())
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+        if !art_meta.is_object() {
+            *art_meta = serde_json::Value::Object(serde_json::Map::new());
+        }
+        if let Some(art_obj) = art_meta.as_object_mut() {
+            art_obj.insert(
+                "qualifiedId".to_owned(),
+                serde_json::json!(format!("{publisher_id}/{}", signed_tool.id)),
+            );
+        }
+        if !staging.join("art.runtime.json").exists() {
+            std::fs::write(
+                staging.join("art.runtime.json"),
+                serde_json::to_vec_pretty(&ArtRuntimeManifest {
+                    protocol_version: "loom.art.runtime.v1".to_owned(),
+                    entry: Default::default(),
+                })?,
+            )?;
+        }
         std::fs::write(
             staging.join(MANIFEST_NAME),
             serde_json::to_vec_pretty(&signed_tool)?,

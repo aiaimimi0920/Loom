@@ -103,6 +103,7 @@ pub(super) fn validate_workflow_id(id: &str) -> WorkflowStoreResult<()> {
         || id.contains(':')
         || id.chars().any(char::is_control)
         || id.ends_with(['.', ' '])
+        || crate::helpers::is_live_storage_stem(id)
         || is_windows_reserved_device_name(id)
     {
         return Err(WorkflowStoreError::InvalidWorkflowId(id.to_owned()));

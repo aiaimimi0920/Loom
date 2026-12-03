@@ -27,8 +27,32 @@ fn canvas_workflow_preview_ids(method: &str, path: &str) -> Option<(String, Stri
     ))
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn otter_canvas_preview_response(node_id: &str) -> Result<RouteResponse> {
-    let document = match load_active_otter_canvas_document() {
+    otter_canvas_preview_from_document_result(node_id, load_active_otter_canvas_document())
+}
+
+fn otter_canvas_preview_response_for_target(
+    node_id: &str,
+    target: Option<&str>,
+    device_registry: &SharedDeviceRegistryStore,
+    walls: &SharedWallStore,
+    control_plane_root: &Path,
+) -> Result<RouteResponse> {
+    let trimmed = target.map(str::trim).filter(|value| !value.is_empty());
+    let loaded = if trimmed.is_none() || trimmed == Some("device:device-000-local") {
+        load_active_otter_canvas_document()
+    } else {
+        load_targeted_otter_canvas_document(trimmed, device_registry, walls, control_plane_root)
+    };
+    otter_canvas_preview_from_document_result(node_id, loaded)
+}
+
+fn otter_canvas_preview_from_document_result(
+    node_id: &str,
+    loaded: Result<Arc<otter_canvas::OtterCanvasDocument>>,
+) -> Result<RouteResponse> {
+    let document = match loaded {
         Ok(document) => document,
         Err(error) => {
             eprintln!("loom Otter canvas preview snapshot failed: {error:#}");

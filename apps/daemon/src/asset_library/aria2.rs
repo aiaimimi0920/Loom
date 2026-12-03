@@ -29,9 +29,10 @@ pub(super) fn download(
     sha: &str,
     state: Option<std::sync::Arc<super::aria2_native::State>>,
 ) -> Result<PathBuf> {
-    if [url, token, ticket]
-        .iter()
-        .any(|s| s.is_empty() || s.chars().any(char::is_control))
+    if url.is_empty()
+        || [url, token, ticket]
+            .iter()
+            .any(|s| s.chars().any(char::is_control))
     {
         return Err(error(400, "asset_library_request_invalid"));
     }

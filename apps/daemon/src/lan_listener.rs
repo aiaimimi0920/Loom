@@ -1,5 +1,6 @@
 //! Owned, opt-in LAN listener. State and key persist privately; every worker has
 //! absolute I/O deadlines and shutdown closes active sockets before joining.
+use crate::listener_events::{ListenerEvents, ListenerOwner, NotifyOnFinish};
 use anyhow::{ensure, Context, Result};
 use loom_local_channel::lan_tls::{self, LanIdentityDocument};
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,6 @@ use std::{
         Arc, OnceLock, Weak,
     },
     thread::{self, JoinHandle},
-    time::Duration,
 };
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -46,12 +46,12 @@ pub(crate) struct View {
 const MAX_LAN_WORKERS: usize = 32;
 
 pub(crate) struct Server {
-    stop: Arc<AtomicBool>,
+    owner: ListenerOwner,
     worker: Option<JoinHandle<()>>,
 }
 impl Server {
     fn running(&self) -> bool {
-        !self.stop.load(Ordering::Acquire)
+        !self.owner.stop.load(Ordering::Acquire)
             && self
                 .worker
                 .as_ref()
@@ -69,23 +69,23 @@ impl Server {
         );
         let listener = TcpListener::bind((document.host, document.port))
             .context("Failed to bind LAN address; check IP and whether the port is in use")?;
-        listener.set_nonblocking(true)?;
+        let mut listener = ListenerEvents::new(listener)?;
         let identity = document
             .identity
             .clone()
             .ok_or_else(|| anyhow::anyhow!("LAN identity unavailable"))?;
         identity.server()?;
         let host = listener.local_addr()?.to_string();
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&stop);
+        let owner = ListenerOwner::new(&listener);
+        let flag = Arc::clone(&owner.stop);
         let worker = thread::Builder::new()
             .name("loom-lan".into())
             .spawn(move || {
-                let mut workers: Vec<(JoinHandle<()>, TcpStream)> = Vec::new();
+                let mut workers: Vec<(JoinHandle<()>, TcpStream, Arc<AtomicBool>)> = Vec::new();
                 while !flag.load(Ordering::Acquire) {
                     let mut index = 0;
                     while index < workers.len() {
-                        if workers[index].0.is_finished() {
+                        if workers[index].2.load(Ordering::Acquire) {
                             let _ = workers.swap_remove(index).0.join();
                         } else {
                             index += 1;
@@ -96,11 +96,15 @@ impl Server {
                             let std::net::IpAddr::V4(ip) = peer.ip() else {
                                 continue;
                             };
-                            if !ip.is_private() && !ip.is_loopback() {
+                            if !is_lan_ipv4(ip) && !ip.is_loopback() {
                                 continue;
                             }
                             if workers.len() >= MAX_LAN_WORKERS {
                                 let _ = tcp.shutdown(Shutdown::Both);
+                                continue;
+                            }
+                            if let Err(error) = tcp.set_nonblocking(false) {
+                                eprintln!("loom LAN worker socket setup failed: {error}");
                                 continue;
                             }
                             let Ok(interrupt) = tcp.try_clone() else {
@@ -111,9 +115,11 @@ impl Server {
                             let host = host.clone();
                             let runtime = Arc::clone(&runtime);
                             let stopped = Arc::clone(&flag);
+                            let (done, completion) = NotifyOnFinish::pair(&listener.wake);
                             if let Ok(worker) = thread::Builder::new()
                                 .name("loom-lan-request".into())
                                 .spawn(move || {
+                                    let _completion = completion;
                                     if let Ok(stream) = lan_tls::accept(&identity, tcp) {
                                         crate::lan_http::serve(
                                             stream, &host, backend, &ingress, &runtime, stopped,
@@ -121,33 +127,37 @@ impl Server {
                                     }
                                 })
                             {
-                                workers.push((worker, interrupt));
+                                workers.push((worker, interrupt, done));
                             }
                         }
                         Ok(_) => (),
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(10))
+                            if let Err(error) = listener.wait(None) {
+                                eprintln!("loom LAN listener wait failed: {error}");
+                                break;
+                            }
                         }
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                         Err(_) => break,
                     }
                 }
                 flag.store(true, Ordering::Release);
-                for (_, socket) in &workers {
+                for (_, socket, _) in &workers {
                     let _ = socket.shutdown(Shutdown::Both);
                 }
-                for (worker, _) in workers {
+                for (worker, _, _) in workers {
                     let _ = worker.join();
                 }
             })?;
         Ok(Self {
-            stop,
+            owner,
             worker: Some(worker),
         })
     }
 }
 impl Drop for Server {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.owner.request();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -308,7 +318,7 @@ impl Manager {
             None
         };
         if let Some(server) = &retired {
-            server.stop.store(true, Ordering::Release);
+            server.owner.request();
         }
         self.ingress = ingress;
         self.document = next;
@@ -319,19 +329,23 @@ impl Manager {
     pub fn stop(&mut self) -> Option<Server> {
         let server = self.server.take();
         if let Some(server) = &server {
-            server.stop.store(true, Ordering::Release);
+            server.owner.request();
         }
         server
     }
 }
 
+fn is_lan_ipv4(ip: Ipv4Addr) -> bool {
+    ip.is_private() || (ip.octets()[0] == 100 && (ip.octets()[1] & 0b1100_0000) == 64)
+}
+
 fn validate(document: &Document) -> Result<()> {
     ensure!(
-        document.host.is_private() || document.host.is_loopback(),
+        is_lan_ipv4(document.host) || document.host.is_loopback(),
         "Select a local LAN IPv4 address"
     );
     ensure!(
-        !document.enabled || document.host.is_private() || cfg!(test),
+        !document.enabled || is_lan_ipv4(document.host) || cfg!(test),
         "Enter a local LAN IP address rather than 127.0.0.1"
     );
     ensure!(document.port >= 1024, "LAN port must be 1024-65535");
@@ -344,7 +358,7 @@ fn suggested_host() -> Ipv4Addr {
         .and_then(|socket| {
             socket.connect("192.0.2.1:9").ok()?;
             match socket.local_addr().ok()?.ip() {
-                std::net::IpAddr::V4(ip) if ip.is_private() => Some(ip),
+                std::net::IpAddr::V4(ip) if is_lan_ipv4(ip) => Some(ip),
                 _ => None,
             }
         })

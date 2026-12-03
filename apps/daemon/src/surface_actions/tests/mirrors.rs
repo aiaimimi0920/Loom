@@ -109,7 +109,7 @@ fn wall_mirror_actions_update_the_source_and_mounted_views_without_racing_new_at
         assert!(record.attachments[&unmounted.descriptor.attachment_id]
             .snapshot
             .is_none());
-        assert_eq!(record.authoritative_state["value"], 8);
+        assert_eq!(record.authoritative_state.get_value().unwrap()["value"], 8);
         drop(executor);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -216,7 +216,7 @@ fn wall_mirror_confirmation_approval_and_cancellation_preserve_the_original_inst
     store.remove_ephemeral_attachment(&id, &mirror_id).unwrap();
     let record = store.get(&id).unwrap();
     assert!(record.attachments.contains_key(&source_id));
-    assert_eq!(record.authoritative_state["value"], 0);
+    assert_eq!(record.authoritative_state.get_value().unwrap()["value"], 0);
     assert!(record.latest_result.is_none());
     drop(store);
     drop(executor);

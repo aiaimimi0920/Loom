@@ -2,7 +2,7 @@
   "id": "workflow",
   "name": "Workflow",
   "description": "Composes other Art packages through an isolated workflow process boundary.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": {
     "id": "neuro.official",
     "name": "Neuro"

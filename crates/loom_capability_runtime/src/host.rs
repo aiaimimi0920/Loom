@@ -463,11 +463,10 @@ impl CapabilityRuntimeHost {
             .unwrap_or_default()
     }
 
-    #[cfg(test)]
-    pub(crate) fn has_inflight_request(&self, request_id: &str) -> bool {
-        self.inflight
-            .lock()
-            .is_ok_and(|inflight| inflight.contains_key(request_id))
+    /// Observe an already admitted request without contending for its execution permit.
+    /// This snapshot is not an admission or authorization check.
+    pub fn has_inflight_request(&self, request_id: &str) -> HostResult<bool> {
+        Ok(lock(&self.inflight)?.contains_key(request_id))
     }
 
     fn invalidate_plugin_gestures(&self, plugin_id: &str) -> HostResult<()> {

@@ -8,9 +8,9 @@ export const zhHansArt = {
   "art.common.loading": "加载中",
 
   "art.workspace.ariaLabel": "Art 工作区",
-  "art.workspace.registry": "注册表",
+  "art.workspace.registry": "已安装",
+  "art.workspace.registryCount": "已安装 ({ $count })",
   "art.workspace.store": "商店",
-  "art.workspace.security": "密钥与安全",
 
   "art.framework.official.cloudApi": "云端",
   "art.framework.official.mcp": "MCP",
@@ -24,8 +24,10 @@ export const zhHansArt = {
   "art.authoring.error.secretExecutionField": "机密字段 { $field } 不能直接作为 Art 执行配置。",
 
   "art.action.createArt": "创建 Art",
-  "art.action.manageFrameworks": "管理框架",
-  "art.action.publishArt": "发布 Art",
+  "art.action.createShort": "＋ 创建",
+  "art.action.removeShort": "移除",
+  "art.action.manageFrameworks": "框架",
+  "art.action.publishArt": "发布",
   "art.action.publish": "发布",
   "art.action.install": "安装",
   "art.action.uninstall": "卸载",
@@ -47,6 +49,7 @@ export const zhHansArt = {
   "art.card.frameworkIconAria": "{ $framework } Art",
 
   "art.filter.ariaLabel": "按框架筛选 Art",
+  "art.filter.all": "全部",
   "art.filter.frameworkLabel": "框架",
   "art.filter.selectedSummary": "已选 { $count } 个框架",
   "art.filter.searchLabel": "搜索框架",
@@ -61,8 +64,10 @@ export const zhHansArt = {
   "art.framework.actionFailed": "框架操作失败。",
   "art.framework.upgradedMessage": "已更新 { $framework }。",
   "art.framework.upgradeFailed": "框架更新失败。",
-  "art.framework.packageReadFailed": "无法读取框架更新包。",
-  "art.framework.packageEmpty": "框架更新包内容为空。",
+  "art.framework.installZip": "从 ZIP 安装框架",
+  "art.framework.packageReadFailed": "无法读取框架包。",
+  "art.framework.packageEmpty": "框架包内容为空。",
+  "art.framework.packageTooLarge": "框架 ZIP 过大，编码后的上传请求不能超过 32 MiB。",
   "art.framework.confirmUninstall": "确认卸载",
   "art.framework.tableLabel": "框架列表",
   "art.framework.column.framework": "框架",
@@ -75,9 +80,10 @@ export const zhHansArt = {
   "art.snapshot.resyncStatus": "重新同步 Art 状态",
 
   "art.store.searchAria": "搜索 Art",
-  "art.store.searchPlaceholder": "搜索 Art",
-  "art.store.officialShort": "官",
-  "art.store.officialOnlyAria": "只显示官方",
+  "art.store.searchPlaceholder": "搜索…",
+  "art.store.sourceAll": "全部来源",
+  "art.store.sourceOfficial": "仅官方",
+  "art.store.officialOnlyAria": "来源筛选",
   "art.store.loadFailed": "无法访问商店。",
   "art.store.unverifiedConfirm.title": "安装未认证 Art",
   "art.store.unverifiedConfirm.message":
@@ -95,6 +101,7 @@ export const zhHansArt = {
   "art.publish.publishedMessage": "已发布 { $name } · { $globalId }",
   "art.publish.failed": "发布失败。",
   "art.publish.empty": "暂无本地创建的 Art",
+  "art.registry.empty": "暂无已安装 Art",
 
   "art.registry.uninstallConfirm.title": "卸载 Art",
   "art.registry.uninstallConfirm.withMcpMessage":
@@ -115,10 +122,10 @@ export const zhHansArt = {
   "art.registry.updateVersionFailed": "无法更新 Art 版本。",
   "art.registry.mcpCredentialsUpdated": "{ $name } 的 MCP 凭据已更新。",
   "art.registry.mcpCredentialsSaveFailed": "无法保存 MCP 凭据。",
-  "art.registry.mcpStatus.credentialsRequired": "需要配置 MCP 凭据",
-  "art.registry.mcpStatus.disabled": "MCP 依赖已禁用",
-  "art.registry.mcpStatus.missing": "MCP 依赖未安装",
-  "art.registry.mcpStatus.ready": "MCP 依赖就绪",
+  "art.registry.mcpStatus.credentialsRequired": "需 MCP 凭据",
+  "art.registry.mcpStatus.disabled": "MCP 已停用",
+  "art.registry.mcpStatus.missing": "缺少 MCP",
+  "art.registry.mcpStatus.ready": "MCP 就绪",
   "art.registry.configureMcpCredentialsAria": "{ $art }: 配置 { $server } MCP 凭据",
 
   "art.edit.closeAria": "关闭编辑",

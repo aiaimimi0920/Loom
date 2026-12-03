@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const defaultEntry = resolve(
-  scriptDir,
-  "../../mcp-server-packages/stock-api/runtime/stock-api-entry.js",
+  process.env.LOOM_PLUGIN_SOURCE_ROOT || resolve(scriptDir, "../../../loom-plugin"),
+  "mcp/stock-api/runtime/stock-api-entry.js",
 );
 const entry = resolve(process.argv[2] || defaultEntry);
 const child = spawn(process.execPath, [entry], {

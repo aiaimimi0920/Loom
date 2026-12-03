@@ -61,7 +61,30 @@ function validateLayout(source, jobName, manifest, lock) {
   assert.equal(scalar(dependency, 'path', 10), design);
   assert.equal(scalar(dependency, 'persist-credentials', 10), 'false');
   assert.equal(scalar(step('Setup Node.js'), 'node-version', 10), '22.22.2');
-  assert.equal(scalar(step('Setup npm'), 'run', 8), 'npm install --global npm@11.21.1 --no-audit --no-fund');
+  if (['windows', 'build'].includes(jobName)) {
+    const cache = step('Cache Neuro UI dependencies');
+    assert.equal(scalar(dependency, 'id', 8), 'neuro-ui-source');
+    assert.equal(scalar(step('Setup Node.js'), 'id', 8), 'node');
+    assert.equal(scalar(job, 'NEURO_NPM_VERSION', 6), '11.21.1');
+    assert.equal(scalar(step('Setup npm'), 'run', 8), 'npm install --global "npm@$env:NEURO_NPM_VERSION" --no-audit --no-fund');
+    assert.match(cache, /uses: actions\/cache@[a-f0-9]{40}\b/);
+    assert.equal(scalar(cache, 'path', 10), `${design}/node_modules`);
+    const key = scalar(cache, 'key', 10);
+    for (const input of ['runner.os', 'runner.arch', 'steps.neuro-ui-source.outputs.commit', 'steps.node.outputs.node-version', 'env.NEURO_NPM_VERSION']) {
+      assert.ok(key.includes(`\${{ ${input} }}`), `cache key missing ${input}`);
+    }
+    assert.ok(key.includes(`\${{ hashFiles('${design}/package-lock.json', '${design}/package.json', '${design}/.npmrc') }}`));
+    assert.doesNotMatch(cache, /restore-keys:/);
+    assert.match(step('Install Neuro UI dependencies'), /steps\.neuro-ui-nm\.outputs\.cache-hit != 'true'/);
+    before('Checkout Neuro UI source', 'Cache Neuro UI dependencies');
+    before('Setup npm', 'Cache Neuro UI dependencies');
+    before('Cache Neuro UI dependencies', 'Install Neuro UI dependencies');
+  } else {
+    assert.equal(scalar(step('Setup npm'), 'run', 8), 'npm install --global npm@11.21.1 --no-audit --no-fund');
+    assert.doesNotMatch(job, /node_modules|actions\/cache@/);
+    assert.doesNotMatch(step('Install Neuro UI dependencies'), /^        if:/m);
+    assert.equal(scalar(step('Setup Node.js'), 'cache', 10), 'npm');
+  }
   for (const [name, command] of [
     ['Install Neuro UI dependencies', 'npm ci --no-audit --no-fund'],
     ['Build Neuro UI library', 'node scripts/build.mjs --library --theme neuro'],
@@ -86,7 +109,7 @@ function validateLayout(source, jobName, manifest, lock) {
   assert.deepEqual(blockList(step('Cache Rust build'), 'workspaces'), [
     `${loom} -> target`,
     `${loom}/apps/desktop/src-tauri -> target`,
-    ...(jobName === 'windows' ? [`${loom}/framework-packages/runtime-host -> target`] : []),
+    ...(['windows', 'build', 'release'].includes(jobName) ? [`${loom}/framework-packages/runtime-host -> target`] : []),
   ]);
   if (jobName === 'windows') {
     for (const name of ['Install desktop dependencies', 'Typecheck desktop frontend', 'Test desktop frontend services', 'Build desktop frontend']) {
@@ -141,6 +164,8 @@ test('the layout guard rejects checkout, pin, order, and action-path regressions
   const mutations = [
     source.replace(`path: ${loom}`, 'path: Loom'),
     source.replace(`ref: ${revision}`, 'ref: main'),
+    source.replace('${{ steps.neuro-ui-source.outputs.commit }}', revision.slice(0, 8)),
+    source.replace('${{ runner.arch }}', 'x64'),
     reversedBuild,
     source.replace(`${loom}/artifacts/effective-code-lines.json`, 'artifacts/effective-code-lines.json'),
   ];
@@ -148,6 +173,13 @@ test('the layout guard rejects checkout, pin, order, and action-path regressions
     assert.notEqual(changed, source, 'negative control must change the workflow');
     assert.throws(() => validateLayout(changed, 'windows', manifest, lock));
   }
+});
+
+test('tag releases cannot skip npm ci on a cache hit', () => {
+  const source = read('.github/workflows/release-tag.yml');
+  const changed = source.replace('      - name: Install Neuro UI dependencies', "$&\n        if: steps.cache.outputs.cache-hit != 'true'");
+  assert.notEqual(changed, source);
+  assert.throws(() => validateLayout(changed, 'release', manifest, lock));
 });
 
 test('non-UI jobs retain their independent root checkout', () => {
@@ -163,4 +195,26 @@ test('non-UI jobs retain their independent root checkout', () => {
   assert.match(release, /uses: \.\/\.github\/workflows\/dependency-security\.yml/);
   assert.doesNotMatch(release, /NeuroDesign|Project\/Loom/);
   assert.equal(read('apps/desktop/.npmrc').trim(), 'install-links=true');
+});
+
+test('optional plugin sources are pinned test inputs, not desktop build inputs', () => {
+  const action = read('.github/actions/checkout-plugin-fixtures/action.yml');
+  assert.match(action, /repository: aiaimimi0920\/loom-plugin\r?\n\s+ref: [0-9a-f]{40}\r?\n/);
+  assert.match(action, /persist-credentials: false/);
+  const ci = read('.github/workflows/ci.yml');
+  const windows = jobBody(ci, 'windows');
+  assert.match(windows, /path: Project\/loom-plugin/);
+  assert.match(windows, /--run-ignored only --no-tests=fail -E 'test\(independent_image_search_server_executes_through_mcp_framework\)'/);
+  const sdk = jobBody(ci, 'plugin-sdk-clean-host');
+  assert.ok(sdk.indexOf('Checkout optional reference capability') > sdk.indexOf('Exercise capability SDK templates without source imports'));
+  assert.match(sdk, /-PackageSourceRoot "\$env:LOOM_PLUGIN_SOURCE_ROOT\\capability\\text-translation"/);
+  for (const [file, name] of [['build-windows.yml', 'build'], ['release-tag.yml', 'release']]) {
+    const body = jobBody(read(`.github/workflows/${file}`), name);
+    assert.ok(body.indexOf('Checkout optional plugin smoke fixtures') > body.indexOf('Build standalone Loom release'));
+    const verifier = steps(body).find((step) => step.body.includes('scripts\\verify-release.ps1'));
+    assert.ok(verifier, `missing standalone verifier: ${file}`);
+    for (const flag of ['-RunSmoke', '-RunOptionalPluginSmoke', '-RequireCleanSource', '-FrameworkArtifactRoot']) {
+      assert.ok(verifier.body.includes(`"${flag}"`), `missing verifier option ${flag}: ${file}`);
+    }
+  }
 });

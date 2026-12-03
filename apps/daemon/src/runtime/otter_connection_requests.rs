@@ -251,13 +251,24 @@ fn finish_otter_connection_request(
     let automatic = device.approval == "approved"
         || (trusted && device.otter_connected)
         || (info.approval == connection_policy::Approval::Lan && lan);
-    if automatic && device.approval != "approved" {
+    let matches_local_host = store.devices.get("device-000-local").is_some_and(|local| {
+        normalize_managed_device_name(&local.name) == normalize_managed_device_name(&device.name)
+    });
+    if automatic && (device.approval != "approved" || (matches_local_host && device.address.eq_ignore_ascii_case("otter://connection"))) {
+        let snapshot = store.devices.clone();
         let mut approved = device.clone();
-        approved.approval = "approved".into();
-        approved.session_epoch = approved.session_epoch.saturating_add(1);
+        if matches_local_host && approved.address.eq_ignore_ascii_case("otter://connection") {
+            approved.address = "otter://local".into();
+        }
+        if approved.approval != "approved" {
+            approved.approval = "approved".into();
+            approved.last_seen_at = Some(created_at);
+            approved.session_epoch = approved.session_epoch.saturating_add(1);
+        }
         store.devices.insert(device.id.clone(), approved);
+        let _ = store.prune_duplicate_devices(created_at);
         if let Err(error) = store.persist() {
-            store.devices.insert(device.id.clone(), device);
+            store.devices = snapshot;
             return Err(error);
         }
     }
@@ -360,12 +371,24 @@ fn decide_otter_connection_request(
             return connection_error(403, "device_disabled");
         };
         let mut device = previous.clone();
-        if device.approval != "approved" {
-            device.approval = "approved".into();
-            device.session_epoch = device.session_epoch.saturating_add(1);
+        let matches_local_host = store.devices.get("device-000-local").is_some_and(|local| {
+            normalize_managed_device_name(&local.name) == normalize_managed_device_name(&device.name)
+        });
+        if device.approval != "approved" || (matches_local_host && device.address.eq_ignore_ascii_case("otter://connection")) {
+            let now = unix_time_millis();
+            let snapshot = store.devices.clone();
+            if matches_local_host && device.address.eq_ignore_ascii_case("otter://connection") {
+                device.address = "otter://local".into();
+            }
+            if device.approval != "approved" {
+                device.approval = "approved".into();
+                device.last_seen_at = Some(now);
+                device.session_epoch = device.session_epoch.saturating_add(1);
+            }
             store.devices.insert(device.id.clone(), device);
+            let _ = store.prune_duplicate_devices(now);
             if let Err(error) = store.persist() {
-                store.devices.insert(previous.id.clone(), previous);
+                store.devices = snapshot;
                 return Err(error);
             }
         }

@@ -17,9 +17,6 @@ const CONNECTION_READ_TIMEOUT_MILLIS: u64 = 2_000;
 /// parks the worker that is writing it forever.
 const RESPONSE_WRITE_TIMEOUT_MILLIS: u64 = 30_000;
 
-/// How long the accept loop waits for work when there is nothing to accept and nothing to dispatch.
-const ACCEPT_IDLE_WAIT_MILLIS: u64 = 10;
-
 /// Total budget for finishing the requests that were already in flight when shutdown arrived.
 ///
 /// It bounds two things: the backlog the listener accepted but never handed to a reader, and the
@@ -100,11 +97,6 @@ struct ReadyConnection {
     outcome: HttpReadOutcome,
 }
 
-enum DispatchOutcome {
-    Continue,
-    Stop,
-}
-
 /// Applies the socket options, on the accept thread, before the socket reaches a read worker.
 ///
 /// The write timeout is set here rather than in the read stage because the accept thread itself
@@ -137,7 +129,7 @@ fn prepare_connection(stream: TcpStream) -> Option<TcpStream> {
 ///
 /// The returned connections still have to be dispatched; this only gets them read.
 fn drain_accept_backlog(
-    listener: &TcpListener,
+    listener: &ListenerEvents,
     waiting: &mut ConnectionReadBacklog,
 ) -> Vec<ReadyConnection> {
     let deadline = Instant::now() + Duration::from_millis(SHUTDOWN_READ_GRACE_MILLIS);
@@ -246,9 +238,6 @@ fn submit_request_job(
 }
 
 /// Routes one already-read connection to whichever executor owns it.
-///
-/// `Stop` means the accept loop should end: either shutdown was observed while this request was in
-/// flight, or it was observed before the request could be queued.
 fn dispatch_connection(
     ready: ReadyConnection,
     runtime: &DaemonRuntime,
@@ -256,7 +245,7 @@ fn dispatch_connection(
     surface_stream_executor: &BoundedRequestExecutor<RequestJob>,
     relay_control_executor: &BoundedRequestExecutor<RequestJob>,
     shutdown_after_read: bool,
-) -> DispatchOutcome {
+) {
     let ReadyConnection { stream, outcome } = ready;
     match outcome {
         HttpReadOutcome::Empty => {}
@@ -276,26 +265,28 @@ fn dispatch_connection(
                 if shutdown_after_read {
                     let (status, body) = daemon_shutting_down_response();
                     write_response_safely(stream, status, &body);
-                    return DispatchOutcome::Stop;
+                    return;
                 }
                 handle_live_media_websocket_upgrade(stream, request, runtime);
-                return DispatchOutcome::Continue;
+                return;
             }
             let job = RequestJob { stream, request };
             if shutdown_after_read && (executor.is_none() || is_reserved_probe(&job.request)) {
                 let (status, body) = daemon_shutting_down_response();
                 write_response_safely(job.stream, status, &body);
-                return DispatchOutcome::Stop;
+                return;
             }
+            let path = job.request.path.split('?').next().unwrap_or_default();
+            let is_control = matches!(
+                (job.request.method.as_str(), path),
+                (
+                    "POST",
+                    "/v1/invoke/cancel" | "/v1/otter/relay/register" | "/v1/otter/relay/results"
+                ) | ("GET", "/v1/otter/relay/pending")
+            );
             match executor.as_ref() {
-                _ if job
-                    .request
-                    .path
-                    .split('?')
-                    .next()
-                    .unwrap_or("")
-                    .starts_with("/v1/otter/relay/") =>
-                {
+                _ if is_control => {
+                    // Cancellation and relay replies must not wait behind their consuming jobs.
                     submit_request_job(job, relay_control_executor, runtime);
                 }
                 None => handle_request_job(job, runtime),
@@ -309,10 +300,6 @@ fn dispatch_connection(
             }
         }
     }
-    if shutdown_after_read {
-        return DispatchOutcome::Stop;
-    }
-    DispatchOutcome::Continue
 }
 
 /// Closes every intake once shutdown has been observed.

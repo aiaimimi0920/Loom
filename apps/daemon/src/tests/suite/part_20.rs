@@ -294,26 +294,6 @@ fn connect_otter_bridge_websocket(
         .expect("connect authenticated bridge")
 }
 
-fn read_otter_bridge_json(socket: &mut loom_local_channel::ClientSocket) -> serde_json::Value {
-    let response = socket.read().expect("read websocket frame");
-    let response = response.into_text().expect("text frame");
-    serde_json::from_str(&response).expect("response json")
-}
-
-fn test_png_base64() -> String {
-    format!("data:image/png;base64,{}", BASE64.encode(test_png_bytes()))
-}
-
-fn test_png_bytes() -> Vec<u8> {
-    let image = ImageBuffer::<Rgba<u8>, Vec<u8>>::from_raw(1, 1, vec![10, 20, 30, 255])
-        .expect("test png image");
-    let mut png = Cursor::new(Vec::new());
-    DynamicImage::ImageRgba8(image)
-        .write_to(&mut png, ImageFormat::Png)
-        .expect("encode test png");
-    png.into_inner()
-}
-
 struct GatewayBrainPlanFixture {
     port: u16,
     worker: Option<thread::JoinHandle<()>>,

@@ -1,13 +1,12 @@
 use crate::{AccountSession, Identity, Peer, Snapshot, Transport};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use ed25519_dalek::SigningKey;
-use rand_core::OsRng;
 use sha2::{Digest as _, Sha256};
 
 const NOW: u64 = 100;
 
 fn identity(device_id: &str) -> Identity {
-    let key = SigningKey::generate(&mut OsRng);
+    let key = SigningKey::from_bytes(&loom_security::os_random_bytes());
     Identity::new(
         "http://127.0.0.1:40100".to_owned(),
         AccountSession {

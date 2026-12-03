@@ -51,12 +51,12 @@ fn idle_maintenance_leaves_an_in_flight_invocation_alone() {
         })
     });
     for _ in 0..100 {
-        if host.has_inflight_request("idle-inflight-primary") {
+        if host.has_inflight_request("idle-inflight-primary").unwrap() {
             break;
         }
         thread::sleep(Duration::from_millis(10));
     }
-    assert!(host.has_inflight_request("idle-inflight-primary"));
+    assert!(host.has_inflight_request("idle-inflight-primary").unwrap());
 
     // The command outlives the idle timeout by design; reaping its runtime here would kill a
     // request that is still being answered.

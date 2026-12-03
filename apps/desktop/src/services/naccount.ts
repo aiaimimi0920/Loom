@@ -2,25 +2,70 @@ import { uiText } from "../i18n/index.ts";
 import { postJson } from "./loomApi/transport.ts";
 
 export type NAccountView =
-  | { status: "signed_out"; configured: boolean; remoteRevoked?: boolean }
+  | { status: "signed_out"; configured: boolean; remoteRevoked?: boolean; accountCenterUrl?: string }
   | { status: "pending"; requestId: string; authorizationUrl: string }
-  | { status: "signed_in"; principal: string; name: string };
+  | {
+      status: "signed_in";
+      principal: string;
+      name: string;
+      email?: string;
+      avatarUrl?: string;
+      accountCenterUrl?: string;
+    };
 
 export function parseNAccount(value: unknown): NAccountView {
   if (!value || typeof value !== "object") throw new Error("naccount_response_invalid");
   const v = value as Record<string, unknown>;
-  if (v.status === "signed_out" && typeof v.configured === "boolean")
-    return { status: v.status, configured: v.configured, remoteRevoked: v.remoteRevoked === false ? false : undefined };
-  if (v.status === "signed_in" && typeof v.principal === "string" && v.principal.length > 0
-      && v.principal.length <= 200 && typeof v.name === "string" && v.name.length <= 400)
-    return { status: v.status, principal: v.principal, name: v.name };
-  if (v.status === "pending" && typeof v.requestId === "string" && /^[A-Za-z0-9_-]{43}$/.test(v.requestId)
-      && typeof v.authorizationUrl === "string" && v.authorizationUrl.length <= 4096) {
+  if (v.status === "signed_out" && typeof v.configured === "boolean") {
+    return {
+      status: v.status,
+      configured: v.configured,
+      remoteRevoked: v.remoteRevoked === false ? false : undefined,
+      ...(typeof v.accountCenterUrl === "string" && v.accountCenterUrl
+        ? { accountCenterUrl: v.accountCenterUrl }
+        : {}),
+    };
+  }
+  if (
+    v.status === "signed_in" &&
+    typeof v.principal === "string" &&
+    v.principal.length > 0 &&
+    v.principal.length <= 200 &&
+    typeof v.name === "string" &&
+    v.name.length <= 400
+  ) {
+    return {
+      status: v.status,
+      principal: v.principal,
+      name: v.name,
+      ...(typeof v.email === "string" && v.email && v.email.length <= 256 ? { email: v.email } : {}),
+      ...(typeof v.avatarUrl === "string" && v.avatarUrl && v.avatarUrl.length <= 65536
+        ? { avatarUrl: v.avatarUrl }
+        : {}),
+      ...(typeof v.accountCenterUrl === "string" && v.accountCenterUrl
+        ? { accountCenterUrl: v.accountCenterUrl }
+        : {}),
+    };
+  }
+  if (
+    v.status === "pending" &&
+    typeof v.requestId === "string" &&
+    /^[A-Za-z0-9_-]{43}$/.test(v.requestId) &&
+    typeof v.authorizationUrl === "string" &&
+    v.authorizationUrl.length <= 4096
+  ) {
     const url = new URL(v.authorizationUrl);
-    if (url.origin === "https://naccount-auth.aiaimimi.com" && url.pathname === "/oauth2/v1/authorize"
-        && !url.username && !url.password && !url.hash && url.searchParams.getAll("state").length === 1
-        && url.searchParams.get("state") === v.requestId)
+    if (
+      url.origin === "https://naccount-auth.aiaimimi.com" &&
+      (url.pathname === "/oauth2/v1/authorize" || url.pathname === "/login") &&
+      !url.username &&
+      !url.password &&
+      !url.hash &&
+      url.searchParams.getAll("state").length === 1 &&
+      url.searchParams.get("state") === v.requestId
+    ) {
       return { status: v.status, requestId: v.requestId, authorizationUrl: url.href };
+    }
   }
   throw new Error("naccount_response_invalid");
 }

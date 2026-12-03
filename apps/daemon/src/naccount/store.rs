@@ -15,6 +15,10 @@ pub(super) struct Account {
     pub refresh_token: String,
     pub principal: String,
     pub name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub avatar_url: String,
 }
 
 pub(super) struct Store(CredentialStore);

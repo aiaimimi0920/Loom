@@ -45,7 +45,7 @@ mod resume_joint {
             .as_array_mut()
             .unwrap()
             .push(json!("workspace_result"));
-        let key = SigningKey::generate(&mut OsRng);
+        let key = SigningKey::from_bytes(&loom_security::os_random_bytes());
         let (device, token) =
             super::super::wall_http::pair_with_key(f.port, "Otter resume joint", &key);
         f.device = device.clone();

@@ -12,23 +12,10 @@ fn cloud_versioned_capability(
     );
     let package = root.join("api-fixture-package");
     let executable = package.join("runtime/api-fixture.exe");
-    let source = root.join("versioned_capability.rs");
     let replacement = format!(r#"\"ok\":true,\"version\":\"{version}\""#);
     let code = CAPABILITY_API_FIXTURE_SOURCE.replace(r#"\"ok\":true"#, &replacement);
     assert_ne!(code, CAPABILITY_API_FIXTURE_SOURCE);
-    fs::write(&source, code).unwrap();
-    let status = Command::new("rustc")
-        .arg(&source)
-        .arg("-O")
-        .arg("-o")
-        .arg(&executable)
-        .status()
-        .unwrap();
-    assert!(status.success());
-    let pdb = executable.with_extension("pdb");
-    if pdb.exists() {
-        fs::remove_file(pdb).unwrap();
-    }
+    compile_cached_rust_fixture(&code, &executable);
     loom_plugin_security::sign_package(&package, "signature.json", key).unwrap();
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for name in [

@@ -1,10 +1,18 @@
-// Owns editor hydration, per-parameter drafts and atomic save/update submission.
+// Owns editor hydration, per-parameter drafts, hosted-account secret resolution, and atomic save/update submission.
 import { useEffect, useState } from "react";
 import { useUiText } from "../../i18n/index.ts";
 import { artDisplayIdentity } from "../../services/artHubUi";
+import type { SecretInputSourceMode } from "../account/UnifiedSecretField";
+import { useHostedSecretOptions } from "../account/useHostedSecretOptions";
 import { buildArtEditSettings, type ArtEditDialogProps, type ArtSecretDraft } from "./artEditModel";
 
+export interface HostedSecretSelection {
+  mode: SecretInputSourceMode;
+  hostedKey: string;
+}
+
 export function useArtEditDialogController({
+  baseUrl = "",
   tool,
   management,
   busyAction,
@@ -21,14 +29,18 @@ export function useArtEditDialogController({
   const [valueBindings, setValueBindings] = useState<Record<string, string>>({});
   const [useGlobalValues, setUseGlobalValues] = useState<Record<string, boolean>>({});
   const [secretDrafts, setSecretDrafts] = useState<Record<string, ArtSecretDraft>>({});
+  const [hostedSelections, setHostedSelections] = useState<Record<string, HostedSecretSelection>>({});
+  const [resolvingHosted, setResolvingHosted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const busy = busyAction !== null;
+  const { hostedAccounts, resolveHostedSecret } = useHostedSecretOptions(baseUrl, Boolean(tool));
+  const busy = busyAction !== null || resolvingHosted;
+
   useEffect(() => {
     if (!management) return;
     setName(management.name || tool?.name || "");
     setDescription(management.description || tool?.description || "");
     setAutoUpdate(management.autoUpdate !== false);
-    setTargetVersion(management.currentVersion);
+    setTargetVersion(management.highestVersion || management.currentVersion);
     setParameterValues(
       Object.fromEntries(
         management.parameters
@@ -81,22 +93,47 @@ export function useArtEditDialogController({
           }),
       ),
     );
+    setHostedSelections({});
     setFormError(null);
   }, [management, tool]);
+
   const identity = tool ? artDisplayIdentity(tool, management?.artId, language) : null;
   const requiredParameters =
     management?.parameters.filter((parameter) => parameter.required && !parameter.secret) ?? [];
   const optionalParameters =
     management?.parameters.filter((parameter) => !parameter.required && !parameter.secret) ?? [];
   const secretParameters = management?.parameters.filter((parameter) => parameter.secret) ?? [];
-  const hasSplitWorkspace = requiredParameters.length > 0 && secretParameters.length > 0;
   const globalCredentials =
     management?.availableCredentials.filter((credential) => !credential.scope.frameworkId && !credential.scope.artId) ??
     [];
   const visibleError = formError || error;
+
   const submit = async (action: "save" | "update") => {
     setFormError(null);
+    setResolvingHosted(true);
     try {
+      const effectiveSecretDrafts: Record<string, ArtSecretDraft> = { ...secretDrafts };
+      for (const parameter of secretParameters) {
+        const sel = hostedSelections[parameter.id];
+        if (sel?.mode === "hosted") {
+          if (!sel.hostedKey) {
+            throw new Error(t("account.vault.error.invalidInput"));
+          }
+          const resolvedValue = await resolveHostedSecret(sel.hostedKey, parameter.id);
+          const base = effectiveSecretDrafts[parameter.id] ?? {
+            useGlobal: false,
+            credential: "",
+            storedCredential: "",
+            value: "",
+          };
+          effectiveSecretDrafts[parameter.id] = {
+            ...base,
+            useGlobal: false,
+            value: resolvedValue,
+          };
+        }
+      }
+
       const input = buildArtEditSettings(management, globalCredentials, {
         name,
         description,
@@ -104,7 +141,7 @@ export function useArtEditDialogController({
         parameterValues,
         valueBindings,
         useGlobalValues,
-        secretDrafts,
+        secretDrafts: effectiveSecretDrafts,
       });
       if (action === "update") {
         await onUpdate(targetVersion, input);
@@ -113,8 +150,11 @@ export function useArtEditDialogController({
       }
     } catch (submitError) {
       setFormError(submitError instanceof Error ? submitError.message : t("art.edit.error.saveFailed"));
+    } finally {
+      setResolvingHosted(false);
     }
   };
+
   return {
     name: management?.canEditIdentity ? name : identity?.localizedName || name,
     description: management?.canEditIdentity ? description : identity?.localizedDescription || description,
@@ -124,6 +164,8 @@ export function useArtEditDialogController({
     valueBindings,
     useGlobalValues,
     secretDrafts,
+    hostedSelections,
+    hostedAccounts,
     setName,
     setDescription,
     setAutoUpdate,
@@ -132,11 +174,11 @@ export function useArtEditDialogController({
     setValueBindings,
     setUseGlobalValues,
     setSecretDrafts,
+    setHostedSelections,
     busy,
     requiredParameters,
     optionalParameters,
     secretParameters,
-    hasSplitWorkspace,
     globalCredentials,
     visibleError,
     submit,

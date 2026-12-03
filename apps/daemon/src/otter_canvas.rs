@@ -7,7 +7,11 @@ include!("otter_canvas/session.rs");
 include!("otter_canvas/geometry.rs");
 include!("otter_canvas/preview_candidates.rs");
 include!("otter_canvas/preview_sources.rs");
+include!("otter_canvas/ports.rs");
 include!("otter_canvas/graph_export.rs");
+include!("otter_canvas/scoping.rs");
+include!("otter_canvas/live_edges.rs");
+include!("otter_canvas/live_reconcile.rs");
 
 #[cfg(test)]
 mod tests {
@@ -16,4 +20,6 @@ mod tests {
     include!("otter_canvas/tests/preview_semantics.rs");
     include!("otter_canvas/tests/shape_retry.rs");
     include!("otter_canvas/tests/cache.rs");
+    include!("otter_canvas/tests/live_reconcile.rs");
+    include!("otter_canvas/tests/live_links.rs");
 }

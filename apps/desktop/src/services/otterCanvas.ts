@@ -3,6 +3,7 @@
 export * from "./otterCanvas/api.ts";
 export * from "./otterCanvas/instantiation.ts";
 export * from "./otterCanvas/layout.ts";
+export * from "./otterCanvas/ports.ts";
 export * from "./otterCanvas/presentation.ts";
 export * from "./otterCanvas/selection.ts";
 export * from "./otterCanvas/subWorkflow.ts";

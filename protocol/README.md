@@ -9,9 +9,9 @@ This directory contains the public, source-independent wire contracts and JSON S
 - [Native Local Bridge Security](LOCAL_BRIDGE_SECURITY.md): loopback TLS 1.3 WebSocket transport, private discovery manifest, and connection-bound exporter proofs.
 - [Otter Local Art Execution](LOCAL_ART_EXECUTION.md): `POST /v3/art/local/prepare-package` (`loom.art.local.package.v3`), Ed25519 execution/offline grants, package resources, signed port visibility, async Capability services (JSON, image inputs, Canvas inputs, PNG outputs, host confirmations), Live viewer attach/control, and `onLiveTrigger` callbacks.
 - [Live Screenshot Protocol v1](LIVE_SCREENSHOT_PROTOCOL.md): `loom.live.v1` control envelopes, 64-byte `NLLV` binary media frames (`raw_bgra`, negotiated `loom.live.jpeg.v1`, and `loom.live.h264.v1` continuity), in-place legacy buffer adaptation, stage diagnostics, bounded baseline sampling, and observation triggers.
-- [QR Projection v1](QR_PROJECTION.md) and [QR Projection v2](QR_PROJECTION_V2.md): signed QR invitations, central account coordination, and Iroh/HTTPS peer image transfer.
-- [Offline Projection Peers](OFFLINE_PROJECTION_PEERS.md), [Projection Editing](PROJECTION_EDIT.md), [Projection Settings](PROJECTION_SETTINGS.md), [Sticker Delivery](STICKER_DELIVERY.md), and [Account Login](ACCOUNT_LOGIN.md).
-- [Wall Protocol](WALL_PROTOCOL.md), [Wall Control API](WALL_CONTROL_API.md), [Wall Input API](WALL_INPUT_API.md), [Wall Surface API](WALL_SURFACE_API.md), [Wall Presentation API](WALL_PRESENTATION_API.md), [Wall Identification API](WALL_IDENTIFICATION_API.md), and [Wall Scene Timing and Media](WALL_TIMING_MEDIA.md).
+- [Projection Protocol](PROJECTION_PROTOCOL.md): shared-Loom `neuro.qr-projection.v1` invitations and targeted sticker delivery, administrator recipient groups/policies (`/v1/projection-settings`), mutually pinned offline Loom peers (`loom.offline-peer.v1` / `loom.offline-transfer.v1`), and collaborative vector annotation editing (`neuro.projection-edit.v1`).
+- [Platform Account Login and QR Projection v2](QR_PROJECTION_V2.md): `neuro.loom-account.v1` device-key login, central Platform coordination (`/api/loom/projections`), and Iroh `neuro/qr-projection/2` peer image transfer.
+- [Interactive Tile Wall Protocol](WALL_PROTOCOL.md): `loom.wall.v1` endpoint registration, geometry/hit-testing, freeze/blackout presentation controls, physical display identification, scheduled scene timing, `loom.wall.media.v1` (`NLWM`) streaming, and endpoint-scoped Live/Surface input routing.
 
 ## Compatibility and canonical-only rules
 

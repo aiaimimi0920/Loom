@@ -124,12 +124,13 @@ fn m4_outbound_mcp_scoped_tokens_cloud_relay_otter_sync_and_companion_settings()
     );
     assert_eq!(hier_status, 200);
     assert_eq!(hier_body["model"], "host_to_apps");
+    assert_eq!(hier_body["schemaVersion"], 3);
+    assert_eq!(hier_body["hosts"][0]["apps"], json!([]));
+    assert!(hier_body["hosts"][0]["terminalAgentSlotReady"].is_null());
     assert_eq!(
-        hier_body["hosts"][0]["apps"][0]["executionState"],
-        "offline"
+        hier_body["hosts"][0]["terminalWorkerHeartbeatObserved"],
+        false
     );
-    assert_eq!(hier_body["hosts"][0]["apps"][0]["connected"], false);
-    assert_eq!(hier_body["hosts"][0]["terminalAgentSlotReady"], true);
 
     // 3. Issue Scoped MCP Share Token (`arts:execute` + `devices:control`, NO `screen:read`).
     let (tok_status, tok_body) = http_json(

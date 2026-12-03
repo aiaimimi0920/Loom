@@ -114,9 +114,13 @@ impl ProjectionSettings {
             })
             || verified_user
                 .is_some_and(|user| rule.whitelist.users.iter().any(|value| value == user));
+        let denied = rule.blacklist.contains(source)
+            || document.groups.iter().any(|group| {
+                rule.blacklist_groups.contains(&group.group_id) && group.members.contains(source)
+            });
         Ok(if allowed {
             Decision::Auto
-        } else if rule.blacklist.contains(source) {
+        } else if denied {
             Decision::Reject
         } else {
             rule.policy

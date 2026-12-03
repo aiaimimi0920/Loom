@@ -143,10 +143,12 @@ fn daemon_shared_image_api_create_list_get_delete_contract() {
     );
     assert_eq!(fetched["image"]["handle"], handle);
     assert_eq!(fetched["data"], serde_json::json!([10, 20, 30, 255]));
-    assert!(fetched["dataBase64"]
-        .as_str()
-        .expect("png data URL")
-        .starts_with("data:image/png;base64,"));
+    let png = fetched["dataBase64"].as_str().expect("png data URL");
+    assert!(png.starts_with("data:image/png;base64,"));
+    let decoded = loom_image_io::decode_image_base64_to_rgba8(png).unwrap();
+    assert_eq!(fetched["image"]["width"], decoded.width);
+    assert_eq!(fetched["image"]["height"], decoded.height);
+    assert_eq!(fetched["data"], json!(decoded.data));
 
     let deleted = expect_json_text_route_response(
         route_request(
@@ -167,6 +169,51 @@ fn daemon_shared_image_api_create_list_get_delete_contract() {
 
     drop(runtime);
     fs::remove_dir_all(root).expect("cleanup shared images root");
+}
+
+#[test]
+fn shared_memory_blank_buffer_dimensions_are_bounded_before_allocating() {
+    // Exercise the arithmetic boundary, not a 128 MiB allocation.
+    assert_eq!(rgba8_buffer_size(8192, 4096), Ok(128 * 1024 * 1024));
+    assert!(rgba8_buffer_size(8192, 4097).is_err());
+    assert!(rgba8_buffer_size(u32::MAX, u32::MAX).is_err());
+    let store = Arc::new(Mutex::new(SharedImageStore::new()));
+    let (status, _) = create_shared_memory_buffer(r#"{"width":1,"height":0}"#, &store).unwrap();
+    assert_eq!(status, 400);
+    assert!(store.lock().unwrap().list().is_empty());
+    let (status, body) = create_shared_memory_buffer(r#"{"width":2,"height":1}"#, &store).unwrap();
+    assert_eq!(status, 200);
+    let response: Value = serde_json::from_str(&body).unwrap();
+    let handle = response["handle"].as_str().unwrap();
+    assert_eq!(store.lock().unwrap().read_rgba8(handle).unwrap(), [0; 8]);
+}
+
+#[test]
+#[ignore = "manual timing sample for shared image GET; no machine-specific pass threshold"]
+fn shared_image_get_timing_sample() {
+    let store = Arc::new(Mutex::new(SharedImageStore::new()));
+    let (width, height) = (640, 480);
+    let pixels = (0..width * height * 4).map(|i| (i % 251) as u8).collect();
+    let handle = store
+        .lock()
+        .unwrap()
+        .create_rgba8(width, height, pixels)
+        .unwrap()
+        .handle;
+    let mut samples = Vec::new();
+    let mut size = 0;
+    for _ in 0..7 {
+        let start = Instant::now();
+        let (status, body) = get_shared_image(&handle, &store).unwrap();
+        samples.push(start.elapsed());
+        assert_eq!(status, 200);
+        size = std::hint::black_box(body).len();
+    }
+    samples.sort();
+    println!(
+        "{width}x{height} shared image GET: median {:?}, {size} response bytes",
+        samples[3]
+    );
 }
 
 #[test]

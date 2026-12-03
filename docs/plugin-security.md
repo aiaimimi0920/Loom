@@ -1,132 +1,97 @@
-# Loom Plugin Security
+# Loom Plugin Security, Permissions, and Trust
 
-## Threat model
+## 1. Threat model and core controls
 
-Plugin packages and remote stores are untrusted input. A package may attempt
-path traversal, archive collision, decompression exhaustion, publisher
-takeover, signature substitution, dependency confusion, remote binary swap,
-private-network access, output flooding, process-tree escape, rollback to a
-revoked version, credential disclosure, or source-tree modification.
+Plugin packages and remote stores are untrusted input. A package may attempt path traversal, archive collision, decompression exhaustion, publisher takeover, signature substitution, dependency confusion, remote binary swap, private-network access, output flooding, process-tree escape, rollback to a revoked version, credential disclosure, or source-tree modification.
 
-## Security controls
+Loom enforces the following controls across Framework, Art, Capability Plugin, and MCP server packages:
 
-- Publisher-qualified IDs isolate packages with the same local ID.
-- Ed25519 signatures cover a canonical SHA-256 package digest.
-- Trust policy supports allow-unsigned, require-signed, and require-trusted.
-- Revocation is checked on validation, readiness, rollback, and Art execution.
-- ZIP extraction rejects traversal, absolute paths, links, collisions, Windows
-  reserved paths/ADS, size/count/path limits, and high compression ratios.
-- Remote package and Art binary downloads require bounded responses. Art store
-  packages and remote binaries require SHA-256 pins.
-- HTTP redirects and DNS results are revalidated; metadata, private,
-  link-local, loopback, and special addresses are blocked unless an explicit
-  loopback development policy applies.
-- Immutable package versions separate code from writable state/cache/output.
-- Activation journals recover interrupted installs and quarantine malformed or
-  unsafe records.
-- Uninstall uses same-parent tombstone renames. Startup restores a tombstone
-  when registry removal was not committed, or finishes deletion when it was.
-- Lockfiles pin framework/runtime/binary identity, version, and digest.
-- Managed process trees enforce timeout and stdout/stderr limits and are
-  terminated on timeout, cancellation, or drop. Windows Job Objects additionally
-  enforce memory and active-process limits; those two declarations remain
-  advisory on Linux PID namespaces.
-- Credential list and support/diagnostic APIs never return secret values.
+- **Publisher-qualified isolation**: `publisher/id` isolates packages that share a local ID; one publisher cannot replace or upgrade another publisher's installed package.
+- **Ed25519 signing and SHA-256 pinning**: detached `signature.json` binds the canonical unpacked SHA-256 digest to `(publisherId, keyId)`. Store packages, framework installation records (`packageDigest`), and remote binaries require exact SHA-256 pins; revocation is checked on validation, readiness, rollback, and execution.
+- **Safe archive extraction**: ZIP extraction rejects path traversal, absolute paths, backslashes on cross-platform packages, symlinks/reparse points, case-insensitive collisions, Windows reserved names/ADS, size/entry-count limits, and high compression ratios.
+- **Immutable code vs. writable state**: package versions unpack into read-only `versions/<version>-<digest>/` directories with separate writable `state/`, `cache/`, and `outputs/` directories.
+- **Atomic journals and tombstones**: activation journals commit only when the atomic installation record is written (restoring the previous activation on crash rather than synthesizing missing `packageDigest` authority). Uninstall uses same-parent tombstone renames recovered on startup.
+- **Source immutability**: package installation, execution, upgrade, rollback, disablement, uninstall, and recovery operate strictly under the configured control-plane and evidence roots without modifying Loom or Otter source trees.
+- **Redacted diagnostics**: `/v1/support-bundle` and credential/doctor APIs strip passwords, bearer/basic credentials, tokens, private keys, cookies, credential values, and URL userinfo/query/fragments while truncating oversized text.
 
-## Outbound peer binding
+## 2. Signing, trust store, and runtime trust policy
 
-The shared outbound client validates the exact DNS answer set consumed by its
-connector, including IPv4-mapped IPv6 addresses. Empty, mixed forbidden/allowed,
-and oversized DNS answers fail closed. A preliminary URL check is not treated
-as proof that a later connection reaches an approved peer.
+Generate keys, sign package directories, manage trust records, and validate with `loom-plugin`:
 
-HTTP/HTTPS proxy routes use numeric `CONNECT IP:port` destinations after local
-policy validation; target TLS still uses the original URL hostname for SNI and
-certificate verification. HTTPS proxies must also pass their own normal TLS
-certificate verification. The operator-selected proxy is trusted to honor the
-numeric endpoint; this is not remote socket attestation. Proxy failure never
-falls back to a direct connection.
-Proxy selection and `NO_PROXY` are snapshotted with each protected client, using
-the same system matcher as reqwest. Ordinary Gateway proxy clients are unchanged.
-Custom proxy URLs are normalized (including IDNA hostnames) before matching;
-an unrepresentable custom route fails client creation rather than selecting direct.
-
-A client-owned loopback adapter preserves reqwest's request/streaming interface.
-It uses an ephemeral 256-bit credential and strips local proxy credentials before
-forwarding HTTP requests. Its process-wide limits are 128 clients and 128 active
-connections, with 16 connections per client, 256 KiB/128-field request headers, a 20-second
-connection deadline, a 60-second idle/write deadline, and a 15-minute total tunnel
-limit. Remaining connection time is divided across approved DNS candidates, with
-non-final attempts capped at five seconds so a stalled first address cannot
-consume the entire fallback window. Dropping the client lease cancels its listener
-and active connections.
-The incoming header budget accommodates MCP's 64 configured headers and 128 KiB
-aggregate limit plus protocol-managed headers. Upstream CONNECT response headers
-retain a separate 16 KiB/64-field limit; target HTTPS headers remain end-to-end encrypted.
-No external proxy service or persistent credential is installed.
-
-The Windows native image fallback uses the same adapter for proxy and direct
-routes, while keeping Windows TLS validation. Its explicit `IWebProxy` never
-bypasses loopback: .NET `WebProxy` otherwise bypasses loopback even with
-`BypassProxyOnLocal=false`. Direct routes connect to the already validated numeric
-address. The native child and adapter share the download's bounded lifetime.
-
-Protected proxy transport currently requires HTTP/HTTPS proxies; unsupported
-proxy schemes fail explicitly rather than silently bypassing the operator's
-route. HTTP development endpoints also require the upstream proxy to permit a
-CONNECT tunnel to their approved port.
-
-## Trust policy
-
-The current default is `allow-unsigned` for local/development packages. This is
-an active trust-policy choice, not permission to accept retired package layouts
-or protocol aliases. Production deployments should set:
-
-```text
-LOOM_PLUGIN_TRUST_POLICY=require-trusted
+```powershell
+.\loom-plugin.exe keygen .\publisher-key.json release-key-1
+.\loom-plugin.exe sign .\package .\publisher-key.json publisher.example
+.\loom-plugin.exe trust add .\plugin-trust.json publisher.example .\publisher-key.json
+.\loom-plugin.exe validate .\package --trust-store .\plugin-trust.json
+.\loom-plugin.exe trust revoke .\plugin-trust.json publisher.example release-key-1
 ```
 
-Trust records are keyed by `(publisherId, keyId)`. A publisher cannot replace a
-different publisher's installed package by reusing its local ID.
+Signing writes publisher metadata into the manifest and emits `signature.json` (`algorithm`, `keyId`, canonical SHA-256 digest, public key, and Ed25519 signature). Keep private keys outside published packages and releases.
 
-## Source immutability
+Trust evaluation produces four valid states (`Unsigned`, `Verified`, `Trusted`, `Revoked`) and rejects malformed or invalid signatures as hard errors. Trust-store mutations write a create-new sibling temporary file, flush to disk, and atomically replace `plugin-trust.json` with owner-only permissions (`SYSTEM` retained on Windows; parent directory synced on Unix). Revoked keys fail validation, readiness, integrity checks, and rollback—including versions installed prior to revocation.
 
-Install, execution, upgrade, rollback, disable, uninstall, and crash recovery
-operate only below the configured control-plane/evidence roots. They do not edit Loom or Otter source. The independent
-plugin-boundary smoke fingerprints both repositories before and after the full
-lifecycle and fails if either fingerprint changes.
+### Runtime trust policy
 
-## OS isolation boundary
+The desktop workbench persists Art install policy in `plugin-trust.json` (`allow_unsigned`, `require_signed`, or `require_trusted`), while `LOOM_PLUGIN_TRUST_POLICY` acts as an operator override covering both Framework and Art enforcement:
 
-Windows uses Job Objects; Linux requires Bubblewrap PID namespaces with a pinned
-init pidfd. Process groups are not a containment fallback: `setsid` descendants
-must remain inside the kernel-owned lifetime boundary. Unsupported platforms or
-Linux hosts fail closed for managed launches. See [runtime security boundaries](RUNTIME_SECURITY.md#3-linux-managed-process-containment).
-This is not a complete AppContainer, restricted-token filesystem broker, or
-seccomp profile. Direct arbitrary network, filesystem, GPU, and clipboard access
-is therefore not claimed as fully OS-denied.
+```text
+LOOM_PLUGIN_TRUST_POLICY=allow-unsigned   # local/development default
+LOOM_PLUGIN_TRUST_POLICY=require-signed
+LOOM_PLUGIN_TRUST_POLICY=require-trusted  # production recommendation
+```
 
-Both Windows process launch paths create the child suspended, configure and
-assign its kill-on-close Job Object, and only then resume its verified primary
-thread. Assignment or resume failure kills and reaps the child without returning
-a usable process. There is no unsupervised fallback. A thread snapshot that does
-not identify exactly one owned primary thread is rejected rather than guessed.
+`allow-unsigned` permits unsigned local/development packages that use canonical v1 manifests and layouts; it never enables retired package layouts or legacy protocol aliases. Use both `.sha256` transport sidecars and Ed25519 publisher signatures in production.
 
-Use brokered Cloud API/MCP paths for mediated network access, keep plugin
-publishers trusted, review declared permissions, and run high-risk plugins in a
-separate OS account/VM until a platform sandbox backend is available. The
-daemon doctor and Desktop framework panel expose declared permissions and trust
-state so this limitation is operator-visible.
+## 3. Permission vocabulary and enforcement matrix
 
-The default permission mode is `audit`. Set
-`LOOM_PLUGIN_PERMISSION_MODE=strict` to reject packages requesting the currently
-unenforceable direct network/filesystem/GPU/clipboard capabilities before
-self-test or execution.
+Framework manifests declare a structured `permissionPolicy`:
 
-## Reporting
+- `network.domains`: remote host allowlist for direct Art/tool HTTP calls (distinct from upstream CDN image URLs returned by MCP search tools).
+- `network.allowLocalhost`: explicit opt-in (`false` by default) required before a Cloud Art, MCP image downloader, or host HTTP client may contact loopback endpoints.
+- `network.allowPrivateNetworks`: explicit RFC1918/private-network opt-in.
+- `cloudApi.timeoutMs`: default request deadline (30 s default, 600 s host ceiling).
+- `filesystem.read` / `filesystem.write`: logical scopes (`inputs`, `packageResources`, `state`, `cache`, `outputs`).
+- `process.spawn` / `process.maxProcesses`: descendant process declarations.
+- `gpu` and `clipboard`: hardware/clipboard access declarations.
+- `credentials`: named secrets requested from Loom's `CredentialStore`.
 
-Use `/v1/support-bundle` for a redacted report. It removes passwords, secrets,
-authorization values, bearer/basic credentials, tokens, private keys, cookies,
-credential values, URL userinfo/query/fragment, and truncates oversized text.
-The bundle contains package hashes, trust state, permission declarations, and
-selected run evidence, but no raw environment or credential values.
+| Boundary | Runtime enforcement |
+| --- | --- |
+| Package & resource paths | Canonical containment inside the immutable package root |
+| Cloud multipart uploads | Inline data URLs or remote URL text; local paths must resolve inside the Art package (control-plane state, caches, credentials, and temp roots grant no upload authority) |
+| Cloud request templating | Percent-encoded endpoint substitutions with fixed-authority verification; header/JSON substitutions inserted into parsed templates |
+| MCP image downloads | Governed by the tool's `allowLocalhost` / `allowPrivateNetworks` policy under a shared wall-clock budget and candidate cap |
+| Framework admission | Rechecks persisted enabled flag, trust/revocation, permissions, dependency lockfile, and `packageDigest` before every dispatch (including persistent MCP host reuse; legacy records missing `packageDigest` fail closed until reinstalled) |
+| Timeouts & stdio capture | Enforced on Windows and Bubblewrap-enabled Linux hosts with bounded stdout/stderr truncation |
+| Memory & process count | Enforced via Windows Job Objects; declared/advisory on Linux PID namespaces |
+| Tree termination | Suspended launch + kill-on-close Job Object on Windows; Bubblewrap PID namespace + pinned init `pidfd` on Linux (no unsafe process-group fallback) |
+| Direct plugin OS access | Declared and audited in `audit` mode; rejected pre-launch when `LOOM_PLUGIN_PERMISSION_MODE=strict` |
+
+`LOOM_PLUGIN_PERMISSION_MODE=audit` (default) allows launch while surfacing declared permissions in the workbench and `GET /v1/doctor/frameworks`. Setting `LOOM_PLUGIN_PERMISSION_MODE=strict` (or any unknown non-empty value, which fails closed as a configuration error) rejects packages requesting unenforceable direct network, arbitrary filesystem, GPU, or clipboard capabilities before self-test or execution.
+
+## 4. Credential broker and secret storage
+
+Credentials are stored by `(name, framework scope, Art scope)` and injected only when:
+
+1. the manifest explicitly requests `name`;
+2. stored framework and Art scopes match (when present); and
+3. the credential has not expired.
+
+List APIs expose only `name`, scope, expiration, and protection method; secret values are write-only and host environment secrets are never forwarded. Credential files and the loopback `loom.json` discovery manifest use create-new temporary files, atomic replacement, and owner-only ACLs:
+
+- **Windows**: current-user DPAPI encryption plus owner/`SYSTEM` DACL.
+- **Unix**: `0700` directory / `0600` file with `local-file-base64` reversible local storage (deployments requiring OS keyrings should inject secrets from an external secret manager).
+
+## 5. Outbound peer and proxy binding
+
+Loom's shared outbound HTTP client (`loom_security::network`) validates the exact DNS answer set used by the socket connector (including IPv4-mapped IPv6 addresses), rejecting empty, oversized, or mixed forbidden/allowed DNS responses fail-closed:
+
+- Redirects and DNS results are revalidated at each hop; cloud metadata, private, link-local, loopback, and special-use IP ranges are blocked unless explicitly permitted by policy.
+- HTTP/HTTPS proxy routes snapshot proxy/`NO_PROXY` rules per client, normalize IDNA hostnames, dial numeric `CONNECT IP:port` targets after policy validation, preserve original hostname SNI/TLS verification, and never fall back to direct connections on proxy failure.
+- A client-owned loopback proxy adapter (ephemeral 256-bit credential, max 128 clients / 128 active connections globally, 16 connections per client, 256 KiB / 128-field request headers, 16 KiB / 64-field upstream `CONNECT` headers, 20 s connect deadline with 5 s non-final DNS candidate cap, 60 s idle/write deadline, 15 min tunnel ceiling) backs both Rust `reqwest` streams and the Windows `.NET` native image download helper (`IWebProxy` pinned to loopback).
+
+## 6. OS isolation boundary
+
+Windows launches managed children suspended, assigns a kill-on-close Job Object, and resumes the verified single primary thread (killing and reaping on any assignment failure). Linux requires Bubblewrap user/PID namespaces with a pinned namespace-init `pidfd` (see [runtime security boundaries](RUNTIME_SECURITY.md#3-linux-managed-process-containment)).
+
+These mechanisms guarantee process-tree lifetime containment, bounded pipes, and Windows Job Object memory/process caps—not a full AppContainer, restricted-token filesystem broker, or `seccomp` sandbox. Production deployments should set `LOOM_PLUGIN_TRUST_POLICY=require-trusted`, prefer narrow Art-scoped credentials and brokered Cloud API/MCP network paths, review permission expansions on upgrade, and isolate untrusted third-party binaries in a dedicated OS account or VM.

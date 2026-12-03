@@ -1,4 +1,37 @@
 // Device registry, public pairing receipts, and session issuance handlers.
+
+fn managed_device_activity_ms(
+    store: &DeviceRegistryStore,
+    device: &ManagedDevice,
+    now: u64,
+) -> Option<u64> {
+    store
+        .sessions
+        .values()
+        .filter(|session| {
+            session.device_id == device.id
+                && session.session_epoch == device.session_epoch
+                && session.expires_at_ms > now
+                && !session.revoked.load(Ordering::SeqCst)
+        })
+        .map(|session| session.last_activity_at_ms)
+        .max()
+}
+
+fn managed_device_online_state(
+    store: &DeviceRegistryStore,
+    device: &ManagedDevice,
+    now: u64,
+) -> (bool, Option<u64>) {
+    let activity = managed_device_activity_ms(store, device, now);
+    let online = device.is_local
+        || (device.enabled
+            && device.approval == "approved"
+            && device.public_key.is_some()
+            && activity.is_some_and(|at| now.saturating_sub(at) < 30_000));
+    (online, activity)
+}
+
 fn managed_devices_response(
     device_registry: &SharedDeviceRegistryStore,
     hook_bridge: &SharedOtterBridgeRuntime,
@@ -17,27 +50,17 @@ fn managed_devices_response(
     let mut pending = Vec::new();
     for device in store.devices.values().cloned() {
         // Online reflects recent authenticated activity, not a persisted "ever connected" flag or an unexpired credential.
-        let activity = store
-            .sessions
-            .values()
-            .filter(|session| {
-                session.device_id == device.id
-                    && session.session_epoch == device.session_epoch
-                    && session.expires_at_ms > now
-                    && !session.revoked.load(Ordering::SeqCst)
-            })
-            .map(|session| session.last_activity_at_ms)
-            .max();
-        let online = device.is_local
-            || (device.enabled
-                && device.approval == "approved"
-                && device.public_key.is_some()
-                && activity.is_some_and(|at| now.saturating_sub(at) < 30_000));
+        let (online, activity) = managed_device_online_state(&store, &device, now);
         let mut entry = serde_json::to_value(&device)?;
         entry["online"] = json!(online);
         entry["lastSeenAt"] = json!(activity.or(device.last_seen_at));
         entry["locale"] = if device.enabled && device.approval == "approved" {
             serde_json::to_value(store.locales.view(&device.id, device.session_epoch, now))?
+        } else {
+            serde_json::Value::Null
+        };
+        entry["shortcuts"] = if device.enabled && device.approval == "approved" {
+            store.shortcuts.view(&device.id, device.session_epoch, now)
         } else {
             serde_json::Value::Null
         };
@@ -143,6 +166,9 @@ fn add_managed_device(
     if address.is_empty() || address.len() > 240 {
         return invalid_request("device address must contain 1 to 240 characters");
     }
+    if approval != "approved" && address.eq_ignore_ascii_case("otter://local") {
+        return invalid_request("otter://local is reserved for local daemon registration");
+    }
     let public_key = input
         .public_key
         .as_deref()
@@ -198,6 +224,54 @@ fn add_managed_device(
                 );
             }
         }
+        if approval == "approved"
+            && address.eq_ignore_ascii_case("otter://local")
+            && public_key.is_some()
+        {
+            let mut inactive_local_ids: Vec<(String, bool, u64, u64)> = store
+                .devices
+                .values()
+                .filter(|device| {
+                    !device.is_local
+                        && device.approval == "approved"
+                        && device.address.eq_ignore_ascii_case("otter://local")
+                        && !managed_device_online_state(&store, device, created_at).0
+                })
+                .map(|device| {
+                    (
+                        device.id.clone(),
+                        device.enabled,
+                        device.last_seen_at.unwrap_or(0),
+                        device.created_at,
+                    )
+                })
+                .collect();
+            inactive_local_ids
+                .sort_by(|left, right| (right.1, right.2, right.3).cmp(&(left.1, left.2, left.3)));
+            if let Some((existing_id, true, _, _)) = inactive_local_ids.first().cloned() {
+                let snapshot = store.devices.clone();
+                if let Some(existing) = store.devices.get_mut(&existing_id) {
+                    existing.name = name.to_owned();
+                    existing.kind = input.kind;
+                    existing.address = address.to_owned();
+                    existing.public_key = public_key;
+                    existing.key_fingerprint = key_fingerprint;
+                    existing.last_seen_at = Some(created_at);
+                    existing.session_epoch = existing.session_epoch.saturating_add(1).max(1);
+                }
+                let pruned_ids = store.prune_duplicate_devices(created_at);
+                if let Err(error) = store.persist() {
+                    store.devices = snapshot;
+                    return Err(error);
+                }
+                store.revoke_device_sessions(&existing_id);
+                for dup_id in &pruned_ids {
+                    store.revoke_device_sessions(dup_id);
+                }
+                drop(store);
+                return managed_devices_response(device_registry, hook_bridge);
+            }
+        }
         if approval == "pending" && !store.pending_pairing_capacity_available() {
             return structured_error(
                 429,
@@ -207,7 +281,8 @@ fn add_managed_device(
                 }),
             );
         }
-        let previous = store.devices.insert(
+        let snapshot = store.devices.clone();
+        store.devices.insert(
             id.clone(),
             ManagedDevice {
                 otter_connected: false,
@@ -217,7 +292,11 @@ fn add_managed_device(
                 address: address.to_owned(),
                 approval: approval.to_owned(),
                 created_at,
-                last_seen_at: None,
+                last_seen_at: if approval == "approved" {
+                    Some(created_at)
+                } else {
+                    None
+                },
                 is_local: false,
                 enabled: true,
                 public_key: public_key.clone(),
@@ -225,13 +304,11 @@ fn add_managed_device(
                 session_epoch: u64::from(approval == "approved"),
             },
         );
+        if approval == "approved" {
+            let _ = store.prune_duplicate_devices(created_at);
+        }
         if let Err(error) = store.persist() {
-            // Roll back this identity only, not other requests from the same millisecond.
-            if let Some(previous) = previous {
-                store.devices.insert(id, previous);
-            } else {
-                store.devices.remove(&id);
-            }
+            store.devices = snapshot;
             return Err(error);
         }
         if approval == "pending" {

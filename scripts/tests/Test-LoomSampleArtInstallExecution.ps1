@@ -121,8 +121,6 @@ $artCases = @(
     @{ id = "custom-1770146354922"; arguments = @{ inputs = @{ input = $image }; params = @{ quality_num = 90; lossless = $true } } },
     @{ id = "custom-remove-bg-cloud"; arguments = @{ inputs = @{ input = $image }; params = @{} } },
     @{ id = "custom-1770131241684"; arguments = @{ inputs = @{ input = $image; reference = $image }; params = $colorTransferParams } },
-    @{ id = "custom-image-blend-script"; arguments = @{ inputs = @{ input = $image; reference = $image }; params = @{ mix_ratio = 50 } } },
-    @{ id = "custom-image-blend-compress-workflow"; arguments = @{ inputs = @{ input = $image; reference = $image }; params = @{ mix_ratio = 50; quality_num = 90 } } },
     @{ id = "custom-image-search"; arguments = @{ inputs = @{}; params = @{ query = "loom package smoke"; count = 3 } } }
 )
 
@@ -266,8 +264,6 @@ try {
     $stockZipPath = Join-Path $artRootPath "$stockArtId.zip"
     Assert-True (Test-Path -LiteralPath $stockZipPath -PathType Leaf) "Stock Monitor Art ZIP missing: $stockZipPath"
     $null = Install-Zip -Url $baseUrl -ZipPath $stockZipPath -Prefix "/v1/arts"
-    $installedWorkflow = Invoke-LoomJson -Method Get -Url "$baseUrl/v1/workflows/image-blend-compress-workflow" -Body $null
-    Assert-True ([string]$installedWorkflow.workflow.id -eq "image-blend-compress-workflow") "Workflow sample definition was not registered from its package."
     $tools = Invoke-LoomJson -Method Get -Url "$baseUrl/v1/tools" -Body $null
     foreach ($case in $artCases) {
         Assert-True (@($tools.tools | Where-Object { [string]$_.id -eq $case.id }).Count -eq 1) "Installed Art is not listed: $($case.id)"

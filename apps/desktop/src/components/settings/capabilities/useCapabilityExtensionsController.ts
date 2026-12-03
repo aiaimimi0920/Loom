@@ -68,7 +68,7 @@ const capabilityFileDataUrl = async (file: File): Promise<string> => {
   return `data:application/zip;base64,${btoa(binary)}`;
 };
 
-export function useCapabilityExtensionsController(baseUrl: string) {
+export function useCapabilityExtensionsController(baseUrl: string, online = true) {
   const [snapshot, setSnapshot] = useState(EMPTY_PLUGINS);
   const [catalog, setCatalog] = useState(EMPTY_CATALOG);
   const [grants, setGrants] = useState<CapabilityPermissionGrant[]>([]);
@@ -109,14 +109,19 @@ export function useCapabilityExtensionsController(baseUrl: string) {
     mountedRef.current = true;
     baseUrlRef.current = baseUrl;
     setPermissionReview(null);
-    void refresh();
+    if (!online) {
+      setLoading(false);
+      setLoadError(null);
+    } else {
+      void refresh();
+    }
     return () => {
       mountedRef.current = false;
       generationRef.current += 1;
       operationIdRef.current += 1;
       operationRef.current = false;
     };
-  }, [baseUrl, refresh]);
+  }, [baseUrl, online, refresh]);
 
   const runMutation = useCallback(async <T,>(
     qualifiedId: string,

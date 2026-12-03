@@ -1,8 +1,7 @@
-// Presentational settings sections and cache conversion helpers.
+// Presentational settings sections and cache conversion helpers without redundant inner category headers.
 import { Button, Input, Select, Switch } from "@neuro/ui";
 import { DISPLAY_LANGUAGES, displayLanguageName, parsePersistedDisplayLanguage, useUiText } from "../../i18n/index.ts";
 import {
-  DEFAULT_LOOM_SETTINGS,
   OtterCacheSettings,
   LoomArtStoreSettings,
   LoomCacheSettings,
@@ -14,7 +13,7 @@ import {
   OtterCacheSnapshotInfo,
   LoomCacheSnapshotInfo,
   SettingsAppId,
-  SettingsSectionIcon,
+  SettingsGroupBand,
 } from "./settingsModel";
 
 export interface GeneralSettingsValue {
@@ -36,30 +35,26 @@ export function GeneralSettingsPanel({
   const applicationName = appName === "loom" ? "Loom" : "Otter";
   return (
     <section className="settings-general-panel" aria-label={tf("settings.general.panelAria", { appName: applicationName })}>
-      <header className="settings-general-panel__header">
-        <SettingsSectionIcon kind="general" />
-        <strong>{t("settings.general.header")}</strong>
-      </header>
-      {appName === "loom" && <div className="settings-network-row">
-        <div className="settings-network-row__label">
-          <strong>{t("settings.general.languageTitle")}</strong>
-          <span>{t("settings.general.languageDescription")}</span>
+      {appName === "loom" && (
+        <div className="settings-network-row">
+          <div className="settings-network-row__label" data-setting-id="loom-language" tabIndex={-1}>
+            <strong>{t("settings.general.languageTitle")}</strong>
+          </div>
+          <Select
+            className="settings-network-row__control"
+            aria-label={tf("settings.general.languageAria", { appName: applicationName })}
+            value={parsePersistedDisplayLanguage(value.language)}
+            onChange={(event) => onChange({ language: parsePersistedDisplayLanguage(event.target.value) })}
+          >
+            {DISPLAY_LANGUAGES.map((lang) => (
+              <option key={lang} value={lang}>{displayLanguageName(lang)}</option>
+            ))}
+          </Select>
         </div>
-        <Select
-          className="settings-network-row__control"
-          aria-label={tf("settings.general.languageAria", { appName: applicationName })}
-          value={parsePersistedDisplayLanguage(value.language)}
-          onChange={(event) => onChange({ language: parsePersistedDisplayLanguage(event.target.value) })}
-        >
-          {DISPLAY_LANGUAGES.map((lang) => (
-            <option key={lang} value={lang}>{displayLanguageName(lang)}</option>
-          ))}
-        </Select>
-      </div>}
-      <div className="settings-network-row">
+      )}
+      <div className="settings-network-row" data-setting-id={appName === "loom" ? "loom-theme" : "otter-theme"} tabIndex={-1}>
         <div className="settings-network-row__label">
           <strong>{t("settings.general.themeTitle")}</strong>
-          <span>{t("settings.general.themeDescription")}</span>
         </div>
         <Select
           className="settings-network-row__control"
@@ -72,13 +67,16 @@ export function GeneralSettingsPanel({
           <option value="light">{t("settings.general.themeLight")}</option>
         </Select>
       </div>
-      <div className="settings-network-row">
+      <div className="settings-network-row" data-setting-id={appName === "loom" ? "loom-tray" : undefined} tabIndex={appName === "loom" ? -1 : undefined}>
         <div className="settings-network-row__label">
           <strong>{t("settings.general.closeToTrayTitle")}</strong>
-          <span>{t("settings.general.closeToTrayDescription")}</span>
         </div>
-        <Switch className="settings-general-toggle" aria-label={tf("settings.general.closeToTrayAria", { appName: applicationName })}
-          checked={value.closeToTray} onChange={(event) => onChange({ closeToTray: event.target.checked })} />
+        <Switch
+          className="settings-general-toggle"
+          aria-label={tf("settings.general.closeToTrayAria", { appName: applicationName })}
+          checked={value.closeToTray}
+          onChange={(event) => onChange({ closeToTray: event.target.checked })}
+        />
       </div>
     </section>
   );
@@ -94,14 +92,10 @@ export function McpSettingsPanel({
   const { t, tf } = useUiText();
   return (
     <section className="settings-mcp-panel" aria-label={t("settings.mcp.panelAria")}>
-      <header className="settings-mcp-panel__header">
-        <SettingsSectionIcon kind="mcp" />
-        <strong>{t("settings.mcp.header")}</strong>
-      </header>
-      <div className="settings-network-row">
+      <SettingsGroupBand icon="mcp" title={t("settings.mcp.header")} />
+      <div className="settings-network-row" data-setting-id="mcp-timeout" tabIndex={-1}>
         <div className="settings-network-row__label">
           <strong>{t("settings.mcp.timeoutTitle")}</strong>
-          <span>{t("settings.mcp.timeoutDescription")}</span>
         </div>
         <Select
           className="settings-network-row__control"
@@ -116,10 +110,9 @@ export function McpSettingsPanel({
           ))}
         </Select>
       </div>
-      <div className="settings-network-row">
+      <div className="settings-network-row" data-setting-id="mcp-memory" tabIndex={-1}>
         <div className="settings-network-row__label">
           <strong>{t("settings.mcp.memoryLimitTitle")}</strong>
-          <span>{t("settings.mcp.memoryLimitDescription")}</span>
         </div>
         <Select
           className="settings-network-row__control"
@@ -155,30 +148,31 @@ export function ArtStoreSettingsPanel({
   const { t } = useUiText();
   return (
     <section className="settings-art-store-panel" aria-label={t("settings.artStore.panelAria")}>
-      <header className="settings-art-store-panel__header">
-        <SettingsSectionIcon kind="art-store" />
-        <strong>{t("settings.artStore.header")}</strong>
-      </header>
-      <div className="settings-network-row">
+      <div className="settings-network-row" data-setting-id="art-auto-update" tabIndex={-1}>
         <div className="settings-network-row__label">
           <strong>{t("settings.artStore.autoUpdateTitle")}</strong>
-          <span>{t("settings.artStore.autoUpdateDescription")}</span>
         </div>
-        <Switch className="settings-general-toggle" aria-label={t("settings.artStore.autoUpdateAria")} checked={value.auto_update}
-          onChange={(event) => onChange({ auto_update: event.target.checked })} />
+        <Switch
+          className="settings-general-toggle"
+          aria-label={t("settings.artStore.autoUpdateAria")}
+          checked={value.auto_update}
+          onChange={(event) => onChange({ auto_update: event.target.checked })}
+        />
       </div>
-      <div className="settings-network-row">
+      <div className="settings-network-row" data-setting-id="art-official-only" tabIndex={-1}>
         <div className="settings-network-row__label">
           <strong>{t("settings.artStore.officialOnlyTitle")}</strong>
-          <span>{t("settings.artStore.officialOnlyDescription")}</span>
         </div>
-        <Switch className="settings-general-toggle" aria-label={t("settings.artStore.officialOnlyAria")} checked={value.official_only}
-          onChange={(event) => onChange({ official_only: event.target.checked })} />
+        <Switch
+          className="settings-general-toggle"
+          aria-label={t("settings.artStore.officialOnlyAria")}
+          checked={value.official_only}
+          onChange={(event) => onChange({ official_only: event.target.checked })}
+        />
       </div>
-      <div className="settings-network-row">
+      <div className="settings-network-row" data-setting-id="art-trust-policy" tabIndex={-1}>
         <div className="settings-network-row__label">
           <strong>{t("settings.artStore.trustPolicyTitle")}</strong>
-          <span>{t("settings.artStore.trustPolicyDescription")}</span>
         </div>
         <Select
           className="settings-network-row__control"
@@ -208,14 +202,9 @@ export function NetworkSettingsPanel({
   const { t, tf } = useUiText();
   return (
     <section className="settings-network-panel" aria-label={tf("settings.network.panelAria", { appName })}>
-      <header className="settings-network-panel__header">
-        <SettingsSectionIcon kind="network" />
-        <strong>{t("settings.network.header")}</strong>
-      </header>
-      <div className="settings-network-row">
+      <div className="settings-network-row" data-setting-id={appName === "Loom" ? "loom-proxy" : "otter-proxy"} tabIndex={-1}>
         <div className="settings-network-row__label">
           <strong>{t("settings.network.proxyModeTitle")}</strong>
-          <span>{t("settings.network.proxyModeDescription")}</span>
         </div>
         <Select
           className="settings-network-row__control"
@@ -232,7 +221,6 @@ export function NetworkSettingsPanel({
         <div className="settings-network-row">
           <div className="settings-network-row__label">
             <strong>{t("settings.network.proxyAddressTitle")}</strong>
-            <span>{t("settings.network.proxyAddressDescription")}</span>
           </div>
           <div className="settings-network-address">
             <Select
@@ -266,21 +254,8 @@ export function formatCacheBytes(bytes: number): string {
   return `${value >= 10 || unitIndex === 0 ? value.toFixed(0) : value.toFixed(1)} ${units[unitIndex]}`;
 }
 
-export function loomCacheSettingsForUi(value?: Partial<LoomCacheSettings>): LoomCacheSettings {
-  const merged = { ...DEFAULT_LOOM_SETTINGS.loom_cache, ...value };
-  return {
-    art_cache_max_bytes: [0, 256 * 1024 * 1024, 1024 * 1024 * 1024, 4 * 1024 * 1024 * 1024]
-      .includes(merged.art_cache_max_bytes)
-      ? merged.art_cache_max_bytes
-      : 1024 * 1024 * 1024,
-    art_cache_retention_days: [0, 3, 7, 30].includes(merged.art_cache_retention_days)
-      ? merged.art_cache_retention_days
-      : 30,
-    framework_temp_retention_days: [0, 1, 3, 7, 30]
-      .includes(merged.framework_temp_retention_days)
-      ? merged.framework_temp_retention_days
-      : 3,
-  };
+function withCurrent(presets: number[], value: number) {
+  return presets.includes(value) ? presets : [...presets, value];
 }
 
 export function loomCachePreferencesForRuntime(settings: LoomCacheSettings) {
@@ -304,79 +279,62 @@ export function LoomCacheSettingsPanel({
   loading: boolean;
   busyKind: string | null;
   onSettingsChange: (patch: Partial<LoomCacheSettings>) => void;
-  onClear: (kind: "artRuntime" | "frameworkTemporary") => void;
+  onClear: (kind: "all" | "artRuntime" | "frameworkTemporary") => void;
 }) {
   const { t, tf } = useUiText();
-  const retentionLabel = (days: number) => days === 0 ? t("settings.cache.retentionUnlimited") : tf("settings.cache.retentionDays", { days });
-  return (
-    <div className="otter-cache-settings loom-cache-settings" aria-busy={loading || Boolean(busyKind)}>
-      <section className="otter-cache-group" aria-labelledby="loom-cache-policy-title">
-        <header className="otter-cache-group__header">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7" /><path d="M12 9v4l2.5 1.5M9 3h6M12 3v3" /></svg>
-          <strong id="loom-cache-policy-title">{t("settings.cache.policyHeader")}</strong>
-        </header>
-        <div className="otter-cache-row">
-          <span><strong>{t("settings.cache.artMaxBytesTitle")}</strong><small>{t("settings.cache.artMaxBytesDescription")}</small></span>
-          <Select className="otter-cache-row__control" aria-label={t("settings.cache.artMaxBytesTitle")} value={settings.art_cache_max_bytes} onChange={(event) => onSettingsChange({ art_cache_max_bytes: Number(event.target.value) })}>
-            {[
-              { value: 256 * 1024 * 1024, label: "256 MB" },
-              { value: 1024 * 1024 * 1024, label: "1 GB" },
-              { value: 4 * 1024 * 1024 * 1024, label: "4 GB" },
-              { value: 0, label: t("settings.cache.unlimited") },
-            ].map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </Select>
-        </div>
-        <div className="otter-cache-row">
-          <span><strong>{t("settings.cache.artRetentionTitle")}</strong><small>{t("settings.cache.artRetentionDescription")}</small></span>
-          <Select className="otter-cache-row__control" aria-label={t("settings.cache.artRetentionTitle")} value={settings.art_cache_retention_days} onChange={(event) => onSettingsChange({ art_cache_retention_days: Number(event.target.value) })}>
-            {[3, 7, 30, 0].map((value) => <option key={value} value={value}>{retentionLabel(value)}</option>)}
-          </Select>
-        </div>
-        <div className="otter-cache-row">
-          <span><strong>{t("settings.cache.frameworkTempRetentionTitle")}</strong><small>{t("settings.cache.frameworkTempRetentionDescription")}</small></span>
-          <Select className="otter-cache-row__control" aria-label={t("settings.cache.frameworkTempRetentionTitle")} value={settings.framework_temp_retention_days} onChange={(event) => onSettingsChange({ framework_temp_retention_days: Number(event.target.value) })}>
-            {[1, 3, 7, 30, 0].map((value) => <option key={value} value={value}>{retentionLabel(value)}</option>)}
-          </Select>
-        </div>
-      </section>
+  const totalBytes = snapshot ? snapshot.artRuntime.bytes + snapshot.frameworkTemporary.bytes : 0;
+  const retentionLabel = (days: number) =>
+    days === 0 ? t("settings.cache.neverClean") : tf("settings.cache.retentionDays", { days });
 
-      <section className="otter-cache-group" aria-labelledby="loom-cache-clean-title">
-        <header className="otter-cache-group__header">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 18 8-8 4 4-8 8H4v-4ZM13.5 8.5l2-2 2 2-2 2M15.5 6.5l2-2 2 2-2 2" /></svg>
-          <strong id="loom-cache-clean-title">{t("settings.cache.manualCleanHeader")}</strong>
-        </header>
-        <div className="otter-cache-row otter-cache-row--action" title={snapshot?.artRuntime.path}>
-          <span><strong>{t("settings.cache.artRuntimeLabel")}</strong><small>{snapshot ? tf("settings.cache.fileCount", { count: snapshot.artRuntime.fileCount }) : t("settings.cache.countingDetails")}</small></span>
-          <b>{snapshot ? formatCacheBytes(snapshot.artRuntime.bytes) : t("settings.cache.countingShort")}</b>
-          <Button compact loading={busyKind === "artRuntime"} disabled={Boolean(busyKind)} onClick={() => onClear("artRuntime")}>{t("settings.cache.clearAction")}</Button>
+  return (
+    <div className="otter-cache-settings loom-cache-settings" data-setting-id="loom-cache-policy" tabIndex={-1} aria-busy={loading || Boolean(busyKind)}>
+      <section className="otter-cache-group" aria-label={t("settings.sections.cache")}>
+        <div className="otter-cache-row">
+          <span className="otter-cache-row__inline-title">
+            <strong>{t("settings.cache.loomLocalLabel")}</strong>
+            <b>{snapshot ? formatCacheBytes(totalBytes) : t("settings.cache.countingShort")}</b>
+          </span>
+          <div className="settings-network-row__actions">
+            <Select
+              className="otter-cache-row__compact-select"
+              aria-label={t("settings.cache.loomLocalLabel")}
+              value={settings.art_cache_max_bytes}
+              onChange={(event) => onSettingsChange({ art_cache_max_bytes: Number(event.target.value) })}
+            >
+              {withCurrent([256 * 1024 ** 2, 1024 ** 3, 4 * 1024 ** 3, 0], settings.art_cache_max_bytes)
+                .map(bytes => <option key={bytes} value={bytes}>{bytes ? formatCacheBytes(bytes) : t("settings.cache.unlimitedShort")}</option>)}
+            </Select>
+            <Button
+              compact
+              loading={Boolean(busyKind)}
+              disabled={Boolean(busyKind)}
+              onClick={() => onClear("all")}
+            >
+              {t("settings.cache.clearAction")}
+            </Button>
+          </div>
         </div>
-        <div className="otter-cache-row otter-cache-row--action" title={snapshot?.frameworkTemporary.path}>
-          <span><strong>{t("settings.cache.frameworkTempLabel")}</strong><small>{snapshot ? tf("settings.cache.fileCount", { count: snapshot.frameworkTemporary.fileCount }) : t("settings.cache.countingDetails")}</small></span>
-          <b>{snapshot ? formatCacheBytes(snapshot.frameworkTemporary.bytes) : t("settings.cache.countingShort")}</b>
-          <Button compact loading={busyKind === "frameworkTemporary"} disabled={Boolean(busyKind)} onClick={() => onClear("frameworkTemporary")}>{t("settings.cache.clearAction")}</Button>
+        <div className="otter-cache-row">
+          <span><strong>{t("settings.cache.autoCleanLabel")}</strong></span>
+          <Select
+            className="otter-cache-row__compact-select"
+            aria-label={t("settings.cache.autoCleanLabel")}
+            value={settings.art_cache_retention_days}
+            onChange={(event) => {
+              const days = Number(event.target.value);
+              onSettingsChange({
+                art_cache_retention_days: days,
+                framework_temp_retention_days: days === 0 ? 0 : Math.min(days, 7),
+              });
+            }}
+          >
+            {withCurrent([7, 30, 0], settings.art_cache_retention_days)
+              .map(value => <option key={value} value={value}>{retentionLabel(value)}</option>)}
+          </Select>
         </div>
       </section>
     </div>
   );
-}
-
-export function otterCacheSettingsForUi(value?: Partial<OtterCacheSettings>): OtterCacheSettings {
-  const merged = { ...DEFAULT_LOOM_SETTINGS.hook_cache, ...value };
-  return {
-    recycle_bin_max_entries: [0, 15, 50].includes(merged.recycle_bin_max_entries)
-      ? merged.recycle_bin_max_entries
-      : 15,
-    recycle_bin_retention_days: [0, 3, 7, 30].includes(merged.recycle_bin_retention_days)
-      ? merged.recycle_bin_retention_days
-      : 7,
-    temp_cache_max_bytes: [0, 128 * 1024 * 1024, 256 * 1024 * 1024, 1024 * 1024 * 1024]
-      .includes(merged.temp_cache_max_bytes)
-      ? merged.temp_cache_max_bytes
-      : 256 * 1024 * 1024,
-    temp_cache_retention_days: [0, 3, 7, 30].includes(merged.temp_cache_retention_days)
-      ? merged.temp_cache_retention_days
-      : 7,
-  };
 }
 
 export function otterCachePreferencesForRuntime(settings: OtterCacheSettings) {
@@ -404,64 +362,67 @@ export function OtterCacheSettingsPanel({
   onClear: (kind: "recycleBin" | "temporary" | "referenceLibrary") => void;
 }) {
   const { t, tf } = useUiText();
-  const retentionLabel = (days: number) => days === 0 ? t("settings.cache.retentionUnlimited") : tf("settings.cache.retentionDays", { days });
-  return (
-    <div className="otter-cache-settings" aria-busy={loading || Boolean(busyKind)}>
-      <section className="otter-cache-group" aria-labelledby="otter-cache-policy-title">
-        <header className="otter-cache-group__header">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7" /><path d="M12 9v4l2.5 1.5M9 3h6M12 3v3" /></svg>
-          <strong id="otter-cache-policy-title">{t("settings.cache.policyHeader")}</strong>
-        </header>
-        <div className="otter-cache-row">
-          <span><strong>{t("settings.cache.recycleBinMaxTitle")}</strong><small>{t("settings.cache.recycleBinMaxDescription")}</small></span>
-          <Select className="otter-cache-row__control" aria-label={t("settings.cache.recycleBinMaxTitle")} value={settings.recycle_bin_max_entries} onChange={(event) => onSettingsChange({ recycle_bin_max_entries: Number(event.target.value) })}>
-            {[15, 50, 0].map((value) => <option key={value} value={value}>{value === 0 ? t("settings.cache.retentionUnlimited") : tf("settings.cache.entryCount", { count: value })}</option>)}
-          </Select>
-        </div>
-        <div className="otter-cache-row">
-          <span><strong>{t("settings.cache.recycleBinRetentionTitle")}</strong><small>{t("settings.cache.recycleBinRetentionDescription")}</small></span>
-          <Select className="otter-cache-row__control" aria-label={t("settings.cache.recycleBinRetentionTitle")} value={settings.recycle_bin_retention_days} onChange={(event) => onSettingsChange({ recycle_bin_retention_days: Number(event.target.value) })}>
-            {[3, 7, 30, 0].map((value) => <option key={value} value={value}>{retentionLabel(value)}</option>)}
-          </Select>
-        </div>
-        <div className="otter-cache-row">
-          <span><strong>{t("settings.cache.tempMaxTitle")}</strong><small>{t("settings.cache.tempMaxDescription")}</small></span>
-          <Select className="otter-cache-row__control" aria-label={t("settings.cache.tempMaxTitle")} value={settings.temp_cache_max_bytes} onChange={(event) => onSettingsChange({ temp_cache_max_bytes: Number(event.target.value) })}>
-            {[
-              { value: 128 * 1024 * 1024, label: "128 MB" },
-              { value: 256 * 1024 * 1024, label: "256 MB" },
-              { value: 1024 * 1024 * 1024, label: "1 GB" },
-              { value: 0, label: t("settings.cache.unlimited") },
-            ].map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </Select>
-        </div>
-        <div className="otter-cache-row">
-          <span><strong>{t("settings.cache.tempRetentionTitle")}</strong><small>{t("settings.cache.tempRetentionDescription")}</small></span>
-          <Select className="otter-cache-row__control" aria-label={t("settings.cache.tempRetentionTitle")} value={settings.temp_cache_retention_days} onChange={(event) => onSettingsChange({ temp_cache_retention_days: Number(event.target.value) })}>
-            {[3, 7, 30, 0].map((value) => <option key={value} value={value}>{retentionLabel(value)}</option>)}
-          </Select>
-        </div>
-      </section>
+  const retentionLabel = (days: number) =>
+    days === 0 ? t("settings.cache.neverClean") : tf("settings.cache.retentionDays", { days });
 
-      <section className="otter-cache-group" aria-labelledby="otter-cache-clean-title">
-        <header className="otter-cache-group__header">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 18 8-8 4 4-8 8H4v-4ZM13.5 8.5l2-2 2 2-2 2M15.5 6.5l2-2 2 2-2 2" /></svg>
-          <strong id="otter-cache-clean-title">{t("settings.cache.manualCleanHeader")}</strong>
-        </header>
-        <div className="otter-cache-row otter-cache-row--action">
-          <span><strong>{t("settings.cache.clearRecycleBinTitle")}</strong><small>{t("settings.cache.clearRecycleBinDescription")}</small></span>
-          <b>{snapshot ? tf("settings.cache.entryCount", { count: snapshot.recycleBinEntries }) : t("settings.cache.countingShort")}</b>
-          <Button compact loading={busyKind === "recycleBin"} disabled={Boolean(busyKind)} onClick={() => onClear("recycleBin")}>{t("settings.cache.clearAction")}</Button>
+  return (
+    <div className="otter-cache-settings" data-setting-id="otter-cache" tabIndex={-1} aria-busy={loading || Boolean(busyKind)}>
+      <section className="otter-cache-group" aria-label={t("settings.sections.cache")}>
+        <div className="otter-cache-row" title={snapshot?.temporary.path}>
+          <span className="otter-cache-row__inline-title">
+            <strong>{t("settings.cache.clearTempTitle")}</strong>
+            <b>{snapshot ? formatCacheBytes(snapshot.temporary.bytes) : t("settings.cache.countingShort")}</b>
+          </span>
+          <div className="settings-network-row__actions">
+            <Select
+              className="otter-cache-row__compact-select"
+              aria-label={t("settings.cache.tempMaxTitle")}
+              value={settings.temp_cache_max_bytes}
+              onChange={(event) => onSettingsChange({ temp_cache_max_bytes: Number(event.target.value) })}
+            >
+              {withCurrent([256 * 1024 ** 2, 1024 ** 3, 0], settings.temp_cache_max_bytes)
+                .map(bytes => <option key={bytes} value={bytes}>{bytes ? formatCacheBytes(bytes) : t("settings.cache.unlimitedShort")}</option>)}
+            </Select>
+            <Button
+              compact
+              loading={busyKind === "temporary"}
+              disabled={Boolean(busyKind)}
+              onClick={() => onClear("temporary")}
+            >
+              {t("settings.cache.clearAction")}
+            </Button>
+          </div>
         </div>
-        <div className="otter-cache-row otter-cache-row--action" title={snapshot?.temporary.path}>
-          <span><strong>{t("settings.cache.clearTempTitle")}</strong><small>{snapshot ? tf("settings.cache.fileCount", { count: snapshot.temporary.fileCount }) : t("settings.cache.countingDetails")}</small></span>
-          <b>{snapshot ? formatCacheBytes(snapshot.temporary.bytes) : t("settings.cache.countingShort")}</b>
-          <Button compact loading={busyKind === "temporary"} disabled={Boolean(busyKind)} onClick={() => onClear("temporary")}>{t("settings.cache.clearAction")}</Button>
-        </div>
-        <div className="otter-cache-row otter-cache-row--action">
-          <span><strong>{t("settings.cache.clearReferenceTitle")}</strong><small>{t("settings.cache.clearReferenceDescription")}</small></span>
-          <b>{snapshot ? tf("settings.cache.entryCount", { count: snapshot.referenceEntries }) : t("settings.cache.countingShort")}</b>
-          <Button compact loading={busyKind === "referenceLibrary"} disabled={Boolean(busyKind)} onClick={() => onClear("referenceLibrary")}>{t("settings.cache.clearAction")}</Button>
+        <div className="otter-cache-row">
+          <span className="otter-cache-row__inline-title">
+            <strong>{t("settings.cache.clearRecycleBinTitle")}</strong>
+            <b>{snapshot ? tf("settings.cache.entryCount", { count: snapshot.recycleBinEntries }) : t("settings.cache.countingShort")}</b>
+          </span>
+          <div className="settings-network-row__actions">
+            <Select
+              className="otter-cache-row__compact-select"
+              aria-label={t("settings.cache.recycleBinRetentionTitle")}
+              value={settings.recycle_bin_retention_days}
+              onChange={(event) => {
+                const days = Number(event.target.value);
+                onSettingsChange({
+                  recycle_bin_retention_days: days,
+                  recycle_bin_max_entries: days === 0 ? 0 : days >= 30 ? 50 : 15,
+                });
+              }}
+            >
+              {withCurrent([7, 30, 0], settings.recycle_bin_retention_days)
+                .map(value => <option key={value} value={value}>{retentionLabel(value)}</option>)}
+            </Select>
+            <Button
+              compact
+              loading={busyKind === "recycleBin"}
+              disabled={Boolean(busyKind)}
+              onClick={() => onClear("recycleBin")}
+            >
+              {t("settings.cache.clearAction")}
+            </Button>
+          </div>
         </div>
       </section>
     </div>

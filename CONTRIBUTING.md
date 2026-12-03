@@ -6,7 +6,7 @@ documented in `docs/ARCHITECTURE.md`.
 
 ## Prerequisites
 
-- Rust 1.95.0 with Cargo and rustfmt
+- Rust 1.95.0 with Cargo, `cargo-nextest`, and `rustfmt`
 - Node.js 22 with npm
 - PowerShell 5.1 or newer on Windows
 - Tauri v2 platform prerequisites for desktop builds
@@ -16,7 +16,7 @@ documented in `docs/ARCHITECTURE.md`.
 
 ## Setup
 
-Run commands from the repository root:
+Before the first desktop install, build the pinned sibling [Neuro UI library](docs/NEURO_UI.md). Then run these commands from the Loom repository root:
 
 ```powershell
 cargo fetch --locked
@@ -51,17 +51,20 @@ the metric.
 
 ## Validation
 
-Run the checks that cover the files you changed. Before opening a pull request,
-run the complete local gate when the required platform dependencies are
-available:
+During iterative work, use domain-scoped daemon checks (`.\scripts\Invoke-LoomFastCheck.ps1`)
+or the diff-scoped slim test runner (`.\scripts\Invoke-LoomSlimTests.ps1`). Before
+opening a pull request, run the complete local gate when the required platform
+dependencies are available:
 
 ```powershell
 cargo fmt --all -- --check
 cargo check --locked --workspace --all-targets
-cargo test --locked --workspace
+cargo nextest run --locked --workspace --config-file .config/nextest.toml
+cargo test --doc --locked --workspace -- --test-threads=1
 
 Push-Location .\apps\desktop
 npm ci
+npm test
 npm run typecheck
 npm run build
 Pop-Location
@@ -123,22 +126,49 @@ checkout can provide its required destination explicitly:
   -OutputRoot C:\Users\Public\Project\Release\Loom
 ```
 
-The Windows desktop candidate has exactly one user-facing executable at its
-root: `Loom.exe`. The daemon and its resources belong under `runtime\`, with
-the daemon at `runtime\loom-daemon.exe`. The CLI is not copied into that
-candidate root; release automation publishes it as a separate
-`Loom-CLI-<versionId>-windows-x64.zip` containing only `loom.exe`. Both the
-desktop and CLI ZIPs must have matching `.sha256` sidecars and pass
-`scripts\verify-release.ps1`.
+The Windows desktop candidate has one user-facing executable at its root
+(`Loom.exe`) and the internal sidecar daemon at `runtime\loom-daemon.exe`.
+Release packaging emits separate archives for the desktop payload
+(`Loom-<versionId>-windows-x64.zip`), operator CLI (`Loom-CLI-<versionId>-windows-x64.zip`),
+and Plugin SDK (`Loom-Plugin-SDK-<versionId>-windows-x64.zip`), each with a matching
+`.sha256` sidecar verified by `scripts\verify-release.ps1`.
 
-Verification also rejects stale or extra root executables, mismatched CLI
-manifest/artifact metadata, ZIP payload drift, malformed sidecar content, and
-any file omitted from `checksums.sha256`. Keep the synthetic tamper contract
-green when changing release layout or packaging scripts.
+Verification rejects stale or extra root executables, mismatched CLI/SDK
+manifest metadata, ZIP payload drift, malformed sidecar content, and any file
+omitted from `checksums.sha256`. Keep the synthetic tamper contract green when
+changing release layout or packaging scripts.
 
-Docker follows a different, intentional server boundary. It remains
-daemon-first and keeps the CLI inside the image for operator scripts; it does
-not package the desktop shell.
+For Windows idle-resource changes, run `scripts\Invoke-LoomOtterCanvasUiSmoke.ps1
+-PackageDir <package> -TrayIdle Baseline` on the reference and `-TrayIdle Verify`
+on the candidate, sequentially on the same machine. The isolated desktop records
+process-tree CPU, private working set and private commit separately in `tray-idle.json`.
+Resource runs inspect the initial DOM without taking a screenshot: pixel capture can
+change WebView2 GPU memory. The updated canvas screenshot is taken after sampling.
+`Verify` also checks the actual hidden/restored WebView, retained bridge subscription
+and a settings write while hidden. The default `Skip` omits this longer probe.
+Add `-VerifyWireMotion` on the candidate to check that unselected wires are static,
+a selected wire signals direction once and stays highlighted, and reduced motion
+suppresses the cue. This check runs after sampling so it cannot affect the idle numbers.
+
+For large canvas previews, use the same smoke with `-PreviewResources Baseline`
+and `-PreviewResources Verify` in separate fresh instances. It runs three visits
+with twelve distinct ~1080p PNGs (eight visible, four failed Arts) without taking
+screenshots during measurement. `hd-phases.json` records actual decoded dimensions
+via assertions, source schemes and native read counts; `hd-resources.json` holds
+the sampled process-tree private working set, commit and CPU counters. Compare
+the same phases; peaks are sampled, and leaving a view need not evict browser caches.
+Run `node scripts/otter-canvas-ui-smoke/SummarizePreviews.mjs <runDir> ...` for
+equal-weight per-run peaks, last-three-second displayed averages and post-exit readings.
+
+For **daemon-only** Windows memory, run `scripts\Measure-LoomDaemonMemory.ps1
+-DaemonExe <package>\runtime\loom-daemon.exe -Fixture Surface` on both builds;
+`DenseSurface` exercises thousands of small objects across 81 instances and validates
+the entire list after idle sampling; `Empty` and `Canvas` are controls. Each run uses
+a fresh loopback port and synthetic profile. Compare the same phase and fixture hashes in `measurements.json`; private
+working set is resident memory and must not be confused with private commit.
+
+Docker follows a daemon-first server boundary (`web` or `api` edition) and keeps
+`loom` inside the image for operator scripts without packaging the Tauri shell.
 
 Do not commit generated packages, `target`, `node_modules`, desktop `dist`,
 runtime evidence, credentials, or local environment files.

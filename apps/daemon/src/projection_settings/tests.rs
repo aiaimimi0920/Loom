@@ -55,13 +55,21 @@ fn blacklist_beats_auto_and_whitelist_device_beats_blacklist() {
     let root = root();
     let mut store = ProjectionSettings::open(&root).unwrap();
     let mut input = fixture("auto");
-    input["rules"][0]["blacklist"] = json!([{"deviceId":"source"}]);
+    input["rules"][0]["blacklistGroups"] = json!(["team"]);
     store.update(update(input.clone())).unwrap();
     assert_eq!(
         store.decision("receiver", &source(None), None).unwrap(),
         Decision::Reject
     );
     input["expectedRevision"] = json!(1);
+    input["rules"][0]["blacklistGroups"] = json!([]);
+    input["rules"][0]["blacklist"] = json!([{"deviceId":"source"}]);
+    store.update(update(input.clone())).unwrap();
+    assert_eq!(
+        store.decision("receiver", &source(None), None).unwrap(),
+        Decision::Reject
+    );
+    input["expectedRevision"] = json!(2);
     input["rules"][0]["whitelist"]["devices"] = json!([{"deviceId":"source"}]);
     store.update(update(input)).unwrap();
     assert_eq!(
@@ -106,6 +114,9 @@ fn malformed_groups_and_capacity_are_rejected_without_committing() {
     let mut missing = fixture("confirm");
     missing["rules"][0]["whitelist"]["groups"] = json!(["missing"]);
     assert!(store.update(update(missing)).is_err());
+    let mut missing_denied_group = fixture("confirm");
+    missing_denied_group["rules"][0]["blacklistGroups"] = json!(["missing"]);
+    assert!(store.update(update(missing_denied_group)).is_err());
     let mut duplicate = fixture("confirm");
     duplicate["groups"][0]["members"] = json!([{"deviceId":"source"},{"deviceId":"source"}]);
     assert!(store.update(update(duplicate)).is_err());

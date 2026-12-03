@@ -27,17 +27,7 @@ fn install_local_service_fixture_options(root: &Path, runtime: &SharedCapability
     } else {
         "runtime/service"
     };
-    let source = package.join("runtime/service.rs");
-    fs::write(&source, LOCAL_SERVICE_SOURCE).unwrap();
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    assert!(Command::new(rustc)
-        .arg(&source)
-        .arg("-O")
-        .arg("-o")
-        .arg(package.join(executable))
-        .status()
-        .unwrap()
-        .success());
+    compile_cached_rust_fixture(LOCAL_SERVICE_SOURCE, &package.join(executable));
     let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("windows", "x86_64") => "windows-x64",
         ("linux", "x86_64") => "linux-x64",
@@ -62,11 +52,6 @@ fn install_local_service_fixture_options(root: &Path, runtime: &SharedCapability
         serde_json::to_vec(&manifest).unwrap(),
     )
     .unwrap();
-    // Only package members enter the archive/signature; compiler source and pdb stay outside.
-    fs::remove_file(&source).unwrap();
-    if package.join("runtime/service.pdb").exists() {
-        fs::remove_file(package.join("runtime/service.pdb")).unwrap();
-    }
     loom_plugin_security::sign_package(&package, "signature.json", &key).unwrap();
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for path in ["capability.manifest.json", executable, "signature.json"] {

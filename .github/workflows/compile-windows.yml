@@ -1,9 +1,6 @@
 name: Compile Windows
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -19,6 +16,8 @@ jobs:
   compile:
     name: Compile Windows executables without packaging
     runs-on: windows-latest
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     defaults:
       run:
         working-directory: Project/Loom
@@ -41,6 +40,10 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: |
+            nas_home/NeuroDesign/package-lock.json
+            Project/Loom/apps/desktop/package-lock.json
 
       - name: Setup npm
         run: npm install --global npm@11.21.1 --no-audit --no-fund

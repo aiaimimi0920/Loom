@@ -1,6 +1,7 @@
 .git/
 .github/
 .runtime/
+.tmp/
 _temp/
 temp/
 tmp/
@@ -21,4 +22,10 @@ docs/
 output/
 release/
 resources/
+art-packages/
+mcp-server-packages/
+capability-packages/
+apps/ocr-host/
+apps/text-translation-host/
+crates/loom_ocr/
 scripts/

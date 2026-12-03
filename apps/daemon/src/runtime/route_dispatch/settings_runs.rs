@@ -88,7 +88,6 @@ fn route_settings_runs(
             hook_bridge,
         ),
         ("GET", "/v1/hook-bridge/session") => otter_bridge_session(hook_bridge),
-        ("GET", "/v1/hook-bridge/canvas") => otter_canvas_snapshot(),
         ("GET", "/v1/hook-bridge/canvas/workflows") => list_canvas_workflows(canvas_workflow_root),
         ("GET", path) if path_id(path, "/v1/hook-bridge/canvas/workflows/").is_some() => {
             get_canvas_workflow_snapshot(
@@ -104,14 +103,6 @@ fn route_settings_runs(
                 path_id_with_suffix(path, "/v1/hook-bridge/canvas/workflows/", "/rename")
                     .expect("checked path"),
                 &request.body,
-                canvas_workflow_root,
-            )
-        }
-        ("PUT", path) if path_id(path, "/v1/hook-bridge/canvas/workflows/").is_some() => {
-            save_otter_canvas_workflow(
-                path_id(path, "/v1/hook-bridge/canvas/workflows/").expect("checked path"),
-                &request.body,
-                workflow_store,
                 canvas_workflow_root,
             )
         }

@@ -2,7 +2,6 @@ use crate::runtime_test_central::CentralFixture;
 use crate::*;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use ed25519_dalek::SigningKey;
-use rand_core::OsRng;
 use serde_json::Value;
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -14,7 +13,7 @@ impl Drop for TestRoot {
 }
 
 fn identity(origin: &str) -> Identity {
-    let key = SigningKey::generate(&mut OsRng);
+    let key = SigningKey::from_bytes(&loom_security::os_random_bytes());
     Identity::new(
         origin.to_owned(),
         AccountSession {
@@ -299,7 +298,7 @@ async fn expired_invitations_allow_regeneration_without_discarding_acceptance(
             .unwrap();
         entry.envelope = envelope.clone();
         entry.unit_id = unit.to_owned();
-        entry.snapshot = image(1).snapshot(&envelope, 1).unwrap();
+        entry.snapshot = image(1).snapshot(&envelope, 1).unwrap().into();
         entry.stopped = false;
         entry.pending = None;
         entry.pending_snapshot = None;
@@ -341,6 +340,44 @@ async fn expired_invitations_allow_regeneration_without_discarding_acceptance(
             !accepted
         );
     }
+}
+
+#[test]
+fn projection_entry_clones_share_pixels_without_changing_persisted_snapshots() {
+    let owner = identity("http://127.0.0.1:1");
+    let envelope = owner
+        .invitation("unit:test", "sticker", &"0".repeat(64), now_ms())
+        .unwrap();
+    let current = image(1).snapshot(&envelope, 1).unwrap();
+    let pending = image(2).snapshot(&envelope, 2).unwrap();
+    let wire_current = serde_json::to_value(&current).unwrap();
+    let wire_pending = serde_json::to_value(&pending).unwrap();
+    let entry = crate::runtime_store::Entry {
+        owner: "fixture".into(),
+        unit_id: "unit:test".into(),
+        source: true,
+        envelope,
+        snapshot: current.into(),
+        pending_snapshot: Some(pending.into()),
+        pending: None,
+        view: None,
+        stopped: false,
+        transfer: None,
+        last_error: None,
+    };
+    let encoded = serde_json::to_value(&entry).unwrap();
+    assert_eq!(encoded["snapshot"], wire_current);
+    assert_eq!(encoded["pendingSnapshot"], wire_pending);
+    let decoded: crate::runtime_store::Entry = serde_json::from_value(encoded).unwrap();
+    let duplicate = decoded.clone();
+    assert_eq!(
+        decoded.snapshot.png.as_ptr(),
+        duplicate.snapshot.png.as_ptr()
+    );
+    assert_eq!(
+        decoded.pending_snapshot.as_ref().unwrap().png.as_ptr(),
+        duplicate.pending_snapshot.as_ref().unwrap().png.as_ptr()
+    );
 }
 
 #[test]

@@ -68,3 +68,52 @@ pub(super) fn revoke(client_id: &str, refresh: &str) -> bool {
         .send()
         .is_ok_and(|response| response.status().is_success())
 }
+
+pub(super) fn vault_request(
+    method: &str,
+    path: &str,
+    token: &str,
+    body: Option<&Value>,
+) -> Result<Value> {
+    if !path.starts_with("/api/vault/v1/") {
+        return Err(error(400, "hosted_account_invalid"));
+    }
+    let http = client()?;
+    let url = format!("{ISSUER}{path}");
+    let builder = match method {
+        "GET" => http.get(url),
+        "POST" => http.post(url),
+        "PUT" => http.put(url),
+        "DELETE" => http.delete(url),
+        _ => return Err(error(400, "hosted_account_invalid")),
+    }
+    .bearer_auth(token);
+    let builder = if let Some(payload) = body {
+        builder.json(payload)
+    } else {
+        builder
+    };
+    let response = builder
+        .send()
+        .map_err(|_| error(503, "naccount_network_unavailable"))?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(match status {
+            401 => error(401, "naccount_login_required"),
+            403 => error(403, "naccount_login_required"),
+            404 => error(404, "hosted_account_not_found"),
+            409 => error(409, "hosted_account_conflict"),
+            400 => error(400, "hosted_account_invalid"),
+            _ => error(503, "naccount_request_rejected"),
+        });
+    }
+    let mut bytes = Vec::new();
+    response
+        .take(131_073)
+        .read_to_end(&mut bytes)
+        .map_err(|_| error(503, "naccount_network_unavailable"))?;
+    if bytes.len() > 131_072 {
+        return Err(error(502, "naccount_response_invalid"));
+    }
+    serde_json::from_slice(&bytes).map_err(|_| error(502, "naccount_response_invalid"))
+}

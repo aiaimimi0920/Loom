@@ -15,6 +15,17 @@ path = "src/main.rs"
 default = ["runtime-defaults", "management-ui"]
 runtime-defaults = []
 management-ui = ["dep:loom_embedded_ui"]
+# Keep scoped-tests disabled by default so unflagged cargo test / nextest runs 100% of unit tests.
+# Enable `--no-default-features --features runtime-defaults,scoped-tests` (or a `test-<domain>` slice)
+# during inner-loop work to skip linking the embedded Web bundle and unrelated HTTP integration suites.
+scoped-tests = []
+test-canvas = ["scoped-tests"]
+test-live = ["scoped-tests"]
+test-wall = ["scoped-tests"]
+test-projection = ["scoped-tests"]
+test-art = ["scoped-tests"]
+test-cloud = ["scoped-tests"]
+test-suite = ["test-canvas", "test-live", "test-wall", "test-projection", "test-art", "test-cloud"]
 
 [dependencies]
 anyhow.workspace = true
@@ -41,11 +52,12 @@ loom_shared_image.workspace = true
 loom_tool_registry.workspace = true
 loom_workflow_runtime.workspace = true
 loom_workflow_store.workspace = true
+mio = { version = "1", features = ["net", "os-poll"] }
 reqwest.workspace = true
 rand_core.workspace = true
 ring = "=0.17.14"
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 semver.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
@@ -58,3 +70,4 @@ zip.workspace = true
 [dev-dependencies]
 base64.workspace = true
 loom_perf.workspace = true
+tempfile = "3"

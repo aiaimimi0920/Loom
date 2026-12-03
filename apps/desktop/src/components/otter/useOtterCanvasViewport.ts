@@ -1,4 +1,4 @@
-// Owns Otter canvas viewport projection and pointer/keyboard interaction lifetimes.
+// Owns responsive Otter canvas viewport projection and pointer/keyboard interaction lifetimes.
 
 import {
   useCallback,
@@ -27,7 +27,7 @@ export const MAX_SCALE = 6;
 export const MINIMAP_WIDTH = 200;
 export const MINIMAP_HEIGHT = 130;
 
-const ZOOM_STEP = 1.12;
+const ZOOM_STEP = 1.15;
 const MINIMAP_PADDING = 8;
 const MINIMAP_WORLD_EXPANSION = 1.8;
 const DRAG_THRESHOLD = 3;
@@ -50,11 +50,15 @@ interface SurfaceDrag {
   origin: OtterCanvasViewport;
   rectWidth: number;
   rectHeight: number;
+  surfaceWidth: number;
+  surfaceHeight: number;
 }
 
 export function createMinimapProjection(
   snapshot: OtterCanvasSnapshot,
   viewport: OtterCanvasViewport,
+  surfaceWidth = SURFACE_WIDTH,
+  surfaceHeight = SURFACE_HEIGHT,
 ): MinimapProjection {
   const bounds = snapshot.bounds;
   const nodeWidth = bounds.width > 0 ? bounds.width : 1;
@@ -83,8 +87,8 @@ export function createMinimapProjection(
     viewRect: {
       x: viewTopLeft.x,
       y: viewTopLeft.y,
-      w: (SURFACE_WIDTH / viewport.scale) * scale,
-      h: (SURFACE_HEIGHT / viewport.scale) * scale,
+      w: (surfaceWidth / viewport.scale) * scale,
+      h: (surfaceHeight / viewport.scale) * scale,
     },
   };
 }
@@ -105,7 +109,15 @@ export function worldPointFromMinimap(
 }
 
 export function viewportFromSurfaceDrag(
-  drag: Omit<SurfaceDrag, "pointerId">,
+  drag: {
+    startClientX: number;
+    startClientY: number;
+    origin: OtterCanvasViewport;
+    rectWidth: number;
+    rectHeight: number;
+    surfaceWidth?: number;
+    surfaceHeight?: number;
+  },
   clientX: number,
   clientY: number,
 ): OtterCanvasViewport | null {
@@ -115,8 +127,10 @@ export function viewportFromSurfaceDrag(
   if (Math.abs(clientDeltaX) <= DRAG_THRESHOLD && Math.abs(clientDeltaY) <= DRAG_THRESHOLD) {
     return null;
   }
-  const surfaceDeltaX = (clientDeltaX / drag.rectWidth) * SURFACE_WIDTH;
-  const surfaceDeltaY = (clientDeltaY / drag.rectHeight) * SURFACE_HEIGHT;
+  const surfaceW = drag.surfaceWidth ?? SURFACE_WIDTH;
+  const surfaceH = drag.surfaceHeight ?? SURFACE_HEIGHT;
+  const surfaceDeltaX = (clientDeltaX / drag.rectWidth) * surfaceW;
+  const surfaceDeltaY = (clientDeltaY / drag.rectHeight) * surfaceH;
   return {
     scale: drag.origin.scale,
     offsetX: drag.origin.offsetX - surfaceDeltaX / drag.origin.scale,
@@ -133,6 +147,8 @@ interface UseOtterCanvasViewportOptions {
 }
 
 export interface OtterCanvasViewportController {
+  surfaceWidth: number;
+  surfaceHeight: number;
   viewport: OtterCanvasViewport;
   layout: OtterCanvasLayout;
   minimap: MinimapProjection;
@@ -146,6 +162,9 @@ export interface OtterCanvasViewportController {
   handleMinimapPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
   handleSurfaceKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
   zoomToScale: (scale: number) => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetViewport: () => void;
   toggleMinimap: () => void;
 }
 
@@ -156,22 +175,48 @@ export function useOtterCanvasViewport({
   selectedWorkflow,
   onNodeSelect,
 }: UseOtterCanvasViewportOptions): OtterCanvasViewportController {
+  const [surfaceSize, setSurfaceSize] = useState({ width: SURFACE_WIDTH, height: SURFACE_HEIGHT });
   const [viewport, setViewport] = useState<OtterCanvasViewport | null>(null);
   const [isPanning, setIsPanning] = useState(false);
-  const [showMinimap, setShowMinimap] = useState(true);
+  const [showMinimap, setShowMinimap] = useState(false);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const minimapRef = useRef<HTMLDivElement | null>(null);
   const surfaceDragRef = useRef<SurfaceDrag | null>(null);
   const minimapPointerIdRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
+  const surfaceSizeRef = useRef(surfaceSize);
+  surfaceSizeRef.current = surfaceSize;
 
   useEffect(() => {
-    setViewport(fitViewport(snapshot, SURFACE_WIDTH, SURFACE_HEIGHT));
+    const element = surfaceRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const syncSize = (width: number, height: number) => {
+      const nextWidth = Math.max(240, Math.round(width));
+      const nextHeight = Math.max(180, Math.round(height));
+      setSurfaceSize((prev) =>
+        prev.width === nextWidth && prev.height === nextHeight
+          ? prev
+          : { width: nextWidth, height: nextHeight },
+      );
+    };
+    const rect = element.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) syncSize(rect.width, rect.height);
+    const observer = new ResizeObserver((entries) => {
+      const box = entries[0]?.contentRect;
+      if (box && box.width > 0 && box.height > 0) syncSize(box.width, box.height);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    setViewport(fitViewport(snapshot, surfaceSizeRef.current.width, surfaceSizeRef.current.height));
     // Snapshot identity intentionally follows the daemon revision contract.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revision, selectedWorkflow]);
 
-  const effectiveViewport = viewport ?? fitViewport(snapshot, SURFACE_WIDTH, SURFACE_HEIGHT);
+  const effectiveViewport =
+    viewport ?? fitViewport(snapshot, surfaceSize.width, surfaceSize.height);
   const viewportRef = useRef(effectiveViewport);
   viewportRef.current = effectiveViewport;
   const layout = useMemo(
@@ -179,8 +224,8 @@ export function useOtterCanvasViewport({
     [snapshot, effectiveViewport],
   );
   const minimap = useMemo(
-    () => createMinimapProjection(snapshot, effectiveViewport),
-    [snapshot.bounds, effectiveViewport],
+    () => createMinimapProjection(snapshot, effectiveViewport, surfaceSize.width, surfaceSize.height),
+    [snapshot.bounds, effectiveViewport, surfaceSize.width, surfaceSize.height],
   );
   const minimapProjectionRef = useRef(minimap);
   minimapProjectionRef.current = minimap;
@@ -188,10 +233,11 @@ export function useOtterCanvasViewport({
   const centerViewportOn = useCallback((worldX: number, worldY: number) => {
     setViewport((current) => {
       const base = current ?? viewportRef.current;
+      const { width, height } = surfaceSizeRef.current;
       return {
         scale: base.scale,
-        offsetX: worldX - SURFACE_WIDTH / 2 / base.scale,
-        offsetY: worldY - SURFACE_HEIGHT / 2 / base.scale,
+        offsetX: worldX - width / 2 / base.scale,
+        offsetY: worldY - height / 2 / base.scale,
       };
     });
   }, []);
@@ -237,10 +283,11 @@ export function useOtterCanvasViewport({
   }, [centerViewportOn, hasNodes]);
 
   const zoomToScale = useCallback((nextScaleRaw: number) => {
-    const centerX = SURFACE_WIDTH / 2;
-    const centerY = SURFACE_HEIGHT / 2;
     setViewport((current) => {
       const base = current ?? viewportRef.current;
+      const { width, height } = surfaceSizeRef.current;
+      const centerX = width / 2;
+      const centerY = height / 2;
       const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, nextScaleRaw));
       if (nextScale === base.scale) return base;
       const worldX = base.offsetX + centerX / base.scale;
@@ -253,14 +300,21 @@ export function useOtterCanvasViewport({
     });
   }, []);
 
+  const zoomIn = useCallback(() => zoomToScale(viewportRef.current.scale * ZOOM_STEP), [zoomToScale]);
+  const zoomOut = useCallback(() => zoomToScale(viewportRef.current.scale / ZOOM_STEP), [zoomToScale]);
+  const resetViewport = useCallback(() => {
+    setViewport(fitViewport(snapshot, surfaceSizeRef.current.width, surfaceSizeRef.current.height));
+  }, [snapshot]);
+
   const handleWheel = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
     if (!hasNodes) return;
     event.preventDefault();
     const surface = surfaceRef.current;
     if (!surface) return;
     const rect = surface.getBoundingClientRect();
-    const pointerX = ((event.clientX - rect.left) / rect.width) * SURFACE_WIDTH;
-    const pointerY = ((event.clientY - rect.top) / rect.height) * SURFACE_HEIGHT;
+    const { width, height } = surfaceSizeRef.current;
+    const pointerX = ((event.clientX - rect.left) / rect.width) * width;
+    const pointerY = ((event.clientY - rect.top) / rect.height) * height;
     setViewport((current) => {
       const base = current ?? viewportRef.current;
       const factor = event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
@@ -289,6 +343,8 @@ export function useOtterCanvasViewport({
       origin: viewportRef.current,
       rectWidth: rect.width,
       rectHeight: rect.height,
+      surfaceWidth: surfaceSizeRef.current.width,
+      surfaceHeight: surfaceSizeRef.current.height,
     };
     suppressClickRef.current = false;
   }, [hasNodes]);
@@ -318,13 +374,13 @@ export function useOtterCanvasViewport({
     else if (event.key === "ArrowRight") next = { ...base, offsetX: base.offsetX + worldStep };
     else if (event.key === "ArrowUp") next = { ...base, offsetY: base.offsetY - worldStep };
     else if (event.key === "ArrowDown") next = { ...base, offsetY: base.offsetY + worldStep };
-    else if (event.key === "+" || event.key === "=") zoomToScale(base.scale * ZOOM_STEP);
-    else if (event.key === "-") zoomToScale(base.scale / ZOOM_STEP);
-    else if (event.key === "Home") next = fitViewport(snapshot, SURFACE_WIDTH, SURFACE_HEIGHT);
+    else if (event.key === "+" || event.key === "=") zoomIn();
+    else if (event.key === "-") zoomOut();
+    else if (event.key === "Home") resetViewport();
     else return;
     event.preventDefault();
     if (next) setViewport(next);
-  }, [hasNodes, snapshot, zoomToScale]);
+  }, [hasNodes, resetViewport, zoomIn, zoomOut]);
 
   const handleNodeSelect = useCallback((nodeId: string) => {
     if (suppressClickRef.current) {
@@ -335,6 +391,8 @@ export function useOtterCanvasViewport({
   }, [onNodeSelect]);
 
   return {
+    surfaceWidth: surfaceSize.width,
+    surfaceHeight: surfaceSize.height,
     viewport: effectiveViewport,
     layout,
     minimap,
@@ -348,6 +406,9 @@ export function useOtterCanvasViewport({
     handleMinimapPointerDown,
     handleSurfaceKeyDown,
     zoomToScale,
+    zoomIn,
+    zoomOut,
+    resetViewport,
     toggleMinimap: () => setShowMinimap((current) => !current),
   };
 }

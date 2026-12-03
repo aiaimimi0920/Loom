@@ -18,10 +18,10 @@ fn live_viewer_source_native_menu_input_and_release() {
         ),
         false,
     );
-    let source_key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let source_key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (source_device, _) =
         super::wall_http::pair_with_key(f.port, "Joint native Source", &source_key);
-    let viewer_key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let viewer_key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (viewer_device, _) =
         super::wall_http::pair_with_key(f.port, "Joint native viewer", &viewer_key);
     let lan = live_lan_update(&f, true);

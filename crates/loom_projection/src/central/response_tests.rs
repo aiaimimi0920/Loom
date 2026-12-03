@@ -5,13 +5,12 @@ use crate::{
     Peer, Record, Source, Status, View, PROTOCOL,
 };
 use ed25519_dalek::SigningKey;
-use rand_core::OsRng;
 
 const NOW: u64 = 100;
 const ORIGIN: &str = "https://platform.example";
 
 fn identity(device_id: &str, account_id: &str) -> Identity {
-    let key = SigningKey::generate(&mut OsRng);
+    let key = SigningKey::from_bytes(&loom_security::os_random_bytes());
     let session = AccountSession {
         protocol: "neuro.loom-account.v1".to_owned(),
         device_id: device_id.to_owned(),

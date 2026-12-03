@@ -32,6 +32,7 @@ mod protocol;
 mod runtime;
 mod spawn_windows;
 mod stdio;
+mod tool_pages;
 mod validation;
 
 pub use client::*;

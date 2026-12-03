@@ -1,5 +1,6 @@
 // Settings, application-path, and Python authoring clients.
 import { DEFAULT_LOOM_SETTINGS } from "./defaults.ts";
+import { readSettingsDocument } from "./settingsDocument.ts";
 import type {
   LoomPythonArtJsonResponse,
   LoomPythonNearbyArtJsonResponse,
@@ -10,20 +11,19 @@ import type { LoomAppPaths, LoomSettings, LoomShortcutConfig } from "./settingsT
 import { getJson, postJson, putJson } from "./transport.ts";
 
 export async function getLoomSettings(baseUrl: string): Promise<LoomSettings> {
-  const response = await getJson<{ settings?: LoomSettings }>(baseUrl, "/v1/settings");
-  return response.settings ?? DEFAULT_LOOM_SETTINGS;
+  return readSettingsDocument(await getJson(baseUrl, "/v1/settings"));
 }
 
 export async function saveLoomSettings(
   baseUrl: string,
   settings: LoomSettings,
 ): Promise<LoomSettings> {
-  const response = await putJson<{ settings?: LoomSettings }>(
+  const response = await putJson(
     baseUrl,
     "/v1/settings",
     settings,
   );
-  return response.settings ?? settings;
+  return readSettingsDocument(response);
 }
 
 export async function getLoomShortcuts(baseUrl: string): Promise<LoomShortcutConfig[]> {

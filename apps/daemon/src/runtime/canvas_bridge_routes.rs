@@ -375,7 +375,31 @@ fn otter_bridge_session(hook_bridge: &SharedOtterBridgeRuntime) -> Result<(u16, 
 }
 
 fn otter_canvas_snapshot() -> Result<(u16, String)> {
-    match load_active_otter_canvas_document() {
+    otter_canvas_snapshot_from_result(load_active_otter_canvas_document())
+}
+
+fn otter_canvas_snapshot_for_target(
+    target: Option<&str>,
+    device_registry: &SharedDeviceRegistryStore,
+    walls: &SharedWallStore,
+    control_plane_root: &Path,
+) -> Result<(u16, String)> {
+    let trimmed = target.map(str::trim).filter(|value| !value.is_empty());
+    if trimmed.is_none() || trimmed == Some("device:device-000-local") {
+        return otter_canvas_snapshot();
+    }
+    otter_canvas_snapshot_from_result(load_targeted_otter_canvas_document(
+        trimmed,
+        device_registry,
+        walls,
+        control_plane_root,
+    ))
+}
+
+fn otter_canvas_snapshot_from_result(
+    result: Result<Arc<otter_canvas::OtterCanvasDocument>>,
+) -> Result<(u16, String)> {
+    match result {
         Ok(document) => Ok((200, serde_json::to_string(&document.snapshot)?)),
         Err(error) => {
             eprintln!("loom Otter canvas snapshot failed: {error:#}");

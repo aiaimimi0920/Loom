@@ -96,7 +96,7 @@ fn otter_lan_tls_pairing_approval_activation_and_shutdown() {
         .unwrap()
         .status()
         .is_success());
-    let key = SigningKey::generate(&mut OsRng);
+    let key = SigningKey::from_bytes(&loom_security::os_random_bytes());
     let post = |path: &str, body: Value| -> Value {
         let response = client
             .post(format!("{origin}{path}"))

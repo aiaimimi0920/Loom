@@ -76,7 +76,9 @@ pub fn validate_surface_node_tree(root: &SurfaceNode) -> Result<(), SurfaceValid
     Ok(())
 }
 
-pub fn validate_surface_snapshot(snapshot: &SurfaceSnapshot) -> Result<(), SurfaceValidationError> {
+pub fn validate_surface_snapshot<State>(
+    snapshot: &SurfaceSnapshot<State>,
+) -> Result<(), SurfaceValidationError> {
     validate_surface_protocol(&snapshot.protocol_version)?;
     for id in [
         &snapshot.instance_id,

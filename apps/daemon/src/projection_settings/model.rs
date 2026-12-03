@@ -37,6 +37,8 @@ pub(crate) struct Rule {
     pub policy: Decision,
     pub whitelist: AllowList,
     pub blacklist: Vec<DeviceRef>,
+    #[serde(default)]
+    pub blacklist_groups: Vec<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -99,12 +101,17 @@ pub(super) fn validate(document: &Document) -> Result<(), ProjectionError> {
         && document.rules.iter().all(|rule| {
             identifier(&rule.device_id)
                 && devices_valid(&rule.blacklist)
+                && identifiers_valid(&rule.blacklist_groups)
                 && devices_valid(&rule.whitelist.devices)
                 && identifiers_valid(&rule.whitelist.groups)
                 && identifiers_valid(&rule.whitelist.users)
                 && rule
                     .whitelist
                     .groups
+                    .iter()
+                    .all(|id| group_ids.contains(id))
+                && rule
+                    .blacklist_groups
                     .iter()
                     .all(|id| group_ids.contains(id))
         });

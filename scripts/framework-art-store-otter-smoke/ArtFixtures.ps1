@@ -195,15 +195,17 @@ $mcpManifest = @{
         permissionPolicy = @{ network = @{ allowLocalhost = $true } }
     }
 }
+. (Join-Path $repoRoot "scripts\LoomPluginSource.ps1")
+$pluginRoot = Get-LoomPluginSourceRoot
 New-ZipFixture -ZipPath (Join-Path $storeRoot "arts\store-mcp-art\1.0.0.zip") -TextFiles @{
     "manifest.json" = (ConvertTo-NormalizedJson $mcpManifest)
 } -FileCopies @{
-    "art.runtime.json" = (Join-Path $repoRoot "art-packages\samples\image-search\art.runtime.json")
-    "runtime/main.ps1" = (Join-Path $repoRoot "art-packages\samples\image-search\runtime\main.ps1")
-    "runtime/image-search-candidates.ps1" = (Join-Path $repoRoot "art-packages\samples\image-search\runtime\image-search-candidates.ps1")
-    "runtime/image-search-download.ps1" = (Join-Path $repoRoot "art-packages\samples\image-search\runtime\image-search-download.ps1")
-    "runtime/common.ps1" = (Join-Path $repoRoot "art-packages\shared\image-runtime-common.ps1")
-    "runtime/image-runtime-bitmap.ps1" = (Join-Path $repoRoot "art-packages\shared\image-runtime-bitmap.ps1")
+    "art.runtime.json" = (Join-Path $pluginRoot "art\image-search\art.runtime.json")
+    "runtime/main.ps1" = (Join-Path $pluginRoot "art\image-search\runtime\main.ps1")
+    "runtime/image-search-candidates.ps1" = (Join-Path $pluginRoot "art\image-search\runtime\image-search-candidates.ps1")
+    "runtime/image-search-download.ps1" = (Join-Path $pluginRoot "art\image-search\runtime\image-search-download.ps1")
+    "runtime/common.ps1" = (Join-Path $pluginRoot "shared\image-runtime-common.ps1")
+    "runtime/image-runtime-bitmap.ps1" = (Join-Path $pluginRoot "shared\image-runtime-bitmap.ps1")
 }
 
 $workflowYaml = @"

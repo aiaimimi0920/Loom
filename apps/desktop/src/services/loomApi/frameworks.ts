@@ -1,6 +1,6 @@
-// Framework catalog, lifecycle, packaged bootstrap, and package-upgrade clients.
-import { isTauri } from "@tauri-apps/api/core";
-import { getJson, invokeJsonViaTauri, postJson } from "./transport.ts";
+// Framework catalog and explicit package lifecycle clients.
+import { uiText } from "../../i18n/index.ts";
+import { getJson, postJson } from "./transport.ts";
 
 export interface LoomFrameworkPublisher {
   id: string;
@@ -120,40 +120,24 @@ export async function listFrameworks(baseUrl: string): Promise<LoomFramework[]> 
   return Array.isArray(response.frameworks) ? uniqueFrameworks(response.frameworks) : [];
 }
 
-export async function installFramework(baseUrl: string, id: string): Promise<LoomFramework | null> {
-  const response = isTauri()
-    ? await invokeJsonViaTauri<LoomFrameworkResponse>("install_packaged_framework", { baseUrl, id })
-    : await postJson<LoomFrameworkResponse>(
-      baseUrl,
-      `/v1/frameworks/${encodeURIComponent(id)}/install`,
-      {},
-    );
-  return response.framework ?? null;
-}
-
-export interface LoomPackagedArtBootstrapResult {
-  available: boolean;
-  applied: boolean;
-  catalogHash?: string | null;
-  frameworkIds: string[];
-  artIds: string[];
-}
-
-export async function bootstrapPackagedArts(
+export async function installFrameworkPackage(
   baseUrl: string,
-): Promise<LoomPackagedArtBootstrapResult> {
-  if (!isTauri()) {
-    return {
-      available: false,
-      applied: false,
-      catalogHash: null,
-      frameworkIds: [],
-      artIds: [],
-    };
+  zipBase64: string,
+): Promise<LoomFramework> {
+  const response = await postJson<LoomFrameworkResponse>(baseUrl, "/v1/frameworks/install", { zipBase64 });
+  return installedFramework(response);
+}
+
+export async function installCatalogFramework(baseUrl: string, id: string): Promise<LoomFramework> {
+  const response = await postJson<LoomFrameworkResponse>(baseUrl, `/v1/frameworks/${encodeURIComponent(id)}/install`, {});
+  return installedFramework(response);
+}
+
+function installedFramework(response: LoomFrameworkResponse): LoomFramework {
+  if (!response?.framework?.installed || !response.framework.id) {
+    throw new Error(uiText("art.framework.actionFailed"));
   }
-  return await invokeJsonViaTauri<LoomPackagedArtBootstrapResult>("bootstrap_packaged_arts", {
-    baseUrl,
-  });
+  return response.framework;
 }
 
 export async function uninstallFramework(baseUrl: string, id: string): Promise<LoomFramework | null> {

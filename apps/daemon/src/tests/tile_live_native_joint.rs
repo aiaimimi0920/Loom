@@ -115,7 +115,7 @@ fn live_run(revoked: bool) {
     }
 }
 fn live_source(f: &Joint, sessions: &SharedLiveSessionStore) -> (Native, Value, String, u64) {
-    let key = SigningKey::generate(&mut OsRng);
+    let key = SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (source_device, _) = pair_with_key(f.port, "Tile Live Source", &key);
     let (_, info) = admin(f.port, "GET", "/v1/otter/identity", None);
     let input = f.root.join("source-input.json");

@@ -3,6 +3,7 @@
 import { type LocaleShard, mergeLocaleShards, type ParsedTemplate } from "./contract.ts";
 import { type DisplayLanguage } from "./displayLanguage.ts";
 
+import { enAccountVault } from "../locales/en/accountVault.ts";
 import { enArt } from "../locales/en/art.ts";
 import { enCommon } from "../locales/en/common.ts";
 import { enDevices } from "../locales/en/devices.ts";
@@ -12,6 +13,7 @@ import { enSecurity } from "../locales/en/security.ts";
 import { enSettings } from "../locales/en/settings.ts";
 import { enShell } from "../locales/en/shell.ts";
 
+import { zhHansAccountVault } from "../locales/zh-Hans/accountVault.ts";
 import { zhHansArt } from "../locales/zh-Hans/art.ts";
 import { zhHansCommon } from "../locales/zh-Hans/common.ts";
 import { zhHansDevices } from "../locales/zh-Hans/devices.ts";
@@ -77,8 +79,8 @@ export class Catalogs {
 
   static embedded(): Catalogs {
     return new Catalogs(
-      [enCommon, enShell, enArt, enMcp, enDevices, enOtter, enSecurity, enSettings],
-      [zhHansCommon, zhHansShell, zhHansArt, zhHansMcp, zhHansDevices, zhHansOtter, zhHansSecurity, zhHansSettings],
+      [enCommon, enShell, enAccountVault, enArt, enMcp, enDevices, enOtter, enSecurity, enSettings],
+      [zhHansCommon, zhHansShell, zhHansAccountVault, zhHansArt, zhHansMcp, zhHansDevices, zhHansOtter, zhHansSecurity, zhHansSettings],
     );
   }
 

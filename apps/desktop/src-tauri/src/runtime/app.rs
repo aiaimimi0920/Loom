@@ -41,11 +41,7 @@ pub fn run() {
     );
     if !allow_multiple_instances {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            tray::restore_main_window(app);
         }));
     }
 
@@ -72,42 +68,24 @@ pub fn run() {
                 let icon = tauri::image::Image::from_bytes(include_bytes!("../../icons/icon.png"))?;
                 window.set_icon(icon)?;
             }
-            let show_item = MenuItem::with_id(app, "show", "Show Loom", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
-            let mut tray_builder = TrayIconBuilder::with_id("loom")
-                .menu(&tray_menu)
-                .tooltip("Loom")
-                .show_menu_on_left_click(true)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.unminimize();
-                            let _ = window.set_focus();
-                        }
-                    }
-                    "quit" => {
-                        begin_desktop_exit();
-                        app.exit(0);
-                    }
-                    _ => {}
-                });
-            if let Some(icon) = app.default_window_icon().cloned() {
-                tray_builder = tray_builder.icon(icon);
-            }
-            app.manage(tray_builder.build(app)?);
+            tray::setup_tray(app.handle())?;
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if LOOM_CLOSE_TO_TRAY.load(Ordering::Relaxed) {
                     api.prevent_close();
-                    let _ = window.hide();
+                    if window.hide().is_ok() {
+                        if window.label() == "main" {
+                            display_visibility::set_main_visible(window.app_handle(), false);
+                        }
+                    }
                 } else {
                     begin_desktop_exit();
                     window.app_handle().exit(0);
                 }
+            } else if matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(true)) {
+                display_visibility::sync_main_visibility(window);
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -120,6 +98,7 @@ pub fn run() {
             diagnostics::open_external_url,
             diagnostics::open_mcp_source_url,
             loom_cache::apply_loom_general_settings,
+            tray::set_loom_tray_language,
             loom_cache::get_loom_cache_snapshot,
             loom_cache::apply_loom_cache_settings,
             loom_cache::clear_loom_cache,
@@ -134,8 +113,7 @@ pub fn run() {
             commands::post_loom_daemon_json,
             account_login::open_loom_account_login,
             account_login::open_loom_naccount_login,
-            commands::install_packaged_framework,
-            commands::bootstrap_packaged_arts,
+            account_login::open_loom_naccount_center,
             commands::read_otter_canvas_preview
         ])
         .run(context);

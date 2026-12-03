@@ -5,4 +5,9 @@
     filter: none;
     stroke: Highlight;
   }
+
+  .otter-canvas-port--active .otter-canvas-port__badge {
+    filter: none;
+    fill: Highlight;
+  }
 }

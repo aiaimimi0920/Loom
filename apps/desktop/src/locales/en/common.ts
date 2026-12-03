@@ -16,6 +16,8 @@ export const enCommon = {
   "common.loading": "Loading...",
   "common.copy": "Copy",
   "common.copied": "Copied",
+  "common.copyFailed": "Copy failed",
+  "common.copyFieldAria": "Copy { $label }",
   "common.install": "Install",
   "common.uninstall": "Uninstall",
   "common.add": "Add",

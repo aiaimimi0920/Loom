@@ -126,7 +126,7 @@ fn dispose_superseded_surface_attachments(
             .lock()
             .map_err(|_| anyhow::anyhow!("Surface instance store is unavailable"))?;
         let mut superseded = Vec::new();
-        for instance in store.list() {
+        for instance in store.records() {
             for attachment in instance.attachments.values() {
                 if attachment.lifecycle == loom_protocol::SurfaceLifecycleState::Disposed
                     || (instance.descriptor.instance_id == current_instance_id
@@ -254,14 +254,11 @@ fn put_surface_snapshot(
                 if let Some(snapshot) = &attachment.snapshot {
                     broadcast_otter_bridge_json(
                         hook_bridge,
-                        json!({
-                            "method": SURFACE_EVENT_SNAPSHOT,
-                            "params": {
-                                "hookNodeId": attachment.descriptor.hook_node_id,
-                                "snapshot": snapshot,
-                                "generation": instance.descriptor.generation,
-                            },
-                        }),
+                        surface_snapshot_message(
+                            &attachment.descriptor.hook_node_id,
+                            instance.descriptor.generation,
+                            snapshot,
+                        )?,
                     );
                 }
                 broadcast_otter_bridge_json(
@@ -354,19 +351,30 @@ fn begin_surface_generation(
         Ok(descriptor) => {
             let response = serde_json::to_string(&descriptor)?;
             let attachments = store
-                .get(instance_id)
-                .map(|instance| instance.attachments)
+                .record(instance_id)
+                .map(|instance| {
+                    instance
+                        .attachments
+                        .values()
+                        .map(|attachment| {
+                            (
+                                attachment.descriptor.hook_node_id.clone(),
+                                attachment.descriptor.attachment_id.clone(),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
                 .unwrap_or_default();
             drop(store);
-            for attachment in attachments.values() {
+            for (hook_node_id, attachment_id) in attachments {
                 broadcast_otter_bridge_json(
                     hook_bridge,
                     json!({
                         "method": SURFACE_EVENT_GENERATION,
                         "params": {
-                            "hookNodeId": attachment.descriptor.hook_node_id,
+                            "hookNodeId": hook_node_id,
                             "instanceId": instance_id,
-                            "attachmentId": attachment.descriptor.attachment_id,
+                            "attachmentId": attachment_id,
                             "generation": descriptor.generation,
                         },
                     }),
@@ -404,14 +412,14 @@ fn transition_surface_lifecycle(
         .map_err(|_| anyhow::anyhow!("Surface instance store is unavailable"))?;
     let lease_ids = if event.state == loom_protocol::SurfaceLifecycleState::Disposed {
         store
-            .get(instance_id)
-            .and_then(|instance| instance.attachments.get(&event.attachment_id).cloned())
-            .and_then(|attachment| attachment.snapshot)
+            .record(instance_id)
+            .and_then(|instance| instance.attachments.get(&event.attachment_id))
+            .and_then(|attachment| attachment.snapshot.as_ref())
             .map(|snapshot| {
                 snapshot
                     .resource_leases
-                    .into_iter()
-                    .map(|lease| lease.lease_id)
+                    .iter()
+                    .map(|lease| lease.lease_id.clone())
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default()

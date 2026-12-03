@@ -1,0 +1,328 @@
+/* Mode A ([Node Topology | Device Groups]) sidebar, bridged peer hubs, and cross-node group dialogs. */
+.vs-sidebar-switcher {
+  margin-bottom: 8px;
+}
+
+.vs-sidebar-switcher .n-choice-group > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.vs-sidebar-switcher .n-segmented {
+  width: 100%;
+}
+
+.vs-sidebar-switcher .n-segment span {
+  min-height: 24px;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+}
+
+.vs-sidebar-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.vs-bridged-section {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--loom-theme-line);
+}
+
+.vs-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 26px;
+  min-height: 26px;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 0 2px 4px 4px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
+.vs-sidebar-head__label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.neuro-root .vs-workbench-root .vs-sidebar-head .n-button.n-compact {
+  height: 22px;
+  min-height: 22px;
+  padding: 0 6px;
+  font-size: 0.72rem;
+}
+
+.vs-folder-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.vs-folder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  min-height: 28px;
+  gap: 4px;
+  padding-right: 4px;
+  border-radius: 5px;
+}
+
+.vs-folder-row:hover {
+  background: var(--loom-theme-hover);
+}
+
+.neuro-root .vs-workbench-root .n-button.vs-folder-row__toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-start;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 6px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.vs-folder-row__toggle .n-button-label {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+.vs-folder-row__chevron {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 10px;
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+  line-height: 1;
+  text-align: center;
+  transition: transform 140ms ease;
+}
+
+.vs-folder-row__chevron[data-collapsed] {
+  transform: rotate(-90deg);
+}
+
+.vs-folder-row__name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--loom-theme-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Stack group count and hover action button in the same grid cell so pointer hover never shifts row width or height. */
+.vs-folder-row__right {
+  display: grid;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-items: end;
+}
+
+.vs-folder-row__count,
+.vs-folder-row__actions {
+  grid-area: 1 / 1;
+}
+
+.vs-folder-row__count {
+  padding-right: 4px;
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.vs-folder-row__actions {
+  display: inline-flex;
+  align-items: center;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.neuro-root .vs-workbench-root .vs-folder-row__actions .n-button.n-compact {
+  height: 22px;
+  min-height: 22px;
+  padding: 0 6px;
+  font-size: 0.72rem;
+}
+
+.vs-folder-row--editable:hover .vs-folder-row__count,
+.vs-folder-row--editable:focus-within .vs-folder-row__count {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.vs-folder-row--editable:hover .vs-folder-row__actions,
+.vs-folder-row--editable:focus-within .vs-folder-row__actions {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.vs-folder-group__body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 8px;
+  border-left: 1px solid var(--loom-theme-line);
+  margin-left: 10px;
+}
+
+.vs-group-member-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.vs-remote-member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 26px;
+  min-height: 26px;
+  gap: 6px;
+  padding: 0 6px 0 8px;
+  font-size: 0.75rem;
+}
+
+.vs-remote-member-row__left {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+}
+
+.vs-remote-member-row__name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--loom-theme-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vs-member-origin {
+  flex: 0 0 auto;
+  max-width: 68px;
+  overflow: hidden;
+  padding-right: 4px;
+  color: var(--loom-theme-muted);
+  font-size: 0.6875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vs-member-origin--peer,
+.vs-member-origin--friend {
+  color: var(--loom-theme-secondary-text);
+}
+
+.vs-member-origin--account {
+  color: var(--loom-theme-accent-text);
+}
+
+.vs-member-origin--temp {
+  color: var(--loom-theme-warning, #f59e0b);
+}
+
+.vs-folder-muted-hint {
+  padding: 2px 8px;
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+}
+
+.neuro-root .vs-workbench-root .n-button.vs-folder-empty-btn {
+  justify-content: flex-start;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+  font-weight: 450;
+}
+
+.n-dialog.loom-device-dialog.loom-device-group-dialog {
+  width: min(388px, calc(100vw - 32px));
+}
+
+.loom-device-group-members,
+.loom-device-edit-groups {
+  padding-top: 10px;
+  border-top: 1px solid var(--loom-theme-line);
+}
+
+.loom-device-hub-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 210px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.loom-device-hub-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.loom-device-hub-section + .loom-device-hub-section {
+  padding-top: 8px;
+  border-top: 1px solid var(--loom-theme-line);
+}
+
+.loom-device-hub-section__title {
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.loom-device-hub-section__title--peer {
+  color: var(--loom-theme-secondary-text);
+}
+
+.loom-device-hub-section__items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.loom-approval-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.loom-approval-section + .loom-approval-section {
+  padding-top: 10px;
+  border-top: 1px solid var(--loom-theme-line);
+}
+
+.loom-approval-section__title {
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}

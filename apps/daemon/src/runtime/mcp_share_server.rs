@@ -257,5 +257,30 @@ fn build_outbound_mcp_tools(
         }));
     }
 
+    if grant.allows(McpShareScope::ArtsExecute) || grant.allows(McpShareScope::CapabilitiesInvoke) {
+        tools.push(json!({
+            "name": "loom_hosted_accounts_list",
+            "description": "List authorized third-party hosted accounts (local Loom vault + NAccount cloud vault) available for AI authentication.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "platform": { "type": "string", "description": "Optional platform slug or name filter (e.g., github, feishu, notion)" },
+                    "query": { "type": "string", "description": "Optional keyword filter matching platform, label, or account hint" }
+                }
+            }
+        }));
+        tools.push(json!({
+            "name": "loom_hosted_account_credentials",
+            "description": "Retrieve authorized login credentials/tokens for a hosted third-party account by entry ID or platform.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Hosted account ID from loom_hosted_accounts_list" },
+                    "platform": { "type": "string", "description": "Platform slug when unambiguous (e.g., github, feishu)" }
+                }
+            }
+        }));
+    }
+
     tools
 }

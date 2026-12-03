@@ -57,18 +57,6 @@ function New-Plan {
                 }
             })
         }
-        frameworkPackageCatalog = [ordered]@{
-            outputRoot = $Catalog.frameworkPackageCatalog.outputRoot
-            expectedIds = @($Catalog.frameworkPackageCatalog.expectedIds)
-        }
-        mcpServerPackageCatalog = [ordered]@{
-            outputRoot = $Catalog.mcpServerPackageCatalog.outputRoot
-            expectedIds = @($Catalog.mcpServerPackageCatalog.expectedIds)
-        }
-        sampleArtPackageCatalog = [ordered]@{
-            outputRoot = $Catalog.sampleArtPackageCatalog.outputRoot
-            expected = @($Catalog.sampleArtPackageCatalog.expected)
-        }
         requireCleanSource = [bool]$RequireCleanSource
         zip = (-not $NoZip)
     }

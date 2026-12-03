@@ -340,63 +340,50 @@ test("matches installed Registry services by stable id instead of display name",
   assert.equal(findInstalledMcpServer([sameName, exactId], { id: "io.example/official" }), exactId);
 });
 
-test("presents MCP as service and store workspaces with real install actions", () => {
+test("presents MCP as streamlined Installed and Store workspaces with unified Add modal", () => {
   assert.match(hubSource, /<TabsRoot asChild value=\{activeWorkspace\}/);
   assert.match(hubSource, /<TabList label=\{t\("mcp\.workspace\.ariaLabel"\)\}>/);
-  assert.match(hubSource, /<TabPanel\s+value="services"\s+forceMount/);
+  assert.match(hubSource, /<TabPanel[\s\S]*?value="services"[\s\S]*?forceMount/);
   assert.match(hubSource, /<TabPanel\s+value="store"\s+forceMount/);
-  assert.match(hubSource, /id: "services", label: t\("mcp\.workspace\.services"\)/);
+  assert.match(hubSource, /id: "services", label: tf\("mcp\.workspace\.servicesCount"/);
   assert.match(hubSource, /id: "store", label: t\("mcp\.workspace\.store"\)/);
   assert.doesNotMatch(hubSource, /fetchMcpRegistry\(baseUrl/);
   assert.match(hubSource, /MCP_MARKET_SERVERS\.filter/);
   assert.match(hubSource, /await saveMcpServer\(baseUrl, server\)/);
   assert.match(hubSource, /await testInstalledMcpServer\(baseUrl, saved\.id\)/);
-  assert.match(hubSource, /t\("mcp\.toolbar\.installPackage"\)/);
-  assert.match(hubSource, /t\("mcp\.toolbar\.addManual"\)/);
-  assert.match(hubSource, /t\("mcp\.toolbar\.addByLink"\)/);
-  assert.match(hubSource, /mode: "link", server: createRemoteMcpDraft\(\)/);
-  assert.match(hubSource, /transport: "streamable-http"/);
+  assert.match(hubSource, /t\("mcp\.toolbar\.add"\)/);
+  assert.doesNotMatch(hubSource, /t\("mcp\.toolbar\.addByLink"\)/);
+  assert.match(hubSource, /t\("mcp\.dialog\.modeLocal"\)/);
+  assert.match(hubSource, /t\("mcp\.dialog\.modeRemote"\)/);
+  assert.match(hubSource, /t\("mcp\.dialog\.modePackage"\)/);
   assert.match(hubSource, /editor\?\.mode === "install" \|\| editor\?\.mode === "link"/);
   assert.match(hubSource, /loading=\{busyMarketplaceId === marketItem\.id\}/);
-  assert.match(hubSource, /t\("mcp\.installOption\.remoteHttp"\)/);
   assert.match(hubSource, /findInstalledMcpServer\(installedServers, marketItem\)/);
   assert.match(hubSource, /tf\("mcp\.toast\.installedTestFailed"/);
-  assert.match(hubSource, /t\("mcp\.market\.source\.curated"\)/);
-  assert.match(hubSource, /connectionLabel\.startsWith\(`\$\{categoryLabel\} ·`\)/);
-  assert.doesNotMatch(hubSource, /registryProgressRef|loadMarketplace/);
+  assert.doesNotMatch(hubSource, /registryProgressRef|loadMarketplace|mcp\.store\.configureBeforeInstall/);
   assert.match(hubSource, /buildMcpPaginationItems/);
   assert.match(hubSource, /aria-label=\{t\("mcp\.store\.paginationAria"\)\}/);
-  assert.match(hubSource, /aria-current=\{item === resolvedMarketPage \? "page" : undefined\}/);
+  assert.match(hubSource, /aria-current=\{item === currentPage \? "page" : undefined\}/);
   assert.match(hubSource, /title=\{marketItem\.description\}/);
-  assert.match(hubSource, /t\("mcp\.store\.configureBeforeInstall"\)/);
   assert.match(hubSource, /if \(isTauri\(\)\)/);
   assert.match(hubSource, /const sourceUrl = normalizeHttpsExternalUrl\(marketItem\.sourceUrl\)/);
   assert.match(hubSource, /invoke\("open_mcp_source_url", \{ url: sourceUrl \}\)/);
   assert.doesNotMatch(hubSource, /window\.open\(marketItem\.sourceUrl/);
   assert.match(hubSource, /openMarketplaceSource\(marketItem\)/);
-  assert.match(hubSource, /onClick=\{\(\) => onTest\(configured\)\}/);
-  assert.match(hubSource, /configuredSnapshot\?\.status === "success"/);
-  assert.match(hubSource, /t\("mcp\.store\.connected"\)/);
-  assert.doesNotMatch(hubSource, /mcp-hub__load-more/);
-  assert.doesNotMatch(hubSource, /mcp-hub__tab(?:s|--active)|role="tab"/);
-  assert.doesNotMatch(hubSource, /mcp-hub__notice/);
-  assert.match(styleSource, /\.mcp-card-grid\s*\{[\s\S]*?repeat\(auto-fill, minmax\(min\(100%, 240px\), 1fr\)\)/);
-  assert.match(hubSource, /<Panel[\s\S]*?className="mcp-card mcp-service-card"/);
+  assert.match(styleSource, /\.mcp-card-grid\s*\{[\s\S]*?repeat\(auto-fill, minmax\(min\(100%, 280px\), 1fr\)\)/);
+  assert.match(hubSource, /<Panel className="mcp-service-list">/);
+  assert.match(hubSource, /className="mcp-service-row"/);
   assert.match(hubSource, /data-state=\{enabled \? "enabled" : "disabled"\}/);
   assert.match(hubSource, /<Panel\s+className="mcp-card mcp-store-card"/);
   assert.doesNotMatch(hubSource, /glass-card|art-registry-card|art-store-card|mcp-service-card__test-dot/);
-  assert.match(styleSource, /\.mcp-card\s*\{[\s\S]*?min-height: 210px;[\s\S]*?grid-template-rows: auto 1fr auto;/);
   assert.match(styleSource, /\.mcp-hub__toolbar\s*\{[\s\S]*?flex-wrap: wrap;[\s\S]*?overflow-x: clip;/);
-  assert.match(styleSource, /\.mcp-card__description\s*\{[\s\S]*?min-height: 3em;[\s\S]*?-webkit-line-clamp: 2;/);
-  assert.match(styleSource, /\.mcp-hub__pagination\s*\{[\s\S]*?justify-content: space-between;/);
-  // Focus, loading geometry and reduced motion are owned by the consumed package.
   const controls = readFileSync(new URL(import.meta.resolve("@neuro/ui/styles.css")), "utf8");
   assert.match(controls, /\.neuro-root :where\(button,[^\n]*\):focus-visible \{ outline: 2px solid var\(--n-signal\)/);
   assert.match(controls, /prefers-reduced-motion/);
   assert.match(controls, /\.n-loading \.n-button-label\s*\{[^}]*opacity: 0/);
 });
 
-test("renders MCP packages as independently managed services", () => {
+test("renders MCP packages as independently managed services without explanatory credential prose", () => {
   assert.doesNotMatch(hubSource, /isArtManagedServer/);
   assert.match(hubSource, /server\.source === "package"/);
   assert.match(hubSource, /assertMcpPackageFileSize\(file\.size\)/);
@@ -405,10 +392,11 @@ test("renders MCP packages as independently managed services", () => {
   assert.match(hubSource, /await updateMcpServerCredentials\(baseUrl, server\.id, values, clear\)/);
   assert.match(hubSource, /await deleteMcpServer\(baseUrl, server\.id\)/);
   assert.match(hubSource, /tf\("mcp\.service\.usedByArts", \{ count: server\.usageCount \}\)/);
-  assert.match(hubSource, /t\("mcp\.credentials\.notice"\)/);
+  assert.doesNotMatch(hubSource, /t\("mcp\.credentials\.notice"\)/);
+  assert.match(credentialDialogSource, /UnifiedSecretField/);
   assert.match(
     credentialDialogSource,
-    /<Dialog\s+open\s+title=\{t\("mcp\.credentials\.title"\)\}[\s\S]*?busy=\{busy\}\s+initialFocusRef=\{firstInputRef\}/,
+    /<Dialog\s+open[\s\S]*?busy=\{effectiveBusy\}\s+initialFocusRef=\{firstInputRef\}/,
   );
   assert.doesNotMatch(credentialDialogSource, /createPortal|document\.body\.style\.overflow|addEventListener\("keydown"/);
 });

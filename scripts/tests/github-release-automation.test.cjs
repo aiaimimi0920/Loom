@@ -79,6 +79,8 @@ test("release asset contract rejects missing, extra, size, and digest drift", as
   await assert.rejects(publication.compareAssets(expected, [...actual, { name: "extra.bin", size: 1 }]), /unexpected=/);
   await assert.rejects(publication.compareAssets(expected, actual.map((item, index) => index ? item : { ...item, size: item.size + 1 })), /size mismatch/);
   await assert.rejects(publication.compareAssets(expected, actual.map((item, index) => index ? item : { ...item, digest: "sha256:bad" })), /digest mismatch/);
+  fs.unlinkSync(expected.at(-1).path);
+  assert.throws(() => publication.collectExpectedAssets(root, "V1.2.3"), /Expected release asset is missing/);
   fs.rmSync(root, { recursive: true, force: true });
 });
 

@@ -78,7 +78,7 @@ impl ProjectionRuntime {
         }
         if view.record.revision > entry.snapshot.revision {
             let (snapshot, transfer) = self.fetch(view, false).await?;
-            entry.snapshot = snapshot;
+            entry.snapshot = snapshot.into();
             entry.transfer = Some(transfer);
             entry.last_error = None;
             self.ensure_active()?;
@@ -177,8 +177,10 @@ impl SnapshotProvider for ProjectionRuntime {
             return Err(error(410, "projection_unlinked"));
         }
         let cancelled = self.transfer_cancellation(entry.id())?;
+        let snapshot = entry.snapshot.clone();
+        drop(store);
         Ok(SnapshotGrant {
-            snapshot: entry.snapshot.clone(),
+            snapshot: (*snapshot).clone(),
             expires_at_ms: authorized_until_ms,
             cancelled,
         })

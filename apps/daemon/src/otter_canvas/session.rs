@@ -1,4 +1,6 @@
-fn read_session_value(session_path: &Path) -> Result<Option<(Vec<u8>, Value)>, OtterCanvasError> {
+pub(super) fn read_session_value(
+    session_path: &Path,
+) -> Result<Option<(Vec<u8>, Value)>, OtterCanvasError> {
     read_session_value_with(
         || read_session_bytes(session_path),
         || thread::sleep(SESSION_READ_RETRY_DELAY),

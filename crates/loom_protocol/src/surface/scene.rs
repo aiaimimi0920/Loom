@@ -31,7 +31,7 @@ pub struct SurfaceNode {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SurfaceSnapshot {
+pub struct SurfaceSnapshot<State = Value> {
     #[serde(default = "default_surface_protocol_version")]
     pub protocol_version: String,
     pub instance_id: String,
@@ -47,11 +47,32 @@ pub struct SurfaceSnapshot {
     pub view_id: Option<String>,
     pub scene: SurfaceNode,
     #[serde(default)]
-    pub authoritative_state: Value,
+    pub authoritative_state: State,
     #[serde(default)]
     pub resources: Vec<SurfaceResourceDescriptor>,
     #[serde(default)]
     pub resource_leases: Vec<SurfaceResourceLease>,
+}
+
+impl<State> SurfaceSnapshot<State> {
+    /// Change the in-memory state representation without changing any wire fields.
+    pub fn map_state<T>(self, map: impl FnOnce(State) -> T) -> SurfaceSnapshot<T> {
+        SurfaceSnapshot {
+            protocol_version: self.protocol_version,
+            instance_id: self.instance_id,
+            attachment_id: self.attachment_id,
+            art_id: self.art_id,
+            art_version: self.art_version,
+            revision: self.revision,
+            runtime: self.runtime,
+            entry_resource_id: self.entry_resource_id,
+            view_id: self.view_id,
+            scene: self.scene,
+            authoritative_state: map(self.authoritative_state),
+            resources: self.resources,
+            resource_leases: self.resource_leases,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

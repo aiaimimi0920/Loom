@@ -142,6 +142,7 @@ function New-IntegrityFixture {
     param(
         [string]$Name,
         [switch]$ExtraRootExecutable,
+        [switch]$FrameworkInDesktopZip,
         [switch]$ExtraCliEntry,
         [switch]$CliMetadataMismatch,
         [switch]$CliEntryCaseMismatch,
@@ -173,10 +174,12 @@ function New-IntegrityFixture {
         $desktopZipRelative = "packages/Loom-wrong-version-windows-x64.zip"
         $cliZipRelative = "packages/Loom-CLI-wrong-version-windows-x64.zip"
     }
-    New-FixtureZip -PackageDir $packageDir -RelativeZipPath $desktopZipRelative -Entries @(
+    $desktopEntries = @(
         @{ path = "Loom.exe"; content = "desktop-fixture" },
         @{ path = "runtime/loom-daemon.exe"; content = "daemon-fixture" }
     )
+    if ($FrameworkInDesktopZip) { $desktopEntries += @{ path = "packages/frameworks/mcp.zip"; content = "stale" } }
+    New-FixtureZip -PackageDir $packageDir -RelativeZipPath $desktopZipRelative -Entries $desktopEntries
     $cliEntries = @(@{ path = "loom.exe"; content = "cli-fixture" })
     if ($ExtraCliEntry) { $cliEntries += @{ path = "extra.txt"; content = "unexpected-entry" } }
     New-FixtureZip -PackageDir $packageDir -RelativeZipPath $cliZipRelative -Entries $cliEntries
@@ -220,9 +223,6 @@ function New-IntegrityFixture {
         @{ path = "sdk/capability/templates/typescript/runtime.ts"; content = "export {};" },
         @{ path = "docs/plugin-development.md"; content = "development" },
         @{ path = "docs/plugin-security.md"; content = "security" },
-        @{ path = "docs/plugin-permissions.md"; content = "permissions" },
-        @{ path = "docs/plugin-signing-and-trust.md"; content = "signing" },
-        @{ path = "docs/plugin-migration.md"; content = "migration" },
         @{ path = "docs/release-provenance.md"; content = "provenance" }
     )
     New-FixtureZip -PackageDir $packageDir -RelativeZipPath $pluginSdkZipRelative -Entries $pluginSdkEntries
@@ -254,8 +254,8 @@ function New-IntegrityFixture {
     Write-Ascii -Path "$cliZipPath.sha256" -Value ($cliSidecarLine + $sidecarSuffix)
     Write-Ascii -Path "$pluginSdkZipPath.sha256" -Value ("$pluginSdkZipHash  $pluginSdkZipName" + [Environment]::NewLine)
 
-    $cycloneDxFixture = '{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"name":"stock-api","version":"2.7.3"},{"name":"pysnowball","version":"0.1.8","licenses":[{"license":{"id":"Apache-2.0"}}]},{"name":"nodejs","version":"22.22.2"}]}'
-    $spdxFixture = '{"spdxVersion":"SPDX-2.3","packages":[{"name":"stock-api","versionInfo":"2.7.3"},{"name":"pysnowball","versionInfo":"0.1.8","licenseDeclared":"Apache-2.0"},{"name":"nodejs","versionInfo":"22.22.2"}]}'
+    $cycloneDxFixture = '{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"name":"libaria2","version":"1.37.0","licenses":[{"license":{"id":"GPL-2.0-or-later"}}]}]}'
+    $spdxFixture = '{"spdxVersion":"SPDX-2.3","packages":[{"name":"libaria2","versionInfo":"1.37.0","licenseDeclared":"GPL-2.0-or-later"}]}'
     Write-FixtureFile -PackageDir $packageDir -RelativePath "sbom/Loom-integrity-fixture.cdx.json" -Content $cycloneDxFixture
     Write-FixtureFile -PackageDir $packageDir -RelativePath "sbom/Loom-integrity-fixture.spdx.json" -Content $spdxFixture
     Write-FixtureFile -PackageDir $packageDir -RelativePath "provenance/build-provenance.json" -Content '{"schemaVersion":1,"gitHead":"integrity-fixture","gitDirty":false,"subjects":[]}'
@@ -294,7 +294,7 @@ function New-IntegrityFixture {
     }
 
     $manifest = [ordered]@{
-        schemaVersion = 1
+        schemaVersion = 2
         app = "Loom"
         sourceProject = "Loom"
         versionId = "integrity-fixture"
@@ -360,6 +360,22 @@ New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 try {
     $valid = New-IntegrityFixture -Name "valid"
     Invoke-VerifierSuccess -PackageDir $valid
+
+    foreach ($optional in @("arts", "frameworks")) {
+        $legacy = New-IntegrityFixture -Name "stale-$optional"
+        Write-FixtureFile -PackageDir $legacy -RelativePath "packages\$optional\legacy.zip" -Content "stale"
+        Write-PackageChecksums -PackageDir $legacy
+        Invoke-VerifierFailure -PackageDir $legacy -ExpectedMessage "Default Loom release must not contain optional plugin payload"
+    }
+    $embedded = New-IntegrityFixture -Name "embedded-framework" -FrameworkInDesktopZip
+    Invoke-VerifierFailure -PackageDir $embedded -ExpectedMessage "Payload ZIP contents do not match executable/support files."
+    $stale = New-IntegrityFixture -Name "framework-metadata"
+    $manifestPath = Join-Path $stale "manifest.json"
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $manifest | Add-Member -NotePropertyName frameworkCatalog -NotePropertyValue @{}
+    Write-Utf8NoBom -Path $manifestPath -Value ($manifest | ConvertTo-Json -Depth 20)
+    Write-PackageChecksums -PackageDir $stale
+    Invoke-VerifierFailure -PackageDir $stale -ExpectedMessage "must not declare optional plugin catalog field"
 
     $noNewline = New-IntegrityFixture -Name "sidecar-no-newline" -SidecarMode no-newline
     Invoke-VerifierSuccess -PackageDir $noNewline

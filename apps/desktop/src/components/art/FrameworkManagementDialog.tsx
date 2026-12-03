@@ -2,13 +2,17 @@
 import { Button, DataTable, Dialog, EmptyState, Notice } from "@neuro/ui";
 import { useEffect, useRef, useState } from "react";
 import { uiText, useUiText } from "../../i18n/index.ts";
-import { frameworkFilterLabel, frameworkIdentity } from "../../services/artHubUi";
+import { frameworkFilterLabel, frameworkIdentity, isCatalogFrameworkSlot } from "../../services/artHubUi";
 import type { LoomFramework } from "../../services/loomApi";
 import type { StudioMessage } from "../app/appShell";
 
-export type FrameworkBusyAction = "toggle" | "upgrade" | null;
+export type FrameworkBusyAction = "install" | "toggle" | "upgrade" | null;
 
-export function readFrameworkPackageBase64(file: File): Promise<string> {
+export async function readFrameworkPackageBase64(file: File): Promise<string> {
+  if (!file.size) throw new Error(uiText("art.framework.packageEmpty"));
+  if (4 * Math.ceil(file.size / 3) + '{"zipBase64":""}'.length > 32 * 1024 * 1024) {
+    throw new Error(uiText("art.framework.packageTooLarge"));
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(reader.error ?? new Error(uiText("art.framework.packageReadFailed")));
@@ -27,6 +31,7 @@ export function readFrameworkPackageBase64(file: File): Promise<string> {
 
 export function FrameworkManagementDialog({
   open,
+  online,
   frameworks,
   loading,
   busyId,
@@ -35,9 +40,10 @@ export function FrameworkManagementDialog({
   message,
   onClose,
   onToggle,
-  onUpgrade,
+  onPackage,
 }: {
   open: boolean;
+  online: boolean;
   frameworks: LoomFramework[];
   loading: boolean;
   busyId: string | null;
@@ -46,10 +52,11 @@ export function FrameworkManagementDialog({
   message: StudioMessage | null;
   onClose: () => void;
   onToggle: (framework: LoomFramework) => Promise<void>;
-  onUpgrade: (framework: LoomFramework, file: File) => Promise<void>;
+  onPackage: (file: File, framework?: LoomFramework) => Promise<void>;
 }) {
   const { t } = useUiText();
-  const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const packageInput = useRef<HTMLInputElement>(null);
+  const upgradeTarget = useRef<LoomFramework | undefined>(undefined);
   const [pendingUninstallId, setPendingUninstallId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -58,22 +65,22 @@ export function FrameworkManagementDialog({
 
   if (!open) return null;
 
+  const disabled = !online || busyAction !== null;
+  const choosePackage = (framework?: LoomFramework) => {
+    upgradeTarget.current = framework;
+    packageInput.current?.click();
+  };
   const installCell = (framework: LoomFramework) => {
     const identity = frameworkIdentity(framework);
     const toggleBusy = busyId === identity && busyAction === "toggle";
     const confirmingUninstall = framework.installed && pendingUninstallId === identity;
     return (
       <Button
-        variant={framework.installed ? "secondary" : "primary"}
         type="button"
         loading={toggleBusy}
-        disabled={busyId !== null}
+        disabled={disabled || (!framework.installed && !isCatalogFrameworkSlot(framework))}
         onClick={() => {
-          if (!framework.installed) {
-            void onToggle(framework);
-            return;
-          }
-          if (!confirmingUninstall) {
+          if (framework.installed && !confirmingUninstall) {
             setPendingUninstallId(identity);
             return;
           }
@@ -83,9 +90,7 @@ export function FrameworkManagementDialog({
       >
         {confirmingUninstall
           ? t("art.framework.confirmUninstall")
-          : framework.installed
-            ? t("art.action.uninstall")
-            : t("art.action.install")}
+          : t(framework.installed ? "art.action.uninstall" : "art.action.install")}
       </Button>
     );
   };
@@ -93,29 +98,14 @@ export function FrameworkManagementDialog({
     const identity = frameworkIdentity(framework);
     const upgradeBusy = busyId === identity && busyAction === "upgrade";
     return (
-      <>
-        <input
-          hidden
-          ref={(element) => {
-            fileInputRefs.current[identity] = element;
-          }}
-          type="file"
-          accept=".zip,application/zip"
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            if (file) void onUpgrade(framework, file);
-          }}
-        />
-        <Button
-          type="button"
-          loading={upgradeBusy}
-          disabled={!framework.installed || busyId !== null}
-          onClick={() => fileInputRefs.current[identity]?.click()}
-        >
-          {t("art.action.update")}
-        </Button>
-      </>
+      <Button
+        type="button"
+        loading={upgradeBusy}
+        disabled={!framework.installed || disabled}
+        onClick={() => choosePackage(framework)}
+      >
+        {t("art.action.update")}
+      </Button>
     );
   };
 
@@ -128,6 +118,23 @@ export function FrameworkManagementDialog({
         if (!next) onClose();
       }}
     >
+      <input
+        hidden
+        ref={packageInput}
+        type="file"
+        accept=".zip,application/zip"
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file && !disabled) void onPackage(file, upgradeTarget.current);
+        }}
+      />
+      <div>
+        <Button type="button" variant="primary" loading={busyAction === "install"}
+          disabled={disabled} onClick={() => choosePackage()}>
+          {t("art.framework.installZip")}
+        </Button>
+      </div>
       {error || message ? (
         <div className="n-stack loom-framework-dialog__feedback">
           {error ? <Notice tone="danger">{error}</Notice> : null}

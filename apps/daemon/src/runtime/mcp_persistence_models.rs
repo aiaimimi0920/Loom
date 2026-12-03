@@ -240,6 +240,8 @@ struct PutWorkflowRequest {
 struct SaveOtterCanvasWorkflowRequest {
     selected_node_id: String,
     workflow_name: Option<String>,
+    #[serde(default)]
+    target: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

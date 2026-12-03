@@ -223,23 +223,6 @@ fn plugin_credential_routes_never_return_secret_values() {
 
 // Cloud API authoring accepts object headers and descriptor-array bodies;
 // these tests lock their conversion into executable string templates.
-const CONCURRENCY_GATE_TIMEOUT: Duration = Duration::from_secs(5);
-
-fn wait_for_test_gate(gate: &Arc<(Mutex<bool>, Condvar)>, timeout: Duration) -> bool {
-    let (gate_lock, gate_signal) = &**gate;
-    let released = gate_lock.lock().expect("read test gate");
-    let (released, _) = gate_signal
-        .wait_timeout_while(released, timeout, |released| !*released)
-        .expect("wait test gate");
-    *released
-}
-
-fn release_test_gate(gate: &Arc<(Mutex<bool>, Condvar)>) {
-    let (gate_lock, gate_signal) = &**gate;
-    *gate_lock.lock().expect("release test gate") = true;
-    gate_signal.notify_all();
-}
-
 struct BlockingAiGateway {
     entered: Arc<(Mutex<bool>, Condvar)>,
     release: Arc<(Mutex<bool>, Condvar)>,
@@ -346,99 +329,6 @@ impl AiGatewayService for CountingBlockingAiGateway {
             model: Some("fixture-model".to_owned()),
             timeout_seconds: Some(30),
             has_token: false,
-        }
-    }
-}
-
-struct ConcurrencyTestFixture {
-    releases: Vec<Box<dyn Fn() + Send + Sync>>,
-    shutdown_tx: Option<mpsc::Sender<()>>,
-    clients: Vec<thread::JoinHandle<()>>,
-    server: Option<thread::JoinHandle<Result<()>>>,
-}
-
-impl ConcurrencyTestFixture {
-    fn new(shutdown_tx: mpsc::Sender<()>, server: thread::JoinHandle<Result<()>>) -> Self {
-        Self {
-            releases: Vec::new(),
-            shutdown_tx: Some(shutdown_tx),
-            clients: Vec::new(),
-            server: Some(server),
-        }
-    }
-
-    fn add_release_action<F>(&mut self, action: F)
-    where
-        F: Fn() + Send + Sync + 'static,
-    {
-        self.releases.push(Box::new(action));
-    }
-
-    fn add_release_gate(&mut self, gate: Arc<(Mutex<bool>, Condvar)>) {
-        self.add_release_action(move || release_test_gate(&gate));
-    }
-
-    fn release_gates(&self) {
-        for release in &self.releases {
-            release();
-        }
-    }
-
-    fn request_shutdown(&mut self) {
-        if let Some(shutdown_tx) = self.shutdown_tx.take() {
-            let _ = shutdown_tx.send(());
-        }
-    }
-
-    fn spawn_client<T, F>(&mut self, task: F) -> mpsc::Receiver<T>
-    where
-        T: Send + 'static,
-        F: FnOnce() -> T + Send + 'static,
-    {
-        let (result_tx, result_rx) = mpsc::channel();
-        self.clients.push(thread::spawn(move || {
-            let _ = result_tx.send(task());
-        }));
-        result_rx
-    }
-
-    fn join_clients(&mut self) -> Result<()> {
-        let mut client_panicked = false;
-        for client in self.clients.drain(..) {
-            if client.join().is_err() {
-                client_panicked = true;
-            }
-        }
-        if client_panicked {
-            anyhow::bail!("Loom concurrency fixture client thread panicked");
-        }
-        Ok(())
-    }
-
-    fn finish(&mut self) -> Result<()> {
-        self.release_gates();
-        self.request_shutdown();
-        let clients_result = self.join_clients();
-        let Some(server) = self.server.take() else {
-            return clients_result;
-        };
-        let server_result = server
-            .join()
-            .map_err(|_| anyhow::anyhow!("Loom concurrency fixture server thread panicked"))?;
-        clients_result?;
-        server_result
-    }
-}
-
-impl Drop for ConcurrencyTestFixture {
-    fn drop(&mut self) {
-        self.release_gates();
-        self.request_shutdown();
-        for client in self.clients.drain(..) {
-            let _ = client.join();
-        }
-        if let Some(server) = self.server.take() {
-            let _ = server.join();
         }
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在已有 WSL MinGW 工具链中构建 Windows C ABI DLL，不安装或升级系统软件。
+# Build the Windows C ABI DLL using the existing WSL MinGW toolchain without installing or upgrading system packages.
 set -euo pipefail
 root="$1"
 archive="$2"

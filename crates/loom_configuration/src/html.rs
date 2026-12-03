@@ -64,47 +64,19 @@ pub fn render_app_settings_page(
 <head><meta charset="utf-8"><title>{display} Settings</title></head>
 <body>
 <h1>{display} Settings</h1>
-<form id="config-form">
+<form id="config-form" data-endpoint="/v1/configuration/apps/{app}" data-config="{config}">
 <input type="hidden" name="expected_revision" value="{revision}">
 {sections}
 <button type="submit">Save</button>
 </form>
-<pre id="message"></pre>
-<script>
-const form = document.getElementById('config-form');
-const message = document.getElementById('message');
-function assignPath(target, path, value) {{
-  const parts = path.split('.');
-  let node = target;
-  for (let i = 0; i < parts.length - 1; i += 1) {{
-    node[parts[i]] = node[parts[i]] || {{}};
-    node = node[parts[i]];
-  }}
-  node[parts[parts.length - 1]] = value;
-}}
-form.addEventListener('submit', async (event) => {{
-  event.preventDefault();
-  const config = {{}};
-  for (const field of form.querySelectorAll('[data-config-path]')) {{
-    const path = field.getAttribute('data-config-path');
-    const value = field.type === 'checkbox' ? field.checked : field.value;
-    assignPath(config, path, value);
-  }}
-  const response = await fetch('/v1/configuration/apps/{app}', {{
-    method: 'PUT',
-    headers: {{'content-type': 'application/json'}},
-    body: JSON.stringify({{
-      expected_revision: Number(form.expected_revision.value),
-      config
-    }})
-  }});
-  message.textContent = response.ok ? 'Saved.' : await response.text();
-}});
-</script>
+<pre id="message" aria-live="polite"></pre>
+<script>{script}</script>
 </body>
 </html>"#,
         display = escape_html(adapter.display_name()),
         revision = document.revision,
+        config = escape_html(&document.config.to_string()),
+        script = include_str!("settings-form.js"),
         sections = sections,
         app = app,
     )
@@ -170,6 +142,9 @@ fn render_field(field: &UiField) -> String {
 }
 
 fn field_value_to_string(value: &serde_json::Value) -> String {
+    if value.is_null() {
+        return String::new();
+    }
     value
         .as_str()
         .map(ToOwned::to_owned)

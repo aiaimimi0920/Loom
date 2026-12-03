@@ -1,5 +1,5 @@
 // Desktop/Web server connection mode selector (`local` bundled core vs `remote` LAN Loom server).
-import { Button } from "@neuro/ui";
+import { Button, CopyValue, Field, Input, Select } from "@neuro/ui";
 import { useEffect, useRef, useState } from "react";
 import { useUiText } from "../../i18n/index.ts";
 import { pushAppToast } from "../feedback/AppFeedback";
@@ -42,16 +42,32 @@ export function ConnectionModeSettingsPanel({ baseUrl, beforeSave, afterSave }: 
 
   if (!desktopShell) {
     return (
-      <section className="settings-card" aria-label={t("settings.connection.ariaLabel")}>
-        <div className="settings-row">
-          <div>
+      <section className="settings-general-panel" data-setting-id="loom-connection" tabIndex={-1} aria-label={t("settings.connection.ariaLabel")}>
+        <div className="settings-network-row">
+          <div className="settings-network-row__label">
             <strong>{t("settings.connection.webTitle")}</strong>
-            <p className="settings-muted">{tf("settings.connection.webDescription", { baseUrl })}</p>
+          </div>
+          <div className="settings-network-row__control">
+            <CopyValue
+              value={baseUrl}
+              label={t("common.copy")}
+              copiedLabel={t("common.copied")}
+              errorLabel={t("common.copyFailed")}
+            />
           </div>
         </div>
       </section>
     );
   }
+
+  const isDirty = status === null
+    ? mode !== "local"
+    : mode !== status.mode ||
+      (mode === "remote" && (
+        remoteUrl.trim() !== (status.remoteUrl ?? "") ||
+        serverLabel.trim() !== (status.serverLabel ?? "") ||
+        remoteToken.trim().length > 0
+      ));
 
   const handleSave = async () => {
     if (savingRef.current) return;
@@ -90,56 +106,82 @@ export function ConnectionModeSettingsPanel({ baseUrl, beforeSave, afterSave }: 
   };
 
   return (
-    <section className="settings-card" aria-label={t("settings.connection.ariaLabel")}>
-      <div className="settings-row">
-        <div>
-          <strong>{t("settings.connection.modeTitle")}</strong>
-          <p className="settings-muted">
-            {t("settings.connection.modeDescriptionPrefix")}
-            <code>loom-daemon</code>
-            {t("settings.connection.modeDescriptionSuffix")}
-          </p>
+    <section className="settings-general-panel settings-connection-panel" data-setting-id="loom-connection" tabIndex={-1} aria-label={t("settings.connection.ariaLabel")}>
+      <div className="settings-network-row">
+        <div className="settings-network-row__label">
+          <strong>{t("settings.connection.modeSelectAria")}</strong>
+          {status?.mode === "remote" && status.activeUrl ? <span><code>{status.activeUrl}</code></span> : null}
         </div>
-        <select
-          aria-label={t("settings.connection.modeSelectAria")}
-          value={mode}
-          onChange={(event) => setMode(event.target.value as LoomConnectionMode)}
-        >
-          <option value="local">{t("settings.connection.modeLocal")}</option>
-          <option value="remote">{t("settings.connection.modeRemote")}</option>
-        </select>
+        <div className="settings-connection-mode-control">
+          <Select
+            aria-label={t("settings.connection.modeSelectAria")}
+            value={mode}
+            disabled={saving}
+            onChange={(event) => setMode(event.target.value as LoomConnectionMode)}
+          >
+            <option value="local">{t("settings.connection.modeLocal")}</option>
+            <option value="remote">{t("settings.connection.modeRemote")}</option>
+          </Select>
+          {mode === "local" && isDirty ? (
+            <Button
+              compact
+              variant="primary"
+              loading={saving}
+              disabled={saving}
+              onClick={() => void handleSave()}
+            >
+              {t("settings.connection.save")}
+            </Button>
+          ) : null}
+        </div>
       </div>
       {mode === "remote" ? (
-        <div className="settings-stack" style={{ display: "grid", gap: "0.65rem", marginTop: "0.75rem" }}>
-          <input
-            type="url"
-            placeholder={t("settings.connection.remoteUrlPlaceholder")}
-            value={remoteUrl}
-            onChange={(event) => setRemoteUrl(event.target.value)}
-          />
-          <input
-            type="text"
-            placeholder={t("settings.connection.serverLabelPlaceholder")}
-            value={serverLabel}
-            onChange={(event) => setServerLabel(event.target.value)}
-          />
-          <input
-            type="password"
-            placeholder={
-              status?.hasRemoteToken
-                ? t("settings.connection.remoteTokenSavedPlaceholder")
-                : t("settings.connection.remoteTokenPlaceholder")
-            }
-            value={remoteToken}
-            onChange={(event) => setRemoteToken(event.target.value)}
-          />
+        <div className="settings-connection-fields">
+          <Field label={t("settings.connection.remoteUrlLabel")}>
+            <Input
+              type="url"
+              placeholder={t("settings.connection.remoteUrlPlaceholder")}
+              value={remoteUrl}
+              disabled={saving}
+              spellCheck={false}
+              onChange={(event) => setRemoteUrl(event.target.value)}
+            />
+          </Field>
+          <Field label={t("settings.connection.serverLabelLabel")}>
+            <Input
+              type="text"
+              placeholder={t("settings.connection.serverLabelPlaceholder")}
+              value={serverLabel}
+              disabled={saving}
+              onChange={(event) => setServerLabel(event.target.value)}
+            />
+          </Field>
+          <div className="settings-connection-token-row">
+            <Field label={t("settings.connection.remoteTokenLabel")}>
+              <Input
+                type="password"
+                autoComplete="new-password"
+                placeholder={
+                  status?.hasRemoteToken
+                    ? t("settings.connection.remoteTokenSavedPlaceholder")
+                    : t("settings.connection.remoteTokenPlaceholder")
+                }
+                value={remoteToken}
+                disabled={saving}
+                onChange={(event) => setRemoteToken(event.target.value)}
+              />
+            </Field>
+            <Button
+              variant={isDirty ? "primary" : "secondary"}
+              loading={saving}
+              disabled={saving || !isDirty}
+              onClick={() => void handleSave()}
+            >
+              {t("settings.connection.save")}
+            </Button>
+          </div>
         </div>
       ) : null}
-      <div className="settings-row" style={{ marginTop: "0.75rem", justifyContent: "flex-end" }}>
-        <Button variant="primary" disabled={saving} onClick={() => void handleSave()}>
-          {saving ? t("settings.connection.saving") : t("settings.connection.save")}
-        </Button>
-      </div>
     </section>
   );
 }

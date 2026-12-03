@@ -46,3 +46,41 @@ test("pages without Art entries retain next cursor and network failures never ma
   globalThis.fetch = async () => { throw new Error("offline"); };
   await assert.rejects(fetchCloudArtCatalog("http://127.0.0.1:8765"));
 });
+
+test("maps Trove loomPackage metadata for Art framework filters and MCP store cards", async (context) => {
+  const previous = globalThis.fetch;
+  context.after(() => { globalThis.fetch = previous; });
+  const richArt = {
+    ...art,
+    resourceId: "a66802da-1770-4e25-977d-5f3553ed72e6",
+    loomPackage: {
+      packageId: "color-transfer",
+      qualifiedId: "neuro.official/color-transfer",
+      name: "Color Transfer",
+      version: "0.1.5",
+      description: "OkLab LUT shader color transfer",
+      publisherId: "neuro.official",
+      publisherName: "Neuro",
+      framework: "process",
+      transport: null,
+      tools: [],
+      signed: true,
+    },
+  };
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(String(options?.body));
+    assert.deepEqual(body, { after: "", section: "loom", kind: "art", latest: true });
+    return Response.json({ items: [richArt], nextAfter: null });
+  };
+  const result = await fetchCloudArtCatalog("http://127.0.0.1:8765", "", {
+    section: "loom",
+    kind: "art",
+    latest: true,
+  });
+  assert.equal(result.arts.length, 1);
+  assert.equal(result.arts[0].id, "color-transfer");
+  assert.equal(result.arts[0].qualifiedId, "neuro.official/color-transfer");
+  assert.equal(result.arts[0].framework, "process");
+  assert.equal(result.arts[0].official, true);
+  assert.equal(result.arts[0].description, "OkLab LUT shader color transfer");
+});

@@ -1,5 +1,5 @@
-// Owns MCP discovery state, schema import, and stale-request cleanup.
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+// Owns automatic MCP tool discovery, schema port import, and stale-request cleanup.
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useUiText } from "../../i18n/index.ts";
 import { testMcpConnection, type LoomMcpServer } from "../../services/loomApi";
 import { portsFromMcpToolSchema } from "../../services/workflowStudio";
@@ -8,6 +8,7 @@ import { portDraftFromParsedPort, type ArtWizardPortDraft } from "./artWizardMod
 
 export function useArtMcpDiscovery({
   baseUrl,
+  mode,
   mcpServers,
   mcpServerId,
   mcpToolName,
@@ -17,6 +18,7 @@ export function useArtMcpDiscovery({
   setWizardMessage,
 }: {
   baseUrl: string;
+  mode?: string;
   mcpServers: LoomMcpServer[];
   mcpServerId: string;
   mcpToolName: string;
@@ -25,24 +27,39 @@ export function useArtMcpDiscovery({
   setOutputPorts: Dispatch<SetStateAction<ArtWizardPortDraft[]>>;
   setWizardMessage: Dispatch<SetStateAction<StudioMessage | null>>;
 }) {
-  const { t, tf } = useUiText();
+  const { t } = useUiText();
   const [mcpTools, setMcpTools] = useState<unknown[]>([]);
   const [selectedMcpSchemaToolName, setSelectedMcpSchemaToolName] = useState("");
   const [mcpDiscoveryBusy, setMcpDiscoveryBusy] = useState(false);
   const mcpDiscoveryVersionRef = useRef(0);
 
-  const mcpToolLabel = (tool: unknown) => {
+  const mcpToolLabel = useCallback((tool: unknown) => {
     if (tool && typeof tool === "object" && !Array.isArray(tool)) {
       const record = tool as Record<string, unknown>;
       if (typeof record.name === "string" && record.name.trim()) return record.name.trim();
     }
     return "mcp_tool";
-  };
+  }, []);
 
-  const discoverMcpTools = async () => {
+  const applyToolSchema = useCallback(
+    (toolObj: unknown) => {
+      const parsed = portsFromMcpToolSchema(toolObj);
+      if (!parsed) return;
+      setMcpToolName(parsed.toolName);
+      if (parsed.suggestedInputs.length) {
+        setInputPorts(parsed.suggestedInputs.map((port) => portDraftFromParsedPort(port, "input")));
+      }
+      if (parsed.suggestedOutputs.length) {
+        setOutputPorts(parsed.suggestedOutputs.map((port) => portDraftFromParsedPort(port, "output")));
+      }
+    },
+    [setInputPorts, setMcpToolName, setOutputPorts],
+  );
+
+  const discoverMcpTools = useCallback(async () => {
     const server = mcpServers.find((item) => item.id === mcpServerId);
     if (!server) {
-      setWizardMessage({ kind: "error", text: t("art.wizard.mcp.error.selectService") });
+      setMcpTools([]);
       return;
     }
     const requestVersion = ++mcpDiscoveryVersionRef.current;
@@ -52,52 +69,55 @@ export function useArtMcpDiscovery({
       if (requestVersion !== mcpDiscoveryVersionRef.current) return;
       const tools = Array.isArray(result.tools) ? result.tools : [];
       setMcpTools(tools);
-      const firstToolName = tools[0] ? mcpToolLabel(tools[0]) : "";
+      const firstTool = tools[0];
+      const firstToolName = firstTool ? mcpToolLabel(firstTool) : "";
       setSelectedMcpSchemaToolName(firstToolName);
-      if (firstToolName && !mcpToolName.trim()) setMcpToolName(firstToolName);
-      setWizardMessage({
-        kind: result.success === false ? "error" : "info",
-        text:
-          result.success === false
-            ? result.error || t("art.wizard.mcp.error.connectionFailed")
-            : tf("art.wizard.mcp.message.discoveredTools", { count: tools.length }),
-      });
-    } catch (error) {
+      if (firstTool) {
+        applyToolSchema(firstTool);
+      } else if (firstToolName && !mcpToolName.trim()) {
+        setMcpToolName(firstToolName);
+      }
+    } catch {
       if (requestVersion === mcpDiscoveryVersionRef.current) {
-        setWizardMessage({
-          kind: "error",
-          text: error instanceof Error ? error.message : t("art.wizard.mcp.error.discoverFailed"),
-        });
+        setMcpTools([]);
       }
     } finally {
       if (requestVersion === mcpDiscoveryVersionRef.current) setMcpDiscoveryBusy(false);
     }
+  }, [applyToolSchema, baseUrl, mcpServerId, mcpServers, mcpToolLabel, mcpToolName, setMcpToolName]);
+
+  useEffect(() => {
+    if (mode !== "mcp" || !mcpServerId) return;
+    void discoverMcpTools();
+  }, [discoverMcpTools, mcpServerId, mode]);
+
+  const selectDiscoveredMcpTool = (toolName: string) => {
+    setSelectedMcpSchemaToolName(toolName);
+    setMcpToolName(toolName);
+    const toolObj = mcpTools.find((item) => mcpToolLabel(item) === toolName);
+    if (toolObj) applyToolSchema(toolObj);
   };
 
   const useSelectedMcpToolSchema = () => {
     const tool = mcpTools.find((item) => mcpToolLabel(item) === selectedMcpSchemaToolName);
-    const parsed = portsFromMcpToolSchema(tool);
-    if (!parsed) {
+    if (!tool) {
       setWizardMessage({ kind: "error", text: t("art.wizard.mcp.error.missingInputSchema") });
       return;
     }
-    setMcpToolName(parsed.toolName);
-    if (parsed.suggestedInputs.length)
-      setInputPorts(parsed.suggestedInputs.map((port) => portDraftFromParsedPort(port, "input")));
-    if (parsed.suggestedOutputs.length)
-      setOutputPorts(parsed.suggestedOutputs.map((port) => portDraftFromParsedPort(port, "output")));
-    setWizardMessage({ kind: "info", text: t("art.wizard.mcp.message.importedSchema") });
+    applyToolSchema(tool);
   };
+
   useEffect(
     () => () => {
       mcpDiscoveryVersionRef.current += 1;
     },
     [],
   );
+
   return {
     mcpTools,
     selectedMcpSchemaToolName,
-    setSelectedMcpSchemaToolName,
+    setSelectedMcpSchemaToolName: selectDiscoveredMcpTool,
     mcpDiscoveryBusy,
     mcpToolLabel,
     discoverMcpTools,

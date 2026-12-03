@@ -27,7 +27,7 @@ test("browser Otter previews stay on the configured daemon preview route", async
   );
 });
 
-test("Tauri Otter preview failures do not fall back to an external URL", async (context) => {
+test("native previews pass the original bytes and never fall back to a URL on failure", async (context) => {
   const globals = globalThis;
   const hadWindow = Reflect.has(globals, "window");
   const originalWindow: unknown = Reflect.get(globals, "window");
@@ -51,11 +51,8 @@ test("Tauri Otter preview failures do not fall back to an external URL", async (
 
   Reflect.set(globals, "window", globals);
   Reflect.set(globals, "isTauri", true);
-  Reflect.set(globals, "__TAURI_INTERNALS__", {
-    invoke: async () => {
-      throw new Error("preview denied");
-    },
-  });
+  let reply: () => Promise<unknown> = async () => { throw new Error("preview denied"); };
+  Reflect.set(globals, "__TAURI_INTERNALS__", { invoke: () => reply() });
 
   await assert.rejects(
     loadOtterCanvasPreview(
@@ -64,6 +61,12 @@ test("Tauri Otter preview failures do not fall back to an external URL", async (
     ),
     /preview denied/,
   );
+  const load = () => loadOtterCanvasPreview("http://127.0.0.1:18765", "/v1/hook-bridge/canvas/nodes/node-1/preview");
+  const bytes = Uint8Array.of(0xff, 0xd8, 0xff, 0x00).buffer;
+  reply = async () => bytes;
+  assert.equal(await load(), bytes);
+  reply = async () => "https://invalid.example/preview";
+  await assert.rejects(load(), /Invalid native raster response/);
 });
 
 test("daemon JSON rejects a declared response larger than the transport limit", async (context) => {

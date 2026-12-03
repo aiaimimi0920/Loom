@@ -1,6 +1,7 @@
 // Owns device polling, drafts, and daemon mutations; presentation stays in the panels.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { uiFormat, uiText } from "../../i18n/index.ts";
+import { startDisplayPolling } from "../../services/displayPolling.ts";
 import {
   approveManagedDevice,
   listManagedDevices,
@@ -9,6 +10,12 @@ import {
   type LoomDeviceKind,
   type LoomManagedDevice,
 } from "../../services/loomApi";
+import {
+  deduplicatePendingDevices,
+  findManagedDeviceGroup,
+  groupDevicesForWallWorkbench,
+  groupManagedDevices,
+} from "../../services/managedDeviceGroups.ts";
 import { pushAppToast, requestAppConfirmation } from "../feedback/AppFeedback";
 export const deviceKindLabels: Record<LoomDeviceKind, string> = {
   get computer() {
@@ -44,8 +51,11 @@ export function useManagedDevicesController({ baseUrl, online }: { baseUrl: stri
 
   const applyResponse = useCallback((response: Awaited<ReturnType<typeof listManagedDevices>>) => {
     setDevices([...(response.devices ?? [])].sort((left, right) => Number(right.isLocal) - Number(left.isLocal)));
-    setPending(response.pending ?? []);
+    setPending(deduplicatePendingDevices(response.pending ?? []));
   }, []);
+
+  const deviceGroups = useMemo(() => groupManagedDevices(devices), [devices]);
+  const workbenchGroups = useMemo(() => groupDevicesForWallWorkbench(devices), [devices]);
 
   const refreshDevices = useCallback(
     async (quiet = false) => {
@@ -86,10 +96,10 @@ export function useManagedDevicesController({ baseUrl, online }: { baseUrl: stri
     setEditingDevice(null);
     setSelectedPendingIds([]);
     void refreshDevices();
-    const timer = online ? window.setInterval(() => void refreshDevices(true), 4000) : undefined;
+    const stop = online ? startDisplayPolling(() => void refreshDevices(true), 4000) : undefined;
     return () => {
       generation.current += 1;
-      window.clearInterval(timer);
+      stop?.();
     };
   }, [online, refreshDevices]);
 
@@ -131,9 +141,14 @@ export function useManagedDevicesController({ baseUrl, online }: { baseUrl: stri
     if (!accepted || version !== generation.current) return;
     setBusyId(device.id);
     try {
-      const response = await removeManagedDevice(baseUrl, device.id);
-      if (version !== generation.current) return;
-      applyResponse(response);
+      const group = findManagedDeviceGroup(devices, device.id);
+      const targetIds = group && group.memberIds.length > 0 ? group.memberIds : [device.id];
+      let response: Awaited<ReturnType<typeof removeManagedDevice>> | null = null;
+      for (const targetId of targetIds) {
+        response = await removeManagedDevice(baseUrl, targetId);
+        if (version !== generation.current) return;
+      }
+      if (response) applyResponse(response);
       setEditingDevice(null);
       pushAppToast({
         level: "info",
@@ -161,13 +176,19 @@ export function useManagedDevicesController({ baseUrl, online }: { baseUrl: stri
     }
     setBusyId(editingDevice.id);
     try {
-      const response = await updateManagedDevice(baseUrl, editingDevice.id, {
+      const group = findManagedDeviceGroup(devices, editingDevice.id);
+      let response = await updateManagedDevice(baseUrl, editingDevice.id, {
         name,
         address,
         kind: editingDevice.kind,
         enabled: editingDevice.enabled ?? true,
       });
       if (version !== generation.current) return;
+      for (const staleId of group?.staleDuplicateIds ?? []) {
+        if (staleId === editingDevice.id) continue;
+        response = await removeManagedDevice(baseUrl, staleId);
+        if (version !== generation.current) return;
+      }
       applyResponse(response);
       setEditingDevice(null);
       pushAppToast({ level: "info", text: uiText("devices.managed.toast.saved") });
@@ -182,7 +203,12 @@ export function useManagedDevicesController({ baseUrl, online }: { baseUrl: stri
     }
   };
   return {
+    baseUrl,
+    refreshDevices,
+    setBusyId,
     devices,
+    deviceGroups,
+    workbenchGroups,
     pending,
     loading,
     busyId,

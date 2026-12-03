@@ -3,18 +3,25 @@ import { Button, CopyButton, Input, Notice, Stack } from "@neuro/ui";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useUiText } from "../../i18n/index.ts";
 import { accountError, accountRequest, type AccountView } from "../../services/accountLogin";
+import { SettingsSectionIcon } from "./settingsModel";
 
-export function AccountSettingsPanel({ baseUrl }: { baseUrl: string }) {
+export function AccountSettingsPanel({ baseUrl, online = true }: { baseUrl: string; online?: boolean }) {
   const { t, tf } = useUiText();
   const [view, setView] = useState<AccountView>({ status: "signed_out" });
   const [origin, setOrigin] = useState("");
   const [deviceName, setDeviceName] = useState(() => t("settings.cloud.account.defaultDeviceName"));
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(online);
   const [error, setError] = useState("");
   const generation = useRef(0);
 
   useEffect(() => {
     const token = ++generation.current;
+    if (!online) {
+      setBusy(false);
+      setError("");
+      setView({ status: "signed_out" });
+      return () => { generation.current++; };
+    }
     setBusy(true);
     void accountRequest(baseUrl, "status").then(async (result) => {
       if (generation.current !== token) return;
@@ -27,7 +34,7 @@ export function AccountSettingsPanel({ baseUrl }: { baseUrl: string }) {
       if (generation.current === token) setError(accountError(failure));
     }).finally(() => { if (generation.current === token) setBusy(false); });
     return () => { generation.current++; };
-  }, [baseUrl]);
+  }, [baseUrl, online]);
 
   async function perform(action: "start" | "poll" | "refresh" | "logout", body: unknown = {}) {
     const token = ++generation.current;
@@ -61,33 +68,52 @@ export function AccountSettingsPanel({ baseUrl }: { baseUrl: string }) {
   }
 
   return (
-    <section className="settings-general-panel settings-account-panel" aria-label={t("settings.cloud.account.panelAria")}>
-      <header className="settings-general-panel__header"><strong>{t("settings.cloud.account.header")}</strong></header>
+    <section className="settings-general-panel settings-account-panel" data-setting-id="loom-account" tabIndex={-1} aria-label={t("settings.cloud.account.panelAria")}>
+      <header className="settings-general-panel__header settings-group-band">
+        <span className="settings-group-band__title">
+          <SettingsSectionIcon kind="account" />
+          <strong>{t("settings.cloud.account.header")}</strong>
+        </span>
+      </header>
       {view.status === "signed_out" && <>
-        <label className="settings-network-row"><span>{t("settings.cloud.account.originLabel")}</span><Input aria-label={t("settings.cloud.account.originLabel")} value={origin} onChange={(event) => setOrigin(event.target.value)} placeholder={t("settings.cloud.account.originPlaceholder")} disabled={busy} /></label>
-        <label className="settings-network-row"><span>{t("settings.cloud.account.deviceNameLabel")}</span><Input aria-label={t("settings.cloud.account.deviceNameLabel")} value={deviceName} maxLength={80} onChange={(event) => setDeviceName(event.target.value)} disabled={busy} /></label>
-        <Stack horizontal><Button compact variant="primary" disabled={busy || !origin.trim() || !deviceName.trim()} onClick={() => void perform("start", { origin, deviceName })}>{t("settings.cloud.account.signIn")}</Button></Stack>
+        <div className="settings-network-row">
+          <div className="settings-network-row__label"><strong>{t("settings.cloud.account.originLabel")}</strong></div>
+          <Input className="settings-network-row__control" aria-label={t("settings.cloud.account.originLabel")} value={origin} onChange={(event) => setOrigin(event.target.value)} placeholder={t("settings.cloud.account.originPlaceholder")} disabled={busy} />
+        </div>
+        <div className="settings-network-row">
+          <div className="settings-network-row__label"><strong>{t("settings.cloud.account.deviceNameLabel")}</strong></div>
+          <div className="settings-account-inline-control">
+            <Input aria-label={t("settings.cloud.account.deviceNameLabel")} value={deviceName} maxLength={80} onChange={(event) => setDeviceName(event.target.value)} disabled={busy} />
+            <Button variant="primary" loading={busy} disabled={busy || !origin.trim() || !deviceName.trim()} onClick={() => void perform("start", { origin, deviceName })}>{t("settings.cloud.account.signIn")}</Button>
+          </div>
+        </div>
         {view.remoteRevoked === false && <Notice tone="warning">{t("settings.cloud.account.remoteRevokePending")}</Notice>}
       </>}
-      {view.status === "pending" && <>
-        <p>{t("settings.cloud.account.pendingPrompt")}<code>{view.fingerprint}</code></p>
-        <p>{tf("settings.cloud.account.serviceOrigin", { origin: view.origin })}</p>
-        <Stack horizontal>
-          <Button compact variant="primary" onClick={() => void openAuthorization()}>{t("settings.cloud.account.continueInBrowser")}</Button>
-          <CopyButton compact label={t("settings.cloud.account.copyLoginUrl")} errorLabel={t("settings.cloud.account.copyLoginUrlFailed")} onCopy={() => navigator.clipboard.writeText(view.authorizationUrl)}>{t("settings.cloud.account.copyLoginUrl")}</CopyButton>
-          <Button compact disabled={busy} onClick={() => void perform("logout")}>{t("settings.cloud.account.cancelSignIn")}</Button>
-        </Stack>
-      </>}
-      {view.status === "signed_in" && <>
-        <p>{tf("settings.cloud.account.signedInAs", { user: view.session.username || view.session.accountId })}</p>
-        <p>{tf("settings.cloud.account.deviceSummary", { device: view.session.deviceName })}</p>
-        <p>{tf("settings.cloud.account.serviceOrigin", { origin: view.origin })}</p>
-        <Stack horizontal>
-          <Button compact disabled={busy} onClick={() => void perform("refresh")}>{t("settings.cloud.account.checkStatus")}</Button>
-          <Button compact disabled={busy} onClick={() => void perform("logout")}>{t("settings.cloud.account.signOut")}</Button>
-        </Stack>
-      </>}
-      {busy && <Notice>{t("settings.cloud.account.processing")}</Notice>}
+      {view.status === "pending" && (
+        <div className="settings-network-row">
+          <div className="settings-network-row__label">
+            <strong>{t("settings.cloud.account.pendingPrompt")}<code>{view.fingerprint}</code></strong>
+            <span>{tf("settings.cloud.account.serviceOrigin", { origin: view.origin })}</span>
+          </div>
+          <Stack horizontal className="settings-general-toggle">
+            <Button compact variant="primary" onClick={() => void openAuthorization()}>{t("settings.cloud.account.continueInBrowser")}</Button>
+            <CopyButton compact label={t("settings.cloud.account.copyLoginUrl")} copiedLabel={t("common.copied")} errorLabel={t("settings.cloud.account.copyLoginUrlFailed")} onCopy={() => navigator.clipboard.writeText(view.authorizationUrl)}>{t("settings.cloud.account.copyLoginUrl")}</CopyButton>
+            <Button compact loading={busy} disabled={busy} onClick={() => void perform("logout")}>{t("settings.cloud.account.cancelSignIn")}</Button>
+          </Stack>
+        </div>
+      )}
+      {view.status === "signed_in" && (
+        <div className="settings-network-row">
+          <div className="settings-network-row__label">
+            <strong>{tf("settings.cloud.account.signedInAs", { user: view.session.username || view.session.accountId })} · {view.session.deviceName}</strong>
+            <span><code>{view.origin}</code></span>
+          </div>
+          <Stack horizontal className="settings-general-toggle">
+            <Button compact loading={busy} disabled={busy} onClick={() => void perform("refresh")}>{t("settings.cloud.account.checkStatus")}</Button>
+            <Button compact disabled={busy} onClick={() => void perform("logout")}>{t("settings.cloud.account.signOut")}</Button>
+          </Stack>
+        </div>
+      )}
       {error && <Notice tone="danger">{error}</Notice>}
     </section>
   );

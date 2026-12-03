@@ -18,6 +18,18 @@ pub(super) struct Peer {
     pub enabled: bool,
 }
 
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct PendingPeer {
+    pub peer_id: String,
+    pub name: String,
+    pub origin: String,
+    pub public_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
+    pub requested_at_ms: u64,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Document {
@@ -25,6 +37,8 @@ pub(super) struct Document {
     pub revision: u64,
     pub identity: SigningKeyDocument,
     pub peers: BTreeMap<String, Peer>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pending: BTreeMap<String, PendingPeer>,
 }
 
 pub(super) struct State {
@@ -104,6 +118,7 @@ impl Document {
     fn validate(&self) -> PeerResult<()> {
         if self.schema_version != 1
             || self.peers.len() > MAX_PEERS
+            || self.pending.len() > MAX_PEERS
             || self.identity.key_id != peer_id(&self.identity.public_key)?
         {
             return Err(failure(503, "peer_storage_invalid"));
@@ -114,6 +129,20 @@ impl Document {
         for (id, peer) in &self.peers {
             peer.validate(&self.identity.key_id)?;
             if id != &peer.peer_id {
+                return Err(failure(503, "peer_storage_invalid"));
+            }
+        }
+        for (id, item) in &self.pending {
+            let candidate = Peer {
+                peer_id: item.peer_id.clone(),
+                name: item.name.clone(),
+                origin: item.origin.clone(),
+                public_key: item.public_key.clone(),
+                certificate: item.certificate.clone(),
+                enabled: true,
+            };
+            candidate.validate(&self.identity.key_id)?;
+            if id != &item.peer_id {
                 return Err(failure(503, "peer_storage_invalid"));
             }
         }
@@ -146,6 +175,7 @@ pub(super) fn open(path: &Path) -> anyhow::Result<State> {
                 revision: 0,
                 identity,
                 peers: BTreeMap::new(),
+                pending: BTreeMap::new(),
             };
             write_json_atomically(path, &document)?;
             document

@@ -1,7 +1,7 @@
 // Managed-device persistence, device sessions, authentication, and attachment validation.
 type SharedDeviceRegistryStore = Arc<Mutex<DeviceRegistryStore>>;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum ManagedDeviceKind {
     Computer,
@@ -59,6 +59,7 @@ struct DeviceRegistryStore {
     challenges: BTreeMap<String, DeviceSessionChallenge>,
     sessions: BTreeMap<String, ActiveDeviceSession>,
     locales: otter_locale::Store,
+    shortcuts: otter_shortcuts::Store,
 }
 
 const DEVICE_CHALLENGE_TTL_MILLIS: u64 = 60_000;
@@ -205,12 +206,14 @@ impl DeviceRegistryStore {
             challenges: BTreeMap::new(),
             sessions: BTreeMap::new(),
             locales: otter_locale::Store::default(),
+            shortcuts: Default::default(),
         };
         if let Err(error) = store.expire_pending_pairings(now) {
             // The cleanup restores every record; readable authorization state is
             // still usable. Mutating requests retry cleanup and remain fail-closed.
             eprintln!("loom device registry could not expire pairing requests: {error:#}");
         }
+        let _ = store.prune_duplicate_devices(now);
         if let Err(error) = store.persist() {
             eprintln!("loom device registry could not persist the local host: {error:#}");
         }
@@ -440,6 +443,7 @@ impl DeviceRegistryStore {
 
     fn revoke_device_sessions(&mut self, device_id: &str) {
         self.locales.revoke(device_id);
+        self.shortcuts.revoke(device_id);
         self.sessions.retain(|_, session| {
             if session.device_id == device_id {
                 session.revoked.store(true, Ordering::SeqCst);

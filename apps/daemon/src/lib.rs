@@ -1,3 +1,5 @@
+#![cfg_attr(all(test, feature = "scoped-tests"), allow(dead_code, unused_imports))]
+
 use std::collections::hash_map::DefaultHasher;
 mod otter_broadcast_queue;
 use otter_broadcast_queue::BroadcastReceiver;
@@ -100,6 +102,7 @@ mod asset_library;
 mod cloud_relay;
 mod companion_config;
 mod connected_users;
+mod hosted_accounts;
 mod local_art;
 mod mcp_share_tokens;
 mod otter_sync;
@@ -112,10 +115,14 @@ mod ai_gateway;
 mod capability_resources;
 mod http_body_admission;
 mod http_request;
+mod listener_events;
 mod naccount;
 mod otter_canvas;
 mod otter_locale;
+mod otter_shortcuts;
 mod periodic_maintenance;
+pub use listener_events::DaemonShutdown;
+use listener_events::ListenerEvents;
 mod projection_settings;
 mod request_executor;
 mod surface_actions;
@@ -237,6 +244,7 @@ include!("runtime/route_dispatch/surfaces_devices.rs");
 include!("runtime/route_dispatch/mcp_art.rs");
 include!("runtime/route_dispatch/framework_tools.rs");
 include!("runtime/route_dispatch/settings_runs.rs");
+include!("runtime/device_deduplication.rs");
 include!("runtime/device_handlers.rs");
 include!("runtime/surface_stream_poll.rs");
 include!("runtime/surface_request_models.rs");
@@ -277,7 +285,12 @@ include!("runtime/capability_extension_responses.rs");
 include!("runtime/otter_bridge_server.rs");
 include!("runtime/local_capability_manifest.rs");
 include!("runtime/otter_bridge_websocket.rs");
+include!("runtime/otter_live_window_capture.rs");
+include!("runtime/otter_live_chrome_curves.rs");
+include!("runtime/otter_live_chrome_links.rs");
+include!("runtime/otter_live_windows.rs");
 include!("runtime/otter_canvas_cache.rs");
+include!("runtime/otter_canvas_sources.rs");
 include!("runtime/otter_protocol_dispatch.rs");
 include!("runtime/otter_art_execution.rs");
 include!("runtime/otter_art_results_broadcast.rs");
@@ -287,72 +300,109 @@ include!("runtime/capability_command_dispatch.rs");
 include!("runtime/capability_invocation.rs");
 include!("runtime/run_http_responses.rs");
 
-#[cfg(test)]
+#[cfg(all(
+    test,
+    any(
+        not(feature = "scoped-tests"),
+        feature = "test-canvas",
+        feature = "test-live",
+        feature = "test-wall",
+        feature = "test-projection",
+        feature = "test-art",
+        feature = "test-cloud",
+        feature = "test-suite",
+    )
+))]
 mod tests {
-    include!("tests/local_art_http.rs");
-    include!("tests/local_bridge_security.rs");
-    include!("tests/otter_bridge_liveness.rs");
-    include!("tests/projection_http.rs");
-    include!("tests/wall_http.rs");
-    include!("tests/suite/part_01.rs");
-    include!("tests/connection_read_admission.rs");
-    include!("tests/maintenance_isolation.rs");
-    include!("tests/otter_canvas_cache.rs");
-    include!("tests/suite/part_02.rs");
-    include!("tests/suite/part_03.rs");
-    include!("tests/suite/part_04.rs");
-    include!("tests/suite/part_05.rs");
-    include!("tests/suite/part_06.rs");
-    include!("tests/suite/part_07.rs");
-    include!("tests/suite/part_08.rs");
-    include!("tests/suite/part_09.rs");
-    include!("tests/suite/part_10.rs");
-    include!("tests/suite/part_11.rs");
-    include!("tests/suite/part_12.rs");
-    include!("tests/suite/part_13.rs");
-    include!("tests/suite/part_14.rs");
-    include!("tests/suite/part_15.rs");
-    include!("tests/suite/part_16.rs");
-    include!("tests/suite/part_17.rs");
-    include!("tests/suite/part_18.rs");
-    include!("tests/suite/part_19.rs");
-    include!("tests/suite/part_20.rs");
-    include!("tests/suite/part_21.rs");
-    include!("tests/suite/part_22.rs");
-    include!("tests/suite/part_23.rs");
-    include!("tests/suite/part_24.rs");
-    include!("tests/suite/part_25.rs");
-    include!("tests/suite/part_26.rs");
-    include!("tests/suite/part_27.rs");
-    include!("tests/suite/part_28.rs");
-    include!("tests/suite/part_29.rs");
-    include!("tests/suite/part_30.rs");
-    include!("tests/suite/part_31.rs");
-    include!("tests/suite/part_32.rs");
-    include!("tests/suite/part_33.rs");
-    include!("tests/suite/part_34.rs");
+    include!("tests/support_core.rs");
+    include!("tests/support_runtime.rs");
+    include!("tests/support_packages.rs");
+    include!("tests/support_live_wall.rs");
     include!("tests/suite/part_35.rs");
-    include!("tests/suite/part_36.rs");
-    include!("tests/suite/part_37.rs");
-    include!("tests/cloud_package_install.rs");
-    include!("tests/cloud_capability_update.rs");
-    include!("tests/cloud_mcp_install.rs");
-    include!("tests/cloud_application_install.rs");
-    include!("tests/cloud_art_execution.rs");
-    include!("tests/suite/part_38.rs");
-    include!("tests/live_media_diagnostics.rs");
-    include!("tests/live_media_connection_cleanup.rs");
-    include!("tests/live_video_negotiation.rs");
-    include!("tests/live_video_socket.rs");
-    include!("tests/live_media_device_auth.rs");
-    include!("tests/live_jpeg.rs");
-    include!("tests/live_h264_continuity.rs");
+
+    #[cfg(not(any(not(feature = "scoped-tests"), feature = "test-wall")))]
+    mod wall_http {
+        pub(super) use super::wall_http_client::*;
+    }
+
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-art"))]
+    include!("tests/local_art_http.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-art"))]
+    include!("tests/local_bridge_security.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-art"))]
+    include!("tests/otter_bridge_liveness.rs");
+
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-projection"))]
+    include!("tests/projection_http.rs");
+
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-wall"))]
+    include!("tests/wall_http.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-wall"))]
     include!("tests/wall_png_benchmark.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-wall"))]
     include!("tests/wall_png_cache.rs");
+
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-canvas"))]
+    include!("tests/otter_canvas_cache.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-canvas"))]
+    include!("tests/otter_canvas_sources.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-canvas"))]
+    include!("tests/otter_live_chrome_curves.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-canvas"))]
+    include!("tests/suite/part_15.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-canvas"))]
+    include!("tests/suite/part_16.rs");
+
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/connection_read_admission.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/maintenance_isolation.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/live_media_diagnostics.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/live_media_connection_cleanup.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/live_video_negotiation.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/live_video_socket.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/live_media_device_auth.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/live_jpeg.rs");
+    #[cfg(any(
+        not(feature = "scoped-tests"),
+        feature = "test-live",
+        feature = "test-wall"
+    ))]
+    include!("tests/live_h264_continuity.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/device_deduplication.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
+    include!("tests/suite/part_38.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
     include!("tests/suite/part_39.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
     include!("tests/suite/part_40.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-live"))]
     include!("tests/suite/part_41.rs");
+
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-cloud"))]
+    include!("tests/cloud_package_install.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-cloud"))]
+    include!("tests/cloud_capability_update.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-cloud"))]
+    include!("tests/cloud_mcp_install.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-cloud"))]
+    include!("tests/cloud_application_install.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-cloud"))]
+    include!("tests/cloud_art_execution.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-cloud"))]
     include!("tests/management_ui_edition.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-cloud"))]
     include!("tests/hybrid_workflow_relay.rs");
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-cloud"))]
     include!("tests/m4_hub_mcp_sync.rs");
+
+    #[cfg(any(not(feature = "scoped-tests"), feature = "test-suite"))]
+    include!("tests/suite_all.rs");
 }

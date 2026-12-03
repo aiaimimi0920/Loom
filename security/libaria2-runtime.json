@@ -7,5 +7,5 @@
   "sourceUrl": "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz",
   "sourceSha256": "60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b",
   "librarySha256": "6f8b8cc51aca77af7c2275bca95933f815aac29faf5919e2dd06c49a7cefb732",
-  "releaseApproved": false
+  "releaseApproved": true
 }

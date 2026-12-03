@@ -1,144 +1,209 @@
+// Streamlined popup dialog for Otter device access policy, connection code, and LAN listener settings.
 import { useEffect, useRef, useState } from "react";
-import { Button, Field, Input, Notice, Select, Switch } from "@neuro/ui";
+import { Button, Dialog, Field, Input, Notice, Select, Switch } from "@neuro/ui";
 import { useUiText } from "../../i18n/index.ts";
 import {
+  isLoomLanDirty,
+  loadLoomLanSettings,
   loadOtterConnections,
+  resolveLoomLanPayload,
+  saveLoomLanSettings,
   saveOtterConnectionPolicy,
+  type LoomLanDraft,
+  type LoomLanView,
+  type OtterApprovalPolicy,
   type OtterConnectionPolicyDraft,
   type OtterConnectionsView,
-  type OtterApprovalPolicy,
 } from "../../services/loomApi/otterConnections.ts";
 import { errorMessage } from "../../services/loomApi/transport.ts";
-import "./OtterConnectionSettings.css";
-import "./DeviceConnectionLayout.css";
+import { pushAppToast } from "../feedback/AppFeedback";
 import { LoomLanSettings } from "./LoomLanSettings.tsx";
+import "./OtterConnectionSettings.css";
 
-export function OtterConnectionSettings({ baseUrl, online }: { baseUrl: string; online: boolean }) {
+const DEFAULT_LAN_DRAFT: LoomLanDraft = { enabled: false, host: "", port: "8766" };
+
+export function OtterConnectionDialog({
+  open,
+  onOpenChange,
+  baseUrl,
+  online,
+  resolveReturnFocus,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  baseUrl: string;
+  online: boolean;
+  resolveReturnFocus?: (target: HTMLElement | null) => HTMLElement | null;
+}) {
   const { t } = useUiText();
   const [view, setView] = useState<OtterConnectionsView | null>(null);
   const [draft, setDraft] = useState<OtterConnectionPolicyDraft | null>(null);
   const [password, setPassword] = useState("");
   const [passwordEnabled, setPasswordEnabled] = useState(false);
-  const initialized = useRef(false);
+  const [lanView, setLanView] = useState<LoomLanView | null>(null);
+  const [lanDraft, setLanDraft] = useState<LoomLanDraft>(DEFAULT_LAN_DRAFT);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
   const epoch = useRef(0);
-  const readVersion = useRef(0);
   const running = useRef(false);
+  const nameInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const current = ++epoch.current;
-    let refreshing = false;
+    running.current = false;
     setView(null);
     setDraft(null);
     setPassword("");
-    setError("");
-    setNotice("");
     setPasswordEnabled(false);
+    setLanView(null);
+    setLanDraft(DEFAULT_LAN_DRAFT);
     setBusy(false);
-    initialized.current = false;
-    const refresh = async () => {
-      if (!online || refreshing || running.current) return;
-      refreshing = true;
-      const read = ++readVersion.current;
-      try {
-        const next = await loadOtterConnections(baseUrl);
-        if (current !== epoch.current || read !== readVersion.current) return;
-        setView(next);
-        if (!initialized.current) {
-          setPasswordEnabled(next.loom.passwordRequired);
-          initialized.current = true;
+    setLoadFailed(false);
+    if (!open || !online) return () => void (epoch.current += 1);
+    void Promise.all([loadOtterConnections(baseUrl), loadLoomLanSettings(baseUrl)])
+      .then(([nextPolicy, nextLan]) => {
+        if (current !== epoch.current) return;
+        setView(nextPolicy);
+        setPasswordEnabled(nextPolicy.loom.passwordRequired);
+        setDraft({
+          name: nextPolicy.loom.name,
+          endpoint: null,
+          discoverable: false,
+          approval: nextPolicy.loom.approval,
+        });
+        setLanView(nextLan);
+        setLanDraft({
+          enabled: nextLan.enabled,
+          host: nextLan.host === "127.0.0.1" ? "" : nextLan.host,
+          port: String(nextLan.port),
+        });
+        if (nextLan.error) pushAppToast({ level: "warning", text: nextLan.error });
+      })
+      .catch((reason) => {
+        if (current === epoch.current) {
+          setLoadFailed(true);
+          pushAppToast({ level: "error", text: errorMessage(reason) });
         }
-        setDraft(
-          (old) => old ?? { name: next.loom.name, endpoint: null, discoverable: false, approval: next.loom.approval },
-        );
-      } catch (reason) {
-        if (current === epoch.current && read === readVersion.current) setError(errorMessage(reason));
-      } finally {
-        refreshing = false;
-      }
-    };
-    void refresh();
-    const timer = setInterval(() => void refresh(), 2000);
+      });
     return () => {
-      epoch.current++;
-      clearInterval(timer);
+      epoch.current += 1;
     };
-  }, [baseUrl, online]);
+  }, [open, baseUrl, online]);
 
-  async function perform(action: () => Promise<unknown>, saved: boolean) {
-    if (running.current || !online) return;
+  if (!open) return null;
+
+  const ready = Boolean(view && draft && lanView);
+  const policyDirty = Boolean(
+    view &&
+      draft &&
+      (draft.name.trim() !== view.loom.name ||
+        draft.approval !== view.loom.approval ||
+        passwordEnabled !== view.loom.passwordRequired ||
+        (passwordEnabled && password.length > 0)),
+  );
+  const lanDirty = isLoomLanDirty(lanView, lanDraft);
+  const dirty = policyDirty || lanDirty;
+
+  async function save() {
+    if (running.current || !online || !draft || !view || !lanView) return;
+    const trimmedName = draft.name.trim();
+    if (!trimmedName) return;
+    if (lanDirty) {
+      const checkedLan = resolveLoomLanPayload(lanDraft, lanView.host);
+      if (!checkedLan.ok) {
+        pushAppToast({
+          level: "error",
+          text:
+            checkedLan.error === "portRange"
+              ? t("devices.lan.error.portRange")
+              : t("devices.lan.error.privateIpv4Required"),
+        });
+        return;
+      }
+    }
+    if (passwordEnabled && ((!view.loom.passwordRequired && password.length < 8) || (password.length > 0 && password.length < 8))) {
+      pushAppToast({ level: "error", text: t("devices.otterConnection.codePlaceholderMin") });
+      return;
+    }
     const current = epoch.current;
-    readVersion.current++;
     running.current = true;
     setBusy(true);
-    setError("");
-    setNotice("");
     try {
-      await action();
-      if (current !== epoch.current) return;
-      if (saved) {
-        setPassword("");
-        setNotice(t("devices.otterConnection.savedNotice"));
+      if (lanDirty) {
+        const checkedLan = resolveLoomLanPayload(lanDraft, lanView.host);
+        if (!checkedLan.ok) return;
+        const nextLan = await saveLoomLanSettings(baseUrl, checkedLan.value);
+        if (current !== epoch.current) return;
+        setLanView(nextLan);
+        setLanDraft({
+          enabled: nextLan.enabled,
+          host: nextLan.host === "127.0.0.1" ? "" : nextLan.host,
+          port: String(nextLan.port),
+        });
+        if (nextLan.error) pushAppToast({ level: "warning", text: nextLan.error });
       }
-      const next = await loadOtterConnections(baseUrl);
-      if (current === epoch.current) setView(next);
+      if (policyDirty) {
+        const nextLoom = await saveOtterConnectionPolicy(baseUrl, {
+          ...draft,
+          name: trimmedName,
+          ...(!passwordEnabled ? { password: "" } : password ? { password } : {}),
+        });
+        if (current !== epoch.current) return;
+        setView((prev) => (prev ? { ...prev, loom: nextLoom } : prev));
+        setDraft((prev) => (prev ? { ...prev, name: nextLoom.name, approval: nextLoom.approval } : prev));
+        setPassword("");
+      }
+      pushAppToast({ level: "info", text: t("devices.otterConnection.savedNotice") });
+      onOpenChange(false);
     } catch (reason) {
-      if (current === epoch.current) setError(errorMessage(reason));
+      if (current === epoch.current) pushAppToast({ level: "error", text: errorMessage(reason) });
     } finally {
       running.current = false;
       if (current === epoch.current) setBusy(false);
     }
   }
-  const change = (patch: Partial<OtterConnectionPolicyDraft>) => {
-    if (draft) setDraft({ ...draft, ...patch });
-    setNotice("");
-  };
+
   return (
-    <section
-      className="loom-device-settings otter-connection-settings"
-      aria-label={t("devices.otterConnection.ariaLabel")}
-      aria-busy={busy || undefined}
+    <Dialog
+      open
+      title={t("devices.otterConnection.heading")}
+      className="loom-device-dialog otter-connection-dialog"
+      busy={busy}
+      initialFocusRef={nameInput}
+      resolveReturnFocus={resolveReturnFocus}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !busy) onOpenChange(false);
+      }}
     >
-      <header>
-        <h2>{t("devices.otterConnection.heading")}</h2>
-        <code title={view?.loom.loomId}>{view?.loom.loomId ?? "-"}</code>
-      </header>
-      {!online && <Notice tone="warning">{t("devices.otterConnection.offlineNotice")}</Notice>}
-      {error && <Notice tone="danger">{error}</Notice>}
-      {notice && <Notice tone="success">{notice}</Notice>}
-      <LoomLanSettings baseUrl={baseUrl} online={online} />
-      {draft && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void perform(
-              () =>
-                saveOtterConnectionPolicy(baseUrl, {
-                  ...draft,
-                  ...(!passwordEnabled ? { password: "" } : password ? { password } : {}),
-                }),
-              true,
-            );
-          }}
-        >
-          <fieldset className="loom-device-settings__fields" disabled={!online || busy}>
-            <div className="loom-device-settings__wide">
-              <Field label={t("devices.common.name")}>
+      {!online ? (
+        <Notice tone="warning">{t("devices.otterConnection.offlineNotice")}</Notice>
+      ) : !ready && !loadFailed ? (
+        <Notice role="status">{t("devices.otterConnection.loading")}</Notice>
+      ) : null}
+      <form
+        className="otter-connection-form"
+        aria-label={t("devices.otterConnection.ariaLabel")}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        {draft ? (
+          <fieldset className="otter-connection-dialog__fieldset" disabled={!online || busy || !ready}>
+            <div className="otter-connection-dialog__rows">
+              <Field label={t("devices.otterConnection.nameLabel")}>
                 <Input
+                  ref={nameInput}
                   maxLength={80}
                   value={draft.name}
-                  onChange={(event) => change({ name: event.target.value })}
+                  onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                   required
                 />
               </Field>
-            </div>
-            <div className="loom-device-settings__wide">
               <Field label={t("devices.otterConnection.approvalLabel")}>
                 <Select
                   value={draft.approval}
-                  onChange={(event) => change({ approval: event.target.value as OtterApprovalPolicy })}
+                  onChange={(event) => setDraft({ ...draft, approval: event.target.value as OtterApprovalPolicy })}
                 >
                   <option value="manual">{t("devices.otterConnection.approval.manual")}</option>
                   <option value="lan">{t("devices.otterConnection.approval.lan")}</option>
@@ -146,17 +211,17 @@ export function OtterConnectionSettings({ baseUrl, online }: { baseUrl: string; 
                 </Select>
               </Field>
             </div>
-            <div className="otter-connection-password loom-device-settings__wide">
-              <Switch
-                label={t("devices.otterConnection.codeSwitch")}
-                checked={passwordEnabled}
-                onChange={(event) => {
-                  setPasswordEnabled(event.target.checked);
-                  setNotice("");
-                }}
-              />
-              <div className="otter-connection-secret-slot">
-                <div hidden={!passwordEnabled} inert={!passwordEnabled}>
+            <div className="otter-connection-group">
+              <div className="otter-connection-toggle-row">
+                <span className="otter-connection-toggle-row__label">{t("devices.otterConnection.codeSwitch")}</span>
+                <Switch
+                  aria-label={t("devices.otterConnection.codeSwitch")}
+                  checked={passwordEnabled}
+                  onChange={(event) => setPasswordEnabled(event.target.checked)}
+                />
+              </div>
+              <div className="otter-connection-secret" hidden={!passwordEnabled} inert={!passwordEnabled}>
+                <Field label={t("devices.otterConnection.codeAriaLabel")}>
                   <Input
                     aria-label={t("devices.otterConnection.codeAriaLabel")}
                     type="password"
@@ -173,17 +238,25 @@ export function OtterConnectionSettings({ baseUrl, online }: { baseUrl: string; 
                     }
                     onChange={(event) => setPassword(event.target.value)}
                   />
-                </div>
+                </Field>
               </div>
             </div>
-            <div className="loom-device-settings__actions loom-device-settings__wide">
-              <Button type="submit" variant="primary" loading={busy}>
-                {t("devices.common.save")}
-              </Button>
-            </div>
+            <LoomLanSettings
+              draft={lanDraft}
+              disabled={!online || busy || !ready}
+              onChange={(patch) => setLanDraft((prev) => ({ ...prev, ...patch }))}
+            />
           </fieldset>
-        </form>
-      )}
-    </section>
+        ) : null}
+        <div className="loom-device-dialog__actions otter-connection-dialog__actions">
+          <Button compact variant="quiet" type="button" disabled={busy} onClick={() => onOpenChange(false)}>
+            {t("devices.common.cancel")}
+          </Button>
+          <Button compact variant="primary" type="submit" loading={busy} disabled={!online || busy || !ready || !dirty}>
+            {t("devices.common.save")}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

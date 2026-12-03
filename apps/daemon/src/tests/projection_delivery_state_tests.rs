@@ -5,7 +5,7 @@ fn targeted_delivery_restart_rejects_corrupt_target_binding() {
     let mut store = ProjectionStore::open(path.clone()).unwrap();
     let identity = Identity {
         id: "source".to_owned(),
-        key: SigningKey::generate(&mut OsRng),
+        key: SigningKey::from_bytes(&loom_security::os_random_bytes()),
         token: String::new(),
     };
     let snapshot = png(10);

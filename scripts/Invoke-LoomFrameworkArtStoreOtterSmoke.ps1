@@ -55,9 +55,7 @@ if (-not [string]::IsNullOrWhiteSpace($PackageDir)) {
     }
     $packageFullPath = Resolve-SmokeRealDirectory -Path $packageCandidate -Label "Loom package"
 }
-$frameworkArtifactFullPath = if ($null -ne $packageFullPath -and -not $PSBoundParameters.ContainsKey("FrameworkArtifactRoot")) {
-    [System.IO.Path]::GetFullPath((Join-Path $packageFullPath "packages\frameworks"))
-} elseif ([System.IO.Path]::IsPathRooted($FrameworkArtifactRoot)) {
+$frameworkArtifactFullPath = if ([System.IO.Path]::IsPathRooted($FrameworkArtifactRoot)) {
     [System.IO.Path]::GetFullPath($FrameworkArtifactRoot)
 } else {
     [System.IO.Path]::GetFullPath((Join-Path $repoRoot $FrameworkArtifactRoot))
@@ -82,7 +80,6 @@ $daemonWorkingDirectory = $repoRoot
 $artStoreExe = Join-Path $repoRoot "target\$targetSubdir\loom-art-store.exe"
 $embeddedPython = Join-Path $repoRoot "resources\python-embed\python.exe"
 $pythonResourcesRoot = Join-Path $repoRoot "resources\python"
-$isWindows = ($env:OS -eq "Windows_NT")
 $fixturePythonCommand = $null
 $fixturePythonArgsPrefix = @()
 
@@ -211,10 +208,10 @@ try {
         -StderrPath (Join-Path $logsRoot "art-store.stderr.log")
     [void](Wait-HttpJson -Uri "http://127.0.0.1:$storePort/health" -Message "Art store did not become healthy")
 
-    $daemonProcess = Start-InheritedEnvProcess `
-        -FilePath $daemonExe `
-        -WorkingDirectory $daemonWorkingDirectory `
-        -Environment @{
+    $daemonStart = @{
+        FilePath = $daemonExe
+        WorkingDirectory = $daemonWorkingDirectory
+        Environment = @{
             LOOM_DAEMON_HOST = "127.0.0.1"
             LOOM_DAEMON_PORT = "$daemonPort"
             LOOM_DAEMON_TOKEN = $daemonToken
@@ -224,16 +221,20 @@ try {
             APPDATA = $appDataRoot
             LOOM_CAPABILITY_MANIFEST_DIR = Join-Path $appDataRoot 'Neuro\capabilities'
             LOCALAPPDATA = $localAppDataRoot
-        } `
-        -StdoutPath (Join-Path $logsRoot "daemon.stdout.log") `
-        -StderrPath (Join-Path $logsRoot "daemon.stderr.log")
+        }
+        StdoutPath = Join-Path $logsRoot "daemon.stdout.log"
+        StderrPath = Join-Path $logsRoot "daemon.stderr.log"
+    }
+    $daemonProcess = Start-InheritedEnvProcess @daemonStart
     [void](Wait-HttpJson -Uri "http://127.0.0.1:$daemonPort/health" -Message "Loom daemon did not become healthy")
 
     $baseUrl = "http://127.0.0.1:$daemonPort"
     $summary.baseUrl = $baseUrl
 
     $frameworksBefore = Invoke-JsonGet -Uri "$baseUrl/v1/frameworks"
-    Assert-Equal 4 (@($frameworksBefore.frameworks).Count) "Framework list must expose exactly four framework ids."
+    $expectedFrameworks = ($frameworkIds | Sort-Object) -join ","
+    Assert-Equal $expectedFrameworks (($frameworksBefore.frameworks.id | Sort-Object) -join ",") "Unexpected framework choices in clean profile."
+    Assert-Equal 0 (@($frameworksBefore.frameworks | Where-Object { $_.installed -or $_.ready }).Count) "Fresh profile must not preinstall frameworks."
     $summary.frameworksBefore = $frameworksBefore.frameworks
 
     $catalog = Invoke-JsonGet -Uri "$baseUrl/v1/arts/store/catalog"
@@ -253,15 +254,26 @@ try {
     foreach ($frameworkId in $frameworkIds) {
         $frameworkReport = Invoke-JsonPost -Uri "$baseUrl/v1/frameworks/$frameworkId/install" -Body @{}
         Assert-Equal $frameworkId ([string]$frameworkReport.framework.id) "Framework install id mismatch for $frameworkId."
+        Assert-Equal "neuro.official/$frameworkId" ([string]$frameworkReport.framework.qualifiedId) "Unexpected installed package identity for $frameworkId."
+        Assert-Equal $true ([bool]$frameworkReport.framework.installed) "Framework package did not install: $frameworkId."
         Assert-Equal $true ([bool]$frameworkReport.framework.ready) "Framework should be ready after install: $frameworkId."
         $frameworkInstallReports[$frameworkId] = $frameworkReport.framework
     }
-    $installedFrameworkPackageText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("5bey5a6J6KOF5qGG5p625YyF"))
-    Assert-Contains $installedFrameworkPackageText ([string]$frameworkInstallReports['process'].readyDetail) "process ready detail should describe the installed framework package."
     $summary.frameworkInstallReports = $frameworkInstallReports
 
     $frameworksAfter = Invoke-JsonGet -Uri "$baseUrl/v1/frameworks"
     $summary.frameworksAfter = $frameworksAfter.frameworks
+    $restartErrors = @(Stop-SpawnedProcess $daemonProcess)
+    $daemonProcess = $null
+    Assert-Equal 0 $restartErrors.Count "Could not stop isolated daemon before restart: $($restartErrors -join '; ')"
+    $daemonStart.StdoutPath = Join-Path $logsRoot "daemon-restarted.stdout.log"
+    $daemonStart.StderrPath = Join-Path $logsRoot "daemon-restarted.stderr.log"
+    $daemonProcess = Start-InheritedEnvProcess @daemonStart
+    [void](Wait-HttpJson -Uri "$baseUrl/health" -Message "Restarted daemon did not become healthy")
+    $restored = (Invoke-JsonGet -Uri "$baseUrl/v1/frameworks").frameworks
+    $readyIds = @($restored | Where-Object { $_.installed -and $_.ready } | ForEach-Object { $_.id } | Sort-Object)
+    Assert-Equal $expectedFrameworks ($readyIds -join ",") "Explicitly installed frameworks must remain ready after restart."
+    $summary.frameworksAfterRestart = $restored
 
     $installOrder = @(
         "store-cli-art",

@@ -17,11 +17,6 @@ ignoreUntil = 2027-02-20
 reason = "Transitive paste macro dependency is unmaintained and has no patched release; replace through the owning upstream dependency before expiry."
 
 [[IgnoredVulns]]
-id = "RUSTSEC-2026-0192"
-ignoreUntil = 2027-02-20
-reason = "Transitive ttf-parser dependency is unmaintained and has no patched release; replace through the owning upstream dependency before expiry."
-
-[[IgnoredVulns]]
 id = "RUSTSEC-2026-0370"
 ignoreUntil = 2027-02-20
 reason = "Transitive Linux D-Bus zvariant dependency via tauri-plugin-single-instance/zbus is unmaintained; absent from Windows and Linux api/web server editions."
@@ -40,8 +35,3 @@ reason = "Transitive Linux D-Bus zvariant_derive macro via tauri-plugin-single-i
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2027-02-20
 reason = "Upstream chrono 0.4 advisory is an unmaintained notice with no replacement release; migrate direct and transitive callers before expiry."
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0555"
-ignoreUntil = 2027-02-20
-reason = "Transitive chrono-tz dependency via rxing in loom-ocr-host is unmaintained with no patched release; replace through upstream upgrade before expiry."

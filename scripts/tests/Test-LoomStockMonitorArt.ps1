@@ -18,7 +18,8 @@ $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $scriptRoot "stock-monitor-art\Helpers.ps1")
 $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptRoot)
 $workRoot = Join-Path ([IO.Path]::GetTempPath()) ("loom-stock-monitor-test-" + [Guid]::NewGuid().ToString("N"))
-$artDirectory = Join-Path $repoRoot "art-packages\samples\stock-monitor"
+. (Join-Path $scriptRoot "../LoomPluginSource.ps1")
+$artDirectory = Join-Path $workRoot "packaged-art"
 
 New-Item -ItemType Directory -Force -Path $workRoot | Out-Null
 try {
@@ -31,8 +32,10 @@ try {
         }
         $zipPath = Join-Path $artifactRootPath "custom-stock-monitor.zip"
         Assert-True (Test-Path -LiteralPath $zipPath -PathType Leaf) "Packaged Stock Monitor ZIP is missing: $zipPath"
-        $artDirectory = Join-Path $workRoot "packaged-art"
         Expand-Archive -LiteralPath $zipPath -DestinationPath $artDirectory -Force
+    } else {
+        Copy-Item -LiteralPath (Join-Path (Get-LoomPluginSourceRoot) "art/stock-monitor") -Destination $artDirectory -Recurse
+        Set-LoomStockRuntimeEncoding (Join-Path $artDirectory "runtime")
     }
 
     & (Join-Path $scriptRoot "Test-LoomStockMonitorProcess.ps1") -ArtDirectory $artDirectory
@@ -264,7 +267,10 @@ try {
         -FrameworkData (New-McpData -OrderBookOnly -LivePrice 25.53 -LiveTrading -LiveObservedAt $liveObservedAt)
     $tickPatch = $tick.output.surfaceAction.patches[0].statePatch
     Assert-Equal "ready" ([string]$tickPatch.status) "Near-realtime tick must produce a ready state: $([string]$tickPatch.error)"
-    Assert-Equal 3 @($tickPatch.history).Count "Near-realtime tick must reuse the cached curve instead of refetching history."
+    Assert-True ($null -eq $tickPatch.PSObject.Properties["history"]) "A tick must not serialize the cached curve again."
+    Assert-Equal 3 ([int]$tick.output.surfaceAction.result.outputs.quote.value.history.rowCount) "The formal quote must still reference the complete cached curve."
+    $mergedTick = $tickPatch.PSObject.Copy()
+    $mergedTick | Add-Member -NotePropertyName history -NotePropertyValue $tickState.history
     Assert-True ([double]$tickPatch.quote.price -eq 25.53) "Near-realtime tick did not prioritize the fresh live tape price."
     Assert-Equal "pysnowball" ([string]$tickPatch.quote.source) "Near-realtime tick did not expose the selected live source."
     Assert-Equal "open" ([string]$tickPatch.marketStatus) "A trading live tape must mark the market session open."
@@ -273,7 +279,7 @@ try {
     Assert-True ([double]$tickPatch.liveTape.price -eq 25.53) "Near-realtime tick lost the realtime tape price."
     Assert-True (-not [bool]$tickPatch.liveTape.stale -and [double]$tickPatch.liveTape.ageSeconds -le 90) "Fresh live tape metadata is invalid."
 
-    $bookFallback = Invoke-StockRuntime -ArtDirectory $artDirectory -ActionId "stock_tick_refresh" -Payload @{ code = "SZ000034" } -AuthoritativeState $tickPatch -FrameworkData (New-McpData -OrderBookOnly -OrderBookError)
+    $bookFallback = Invoke-StockRuntime -ArtDirectory $artDirectory -ActionId "stock_tick_refresh" -Payload @{ code = "SZ000034" } -AuthoritativeState $mergedTick -FrameworkData (New-McpData -OrderBookOnly -OrderBookError)
     $bookFallbackPatch = $bookFallback.output.surfaceAction.patches[0].statePatch
     Assert-Equal "ready" ([string]$bookFallbackPatch.status) "A failed order-book call must not break the tick: $([string]$bookFallbackPatch.error)"
     Assert-Equal 2 ([int]$bookFallbackPatch.orderBook.levels) "A failed order-book call must retain the last known depth instead of blanking the panel."

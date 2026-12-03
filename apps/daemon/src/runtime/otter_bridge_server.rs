@@ -1,8 +1,8 @@
 // Accepts Otter bridge sockets and delegates each connection to a tracked worker.
 fn run_otter_bridge_websocket_server(
-    listener: TcpListener,
+    mut listener: ListenerEvents,
     identity: Arc<loom_local_channel::ServerIdentity>,
-    shutdown_rx: Receiver<()>,
+    stopped: Arc<AtomicBool>,
     connected_clients: Arc<AtomicUsize>,
     extension_clients: Arc<AtomicUsize>,
     ocr_text_clients: Arc<AtomicUsize>,
@@ -24,7 +24,7 @@ fn run_otter_bridge_websocket_server(
     surface_actions: SharedSurfaceActionExecutor,
 ) {
     loop {
-        if !matches!(shutdown_rx.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+        if stopped.load(Ordering::Acquire) {
             return;
         }
 
@@ -32,6 +32,10 @@ fn run_otter_bridge_websocket_server(
         match listener.accept() {
             Ok((stream, _)) => {
                 if connections.at_capacity() {
+                    continue;
+                }
+                if let Err(error) = stream.set_nonblocking(false) {
+                    eprintln!("loom bridge worker socket setup failed: {error}");
                     continue;
                 }
                 let Ok(interrupt) = stream.try_clone() else {
@@ -58,9 +62,11 @@ fn run_otter_bridge_websocket_server(
                 let run_store = Arc::clone(&run_store);
                 let surface_instances = Arc::clone(&surface_instances);
                 let surface_actions = Arc::clone(&surface_actions);
+                let (done, completion) = listener_events::NotifyOnFinish::pair(&listener.wake);
                 let worker = thread::Builder::new()
                     .name("otter-bridge-client".into())
                     .spawn(move || {
+                        let _completion = completion;
                         handle_otter_bridge_websocket_connection(
                             stream,
                             identity,
@@ -87,12 +93,16 @@ fn run_otter_bridge_websocket_server(
                         );
                     });
                 if let Ok(worker) = worker {
-                    connections.track(worker, interrupt);
+                    connections.track(worker, interrupt, done);
                 }
             }
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(10));
+                if let Err(error) = listener.wait(None) {
+                    eprintln!("loom bridge listener wait failed: {error}");
+                    return;
+                }
             }
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
             Err(_) => return,
         }
     }

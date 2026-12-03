@@ -142,11 +142,9 @@ impl SurfaceInstanceStore {
                     commit.result_revision, instance.descriptor.result_revision
                 )));
             }
-            let mut next_state = instance.authoritative_state.clone();
-            merge_json(&mut next_state, &commit.state_patch);
-            instance.authoritative_state = next_state;
+            merge_json(instance.authoritative_state.make_mut()?, &commit.state_patch);
             instance.descriptor.result_revision = commit.result_revision;
-            instance.latest_result = Some(commit);
+            instance.latest_result = Some(freeze_result(commit));
             instance.last_failure = None;
             instance.updated_at_ms = unix_time_millis();
             Ok(instance.clone())

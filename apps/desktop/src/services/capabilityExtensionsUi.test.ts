@@ -14,6 +14,7 @@ const capabilityPanel = readSource(
 const capabilitySettings = readSource(
   "../components/settings/capabilities/CapabilitySettingsEditor.tsx",
 );
+const capabilityStyles = readSource("../styles/settings-capabilities.css");
 const capabilityApi = readSource("./loomApi/capabilities.ts");
 const permissionDialog = readSource(
   "../components/settings/capabilities/CapabilityPermissionDialog.tsx",
@@ -30,20 +31,24 @@ test("capability lifecycle owns an independent Loom settings section", () => {
   assert.match(capabilityController, /baseUrlRef\.current = baseUrl;\s+setPermissionReview\(null\)/);
 });
 
-test("capability UI exposes installed, local ZIP, and signed catalog workflows", () => {
-  assert.match(capabilityPanel, /settings\.capabilities\.tabInstalled/);
+test("capability UI renders compact auto-fill small cards without expanded inline metadata or permission walls", () => {
+  assert.match(capabilityPanel, /settings\.capabilities\.tabInstalledCount/);
   assert.match(capabilityPanel, /settings\.capabilities\.installLocalZip/);
   assert.match(capabilityPanel, /settings\.capabilities\.tabCatalog/);
-  assert.match(capabilityPanel, /settings\.capabilities\.ed25519Signed/);
-  assert.match(capabilityPanel, /settings\.capabilities\.sbomBadge/);
-  assert.match(capabilityPanel, /settings\.capabilities\.provenanceBadge/);
-  assert.match(capabilityPanel, /hostCompatibility\.loomCapabilityApi/);
   assert.match(capabilityPanel, /<TabsRoot asChild value=\{tab\}/);
-  assert.match(capabilityPanel, /<TabList label=\{t\("settings\.capabilities\.sourceTabsAria"\)\}>/);
+  assert.match(capabilityPanel, /<TabList className="capability-settings__tabs" label=\{t\("settings\.capabilities\.sourceTabsAria"\)\}>/);
   for (const value of ["installed", "catalog"]) {
     assert.ok(capabilityPanel.includes(`<Tab value="${value}">`));
     assert.ok(capabilityPanel.includes(`<TabPanel value="${value}">`));
   }
+  assert.doesNotMatch(
+    capabilityPanel,
+    /capability-evidence-grid|capability-permission-summary|capability-publisher|shortCapabilityDigest/,
+  );
+  assert.match(
+    capabilityStyles,
+    /\.capability-card-grid\s*\{[\s\S]*?grid-template-columns:\s*repeat\(auto-fill,\s*minmax\(min\(100%,\s*236px\),\s*1fr\)\);/,
+  );
 });
 
 test("official OCR quick install reuses the signed catalog lifecycle", () => {
@@ -66,8 +71,10 @@ test("permission review displays digest-bound evidence before activation", () =>
   assert.doesNotMatch(permissionDialog, /querySelectorAll|createPortal|previousFocus|addEventListener/);
 });
 
-test("plugin settings are manifest-driven and use the isolated settings API", () => {
+test("plugin settings open in a modal Dialog instead of an inline card Disclosure", () => {
   assert.match(capabilityPanel, /<CapabilitySettingsEditor/);
+  assert.match(capabilitySettings, /<Dialog[\s\S]*?className="capability-settings-dialog"/);
+  assert.doesNotMatch(capabilitySettings, /<Disclosure\b/);
   assert.match(capabilitySettings, /snapshot\.fields\.flatMap/);
   assert.match(capabilitySettings, /hasOwnProperty\.call\(snapshot\.settings\.values/);
   assert.match(capabilitySettings, /saveCapabilitySettings/);
@@ -80,13 +87,14 @@ test("plugin settings are manifest-driven and use the isolated settings API", ()
 test("capability presentation uses standard primitives and field-owned unique associations", () => {
   for (const text of [capabilityPanel, capabilitySettings, officialOcrCard]) {
     assert.match(text, /from "@neuro\/ui"/);
-    assert.doesNotMatch(text, /<button\b|<(?:input|select)\b(?![^>]*type="file")|className="(?:ghost-button|signal-button|danger-button)"/);
+    assert.doesNotMatch(
+      text,
+      /<button\b|<(?:input|select)\b(?![^>]*type="file")|className="(?:ghost-button|signal-button|danger-button)"/,
+    );
     assert.doesNotMatch(text, /Capability Plugins|Official Capability|capability-status--/);
   }
-  assert.match(capabilitySettings, /<Disclosure[^>]*open=\{open\} onOpenChange=\{setOpen\}/);
-  assert.match(capabilitySettings, /<Field label=\{field.title \?\? field.id\} description=\{field.payload.description\}>/);
-  assert.doesNotMatch(capabilitySettings, /field.id.replace|inputId|id=\{/);
-  assert.match(capabilitySettings, /<Switch checked=\{value === true\}/);
+  assert.match(capabilitySettings, /<Field label=\{field\.title \?\? field\.id\}>/);
+  assert.doesNotMatch(capabilitySettings, /field\.id\.replace|inputId|id=\{/);
+  assert.match(capabilitySettings, /<Switch[\s\S]*?checked=\{value === true\}/);
   assert.match(capabilitySettings, /setSaving\(true\);\s+setError\(null\);/);
-  assert.match(capabilityPanel, /settings\.capabilities\.permissionGranted.*settings\.capabilities\.permissionPending/);
 });

@@ -1,49 +1,124 @@
-.otter-connection-settings {
-  max-width: 900px;
+/* Compact, narrow layout for the Otter access policy popup dialog. */
+.neuro-root .n-dialog.loom-device-dialog.otter-connection-dialog {
+  width: min(368px, calc(100vw - 32px));
+  padding: 18px 20px;
 }
-.otter-connection-password {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
+
+.neuro-root .n-dialog.otter-connection-dialog .n-dialog-title {
+  margin: 0 0 14px !important;
+  font-size: 0.9375rem;
 }
-.otter-connection-secret-slot {
-  display: grid;
-  min-width: 0;
-}
-.otter-connection-secret-slot > div {
-  grid-area: 1 / 1;
-  min-width: 0;
-}
-.otter-connection-settings .otter-connection-secret-slot > [hidden] {
-  display: block !important;
-  visibility: hidden;
-}
-.otter-connection-requests {
-  display: grid;
+
+.otter-connection-form,
+.otter-connection-dialog__fieldset {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   gap: 10px;
-  max-height: 320px;
-  grid-auto-rows: max-content;
-  overflow-y: auto;
-  scrollbar-gutter: stable;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
-.otter-connection-request {
-  display: grid;
+
+.otter-connection-dialog__rows {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+}
+
+.otter-connection-dialog .n-field,
+.loom-lan-fields {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.otter-connection-dialog .n-field > label,
+.otter-connection-row-label {
+  min-width: 0;
+  color: var(--loom-theme-muted);
+  font-size: 0.78125rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.neuro-root .otter-connection-dialog input.n-input,
+.neuro-root .otter-connection-dialog select.n-input {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.8125rem;
+}
+
+.otter-connection-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--loom-theme-line);
+}
+
+.otter-connection-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  min-height: 26px;
+  gap: 12px;
+}
+
+.otter-connection-toggle-row__label {
+  min-width: 0;
+  color: var(--loom-theme-text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.otter-connection-secret {
+  min-width: 0;
+}
+
+.loom-lan-endpoint {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 68px;
   align-items: center;
   gap: 6px;
-}
-.otter-connection-request > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-@media (max-width: 560px) {
-  .otter-connection-password {
+
+.loom-lan-endpoint__colon {
+  color: var(--loom-theme-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+
+.neuro-root .otter-connection-dialog input.n-input.loom-lan-endpoint__port {
+  padding: 0 8px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.otter-connection-dialog__actions {
+  margin-top: 4px;
+  padding-top: 12px;
+}
+
+.otter-connection-dialog .otter-connection-secret[hidden],
+.otter-connection-dialog .loom-lan-fields[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 400px) {
+  .otter-connection-dialog .n-field,
+  .loom-lan-fields {
     grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
   }
 }

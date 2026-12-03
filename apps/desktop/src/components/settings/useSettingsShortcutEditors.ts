@@ -3,8 +3,8 @@ import { useMemo, useState, type Dispatch, type SetStateAction, type KeyboardEve
 import { currentLanguage, useUiText } from "../../i18n/index.ts";
 import type { LoomSettings, LoomShortcutConfig, LoomToolDefinition } from "../../services/loomApi";
 import { pushAppToast } from "../feedback/AppFeedback";
+import { OTTER_UNIFIED_SHORTCUTS } from "./otterShortcutCatalog";
 import {
-  HOOK_SHORTCUT_GROUPS,
   normalizeShortcutComparisonKey,
   shortcutContextsOverlap,
   shortcutFromKeyboardEvent,
@@ -34,7 +34,7 @@ export function useSettingsShortcutEditors({
   setDraft,
 }: SettingsShortcutEditorOptions) {
   const { language, t, tf } = useUiText();
-  const [openShortcutGroups, setOpenShortcutGroups] = useState<Set<string>>(() => new Set());
+  const [openShortcutGroups, setOpenShortcutGroups] = useState<Set<string>>(() => new Set(["capture-file"]));
 
   const [shortcutEditor, setShortcutEditor] = useState<ShortcutEditorState | null>(null);
 
@@ -113,7 +113,7 @@ export function useSettingsShortcutEditors({
   ) => {
     const normalized = candidateKeys.map((keys) => normalizeShortcutComparisonKey(keys.trim())).filter(Boolean);
     if (new Set(normalized).size !== normalized.length) return t("settings.shortcuts.duplicateInAction");
-    const shortcutConflict = HOOK_SHORTCUT_GROUPS.flatMap((group) => group.items).find(
+    const shortcutConflict = OTTER_UNIFIED_SHORTCUTS.find(
       (item) =>
         item.sourceId &&
         item.sourceId !== excludeSourceId &&
@@ -139,7 +139,7 @@ export function useSettingsShortcutEditors({
   const shortcutEditorConflict = shortcutEditor
     ? shortcutConflictMessage(
         shortcutEditor.keys,
-        HOOK_SHORTCUT_GROUPS.flatMap((group) => group.items)
+        OTTER_UNIFIED_SHORTCUTS
           .filter((item) => item.sourceId === shortcutEditor.item.sourceId)
           .flatMap((item) => item.contexts)
           .filter((context, index, contexts) => contexts.indexOf(context) === index),

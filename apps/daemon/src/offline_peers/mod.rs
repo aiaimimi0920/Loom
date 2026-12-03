@@ -5,6 +5,8 @@ use super::*;
 mod catalog;
 mod handshake;
 mod local_art_issuer;
+mod pairing;
+mod pairing_wire;
 mod raster;
 mod transfers;
 mod transport;
@@ -100,11 +102,15 @@ impl OfflinePeers {
             || matches!(
                 path,
                 "/v1/projection-peers"
+                    | "/v1/projection-peers/bridge"
+                    | "/v1/projection-peers/connect"
+                    | "/v1/projection-peers/decisions"
                     | "/v1/projection-peers/probe"
                     | "/v1/projection-peers/raster-check"
                     | "/v1/projection-peer/raster-check"
                     | "/v1/projection-peer/handshake"
                     | "/v1/projection-peer/catalog"
+                    | "/v1/projection-peer/pair-request"
                     | "/v1/projection-peer/transfer"
             )
     }
@@ -174,8 +180,32 @@ impl OfflinePeers {
             }
             return self.accept_handshake(parse(&request.body)?);
         }
+        if path == "/v1/projection-peer/pair-request" {
+            if request.method != "POST" {
+                return Err(failure(405, "peer_method_not_allowed"));
+            }
+            return self.accept_pair_request(&request.body, registry);
+        }
         if !admin {
             return Err(failure(403, "peer_admin_required"));
+        }
+        if path == "/v1/projection-peers/bridge" {
+            if request.method != "GET" {
+                return Err(failure(405, "peer_method_not_allowed"));
+            }
+            return self.bridge_view(registry);
+        }
+        if path == "/v1/projection-peers/connect" {
+            if request.method != "POST" {
+                return Err(failure(405, "peer_method_not_allowed"));
+            }
+            return self.connect_peer(&request.body, registry);
+        }
+        if path == "/v1/projection-peers/decisions" {
+            if request.method != "POST" {
+                return Err(failure(405, "peer_method_not_allowed"));
+            }
+            return self.decide_pending_peers(&request.body, registry);
         }
         if path == "/v1/projection-peers/raster-check" {
             if request.method != "POST" {

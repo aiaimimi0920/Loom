@@ -2,7 +2,7 @@
 struct OtterBridgeRuntime {
     discovery: Option<LocalCapabilityManifest>,
     port: Option<u16>,
-    shutdown_tx: Option<Sender<()>>,
+    listener_owner: Option<listener_events::ListenerOwner>,
     worker: Option<JoinHandle<()>>,
     connected_clients: Arc<AtomicUsize>,
     extension_capable_clients: Arc<AtomicUsize>,
@@ -17,7 +17,7 @@ impl OtterBridgeRuntime {
         Self {
             discovery: None,
             port: None,
-            shutdown_tx: None,
+            listener_owner: None,
             worker: None,
             connected_clients: Arc::new(AtomicUsize::new(0)),
             extension_capable_clients: Arc::new(AtomicUsize::new(0)),
@@ -195,14 +195,14 @@ impl OtterBridgeBroadcastHub {
             return (after, false, Vec::new());
         };
         loop {
-            if history.is_empty() {
-                let latest = self.next_sequence.load(Ordering::SeqCst).saturating_sub(1);
-                if latest > after {
-                    return (latest, true, Vec::new());
-                }
+            let latest = self.next_sequence.load(Ordering::SeqCst).saturating_sub(1);
+            if history.is_empty() && latest != after {
+                return (latest, true, Vec::new());
             }
             let oldest = history.front().map(|entry| entry.sequence);
-            let reset = oldest.is_some_and(|oldest| after.saturating_add(1) < oldest);
+            // A cursor ahead of this hub belongs to an earlier daemon epoch.
+            let reset =
+                after > latest || oldest.is_some_and(|oldest| after.saturating_add(1) < oldest);
             let entries = history
                 .iter()
                 .filter(|entry| reset || entry.sequence > after)

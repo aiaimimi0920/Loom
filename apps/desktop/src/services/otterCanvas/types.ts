@@ -20,6 +20,41 @@ export interface OtterCanvasCrop {
   offsetYRatio: number;
 }
 
+export interface OtterCanvasPort {
+  id: string;
+  label: string;
+  point: OtterCanvasPoint;
+  connected: boolean;
+}
+
+export type OtterCanvasPortSide = "input" | "output";
+export type OtterCanvasPortState = "idle" | "connected" | "active";
+
+export interface OtterCanvasProjectedPort {
+  key: string;
+  nodeId: string;
+  portId: string;
+  label: string;
+  side: OtterCanvasPortSide;
+  state: OtterCanvasPortState;
+  pathD: string;
+  socketCx: number;
+  socketCy: number;
+  socketRadius: number;
+  wireTip: OtterCanvasPoint;
+  showLabel: boolean;
+  labelX: number;
+  labelY: number;
+}
+
+export interface OtterCanvasProjectedWire {
+  id: string;
+  d: string;
+  active: boolean;
+  source: OtterCanvasPoint;
+  target: OtterCanvasPoint;
+}
+
 export interface OtterCanvasNode {
   id: string;
   // Connected-component identity in Otter world coordinates.
@@ -44,6 +79,8 @@ export interface OtterCanvasNode {
   params?: Record<string, unknown> | null;
   resultCandidates?: OtterCanvasResultCandidate[] | null;
   selectedResultIndex?: number | null;
+  inputPorts?: OtterCanvasPort[] | null;
+  outputPorts?: OtterCanvasPort[] | null;
 }
 
 export interface OtterCanvasResultCandidate {
@@ -135,6 +172,28 @@ export interface CanvasWorkflowSummary {
   name: string;
   nodeCount: number;
   savedAt: number;
+}
+
+export interface OtterCanvasDeviceSource {
+  id: string;
+  deviceId: string;
+  name: string;
+  isLocal: boolean;
+  online: boolean;
+  nodeCount: number;
+}
+
+export type OtterCanvasDesktopKind = "wall" | "display" | "group";
+
+export interface OtterCanvasDesktopSource {
+  id: string;
+  kind: OtterCanvasDesktopKind;
+  name: string;
+}
+
+export interface OtterCanvasSourcesResponse {
+  devices: OtterCanvasDeviceSource[];
+  desktops: OtterCanvasDesktopSource[];
 }
 
 export interface OtterWorkflowInstantiationGraph {

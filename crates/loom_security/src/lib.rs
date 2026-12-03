@@ -19,3 +19,11 @@ mod network_proxy_request;
 mod network_proxy_tunnel;
 
 pub use filesystem::metadata_has_link_semantics;
+
+/// Fill a fixed-size nonce or key seed from the operating system CSPRNG.
+pub fn os_random_bytes<const N: usize>() -> [u8; N] {
+    use rand_core::{OsRng, RngCore as _};
+    let mut bytes = [0; N];
+    OsRng.fill_bytes(&mut bytes);
+    bytes
+}

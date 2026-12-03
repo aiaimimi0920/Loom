@@ -12,6 +12,18 @@ fn terminal_surface_ack(ack: &SurfaceActionAck) -> bool {
 }
 
 impl SurfaceInstanceRecord {
+    // Like a connection-owned attachment itself, its queue and ACKs must not dirty
+    // the durable timestamp or force an otherwise identical file to be replaced.
+    fn touch_durable_event(&mut self, event_id: &str) {
+        if !self
+            .ephemeral_events
+            .values()
+            .any(|ids| ids.iter().any(|id| id == event_id))
+        {
+            self.updated_at_ms = unix_time_millis();
+        }
+    }
+
     pub(crate) fn ephemeral_event_acks(
         &self,
         attachment_id: &str,

@@ -4,7 +4,6 @@ use super::*;
 use std::fs::{File, OpenOptions};
 
 pub(super) const MAX_SETTINGS_FILE_BYTES: u64 = 1024 * 1024;
-pub(super) const MAX_PACKAGE_CATALOG_BYTES: u64 = 4 * 1024 * 1024;
 
 pub(super) fn read_bounded_regular_file(
     path: &Path,
@@ -44,42 +43,6 @@ pub(super) fn read_bounded_utf8_file(
 ) -> Result<String, String> {
     String::from_utf8(read_bounded_regular_file(path, max_bytes, subject)?)
         .map_err(|error| format!("{subject} is not valid UTF-8 `{}`: {error}", path.display()))
-}
-
-pub(super) fn write_utf8_regular_file(
-    path: &Path,
-    contents: &str,
-    subject: &str,
-) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| {
-            format!(
-                "Failed to create {subject} directory `{}`: {error}",
-                parent.display()
-            )
-        })?;
-    }
-    let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    configure_no_follow(&mut options);
-    let mut file = options
-        .open(path)
-        .map_err(|error| format!("Failed to open {subject} `{}`: {error}", path.display()))?;
-    let metadata = file
-        .metadata()
-        .map_err(|error| format!("Failed to inspect {subject} `{}`: {error}", path.display()))?;
-    if !metadata.is_file()
-        || metadata.file_type().is_symlink()
-        || metadata_is_windows_reparse(&metadata)
-    {
-        return Err(format!(
-            "{subject} is not a regular file: {}",
-            path.display()
-        ));
-    }
-    file.write_all(contents.as_bytes())
-        .and_then(|()| file.sync_all())
-        .map_err(|error| format!("Failed to write {subject} `{}`: {error}", path.display()))
 }
 
 pub(super) fn validate_destructive_cache_root(path: &Path) -> Result<(), String> {

@@ -13,58 +13,6 @@ pub struct LoomDaemonStartResult {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PackagedArtBootstrapResult {
-    pub available: bool,
-    pub applied: bool,
-    pub catalog_hash: Option<String>,
-    pub framework_ids: Vec<String>,
-    pub art_ids: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(super) struct PackagedArtCatalog {
-    #[serde(default)]
-    pub(super) packages: Vec<PackagedArtCatalogEntry>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(super) struct PackagedFrameworkCatalog {
-    #[serde(default)]
-    pub(super) frameworks: Vec<PackagedFrameworkCatalogEntry>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(super) struct PackagedFrameworkCatalogEntry {
-    pub(super) id: String,
-    pub(super) version: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub(super) struct PackagedMcpServerCatalog {
-    #[serde(default)]
-    pub(super) servers: Vec<PackagedMcpServerCatalogEntry>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct PackagedMcpServerCatalogEntry {
-    pub(super) id: String,
-    pub(super) qualified_id: String,
-    pub(super) version: String,
-    pub(super) zip: String,
-    pub(super) sha256: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub(super) struct PackagedArtCatalogEntry {
-    pub(super) id: String,
-    pub(super) framework: String,
-    pub(super) zip: String,
-    pub(super) sha256: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct LoomSnapshot {
     pub base_url: String,
     pub connection_state: String,
@@ -244,7 +192,6 @@ pub(super) fn start_loom_daemon_locked(
         )
     })?;
     let (host, port) = parse_loopback_http_url(&base_url)?;
-    let bundled_art_sha256_allowlist = packaged_art_sha256_allowlist(&current_exe)?;
     let mut command = std::process::Command::new(&daemon_path);
     command
         .env("LOOM_DAEMON_HOST", host)
@@ -270,12 +217,6 @@ pub(super) fn start_loom_daemon_locked(
                 command.env(name, value);
             }
         }
-    }
-    if !bundled_art_sha256_allowlist.is_empty() {
-        command.env(
-            BUNDLED_ART_SHA256_ALLOWLIST_ENV,
-            bundled_art_sha256_allowlist.join(","),
-        );
     }
 
     // Write the discovery manifest to the shared Neuro capabilities dir so peer

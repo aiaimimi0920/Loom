@@ -77,6 +77,7 @@ fn apply_otter_canvas_runtime_overlays(
 #[derive(Default)]
 struct ActiveOtterCanvasCache {
     base: otter_canvas::OtterCanvasDocumentCache,
+    live_reconciled: Option<Arc<otter_canvas::OtterCanvasDocument>>,
     overlay: Option<(
         Arc<otter_canvas::OtterCanvasDocument>,
         HashMap<String, OtterCanvasRuntimeNodeState>,
@@ -86,6 +87,7 @@ struct ActiveOtterCanvasCache {
 static ACTIVE_OTTER_CANVAS_CACHE: OnceLock<Mutex<ActiveOtterCanvasCache>> = OnceLock::new();
 
 fn load_active_otter_canvas_document() -> Result<Arc<otter_canvas::OtterCanvasDocument>> {
+    let session_path = otter_session_path();
     let mut cache = ACTIVE_OTTER_CANVAS_CACHE
         .get_or_init(|| Mutex::new(ActiveOtterCanvasCache::default()))
         .lock()
@@ -93,17 +95,53 @@ fn load_active_otter_canvas_document() -> Result<Arc<otter_canvas::OtterCanvasDo
     let live = otter_live_workflow_snapshots()
         .lock()
         .map_err(|_| anyhow::anyhow!("Otter live snapshot lock poisoned"))?;
-    let base = if let Some(snapshot) = live.get(HOOK_LIVE_WORKFLOW_ID) {
-        cache.base.serialized(
-            &snapshot.source_path,
-            &snapshot.bytes,
-            &snapshot.root,
-            &snapshot.updated_at,
-        )
+    let active_live = live
+        .get(HOOK_LIVE_WORKFLOW_ID)
+        .filter(|s| s.source_path == session_path);
+    let persisted_base = if let Some(snapshot) = active_live {
+        cache
+            .base
+            .newer_checkpoint(&session_path, snapshot.document_revision)
+            .unwrap_or_else(|| {
+                cache.base.serialized(
+                    &snapshot.source_path,
+                    &snapshot.bytes,
+                    &snapshot.root,
+                    &snapshot.updated_at,
+                )
+            })
     } else {
-        cache.base.read(&otter_session_path())?
+        cache.base.read(&session_path)?
     };
     drop(live);
+    let base = if let Some(probe) = probe_local_otter_desktop_windows(&session_path) {
+        if let Some(reconciled) = otter_canvas::OtterCanvasDocument::reconcile_with_live_windows(
+            Some(persisted_base.as_ref()),
+            &probe,
+        ) {
+            if let Some(prior) = cache.live_reconciled.as_ref() {
+                if prior.snapshot.revision == reconciled.snapshot.revision
+                    && prior.snapshot.updated_at == reconciled.snapshot.updated_at
+                {
+                    Arc::clone(prior)
+                } else {
+                    let next = Arc::new(reconciled);
+                    cache.live_reconciled = Some(Arc::clone(&next));
+                    next
+                }
+            } else {
+                let next = Arc::new(reconciled);
+                cache.live_reconciled = Some(Arc::clone(&next));
+                next
+            }
+        } else {
+            cache.live_reconciled = None;
+            persisted_base
+        }
+    } else {
+        cache.live_reconciled = None;
+        persisted_base
+    };
     let statuses = otter_canvas_runtime_statuses()
         .lock()
         .map_err(|_| anyhow::anyhow!("Otter canvas status lock poisoned"))?;

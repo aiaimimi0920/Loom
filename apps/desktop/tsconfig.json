@@ -17,6 +17,6 @@
     "noEmit": true,
     "jsx": "react-jsx"
   },
-  "include": ["src", "rsbuild.config.ts"],
+  "include": ["src", "tests/*.tsx", "rsbuild.config.ts"],
   "references": []
 }

@@ -38,18 +38,24 @@ export function OtterCanvasNode({
     if (!previewPath) {
       return;
     }
-    let cancelled = false;
+    let objectUrl: string | undefined;
     const controller = new AbortController();
     void loadOtterCanvasPreview(baseUrl, previewPath, controller.signal)
-      .then((src) => {
-        if (!cancelled) setPreviewSrc(src);
+      .then((preview) => {
+        if (controller.signal.aborted) return;
+        if (typeof preview === "string") {
+          setPreviewSrc(preview);
+        } else {
+          objectUrl = URL.createObjectURL(new Blob([preview], { type: "application/octet-stream" }));
+          setPreviewSrc(objectUrl);
+        }
       })
       .catch(() => {
-        if (!cancelled) setPreviewFailed(true);
+        if (!controller.signal.aborted) setPreviewFailed(true);
       });
     return () => {
-      cancelled = true;
       controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [baseUrl, previewPath]);
 

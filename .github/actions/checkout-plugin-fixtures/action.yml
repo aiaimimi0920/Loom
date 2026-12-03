@@ -1,0 +1,15 @@
+name: Checkout optional plugin fixtures
+description: Fetch external reference plugins for explicit host interoperability tests only
+inputs:
+  path:
+    description: Destination relative to GITHUB_WORKSPACE
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v5
+      with:
+        repository: aiaimimi0920/loom-plugin
+        ref: 25a5f3af31b98cca38bd24b99f662ab6ca9f9549
+        path: ${{ inputs.path }}
+        persist-credentials: false

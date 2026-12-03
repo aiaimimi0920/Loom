@@ -176,6 +176,7 @@ pub struct DaemonConfig {
     tls_terminated: bool,
     allow_lan_management: bool,
     enable_management_ui: bool,
+    discover_local_displays: bool,
     manifest_dir: Option<PathBuf>,
     mcp_registry_endpoint: String,
     ai_gateway: AiGatewayConfig,
@@ -206,6 +207,7 @@ impl DaemonConfig {
             tls_terminated: false,
             allow_lan_management: false,
             enable_management_ui: cfg!(feature = "management-ui"),
+            discover_local_displays: false,
             manifest_dir: None,
             mcp_registry_endpoint: std::env::var("LOOM_MCP_REGISTRY_ENDPOINT")
                 .ok()
@@ -281,6 +283,24 @@ impl DaemonConfig {
         }
         let enabled = !matches!(trimmed, "0" | "false" | "FALSE" | "no" | "NO");
         self.with_management_ui(enabled)
+    }
+
+    #[must_use]
+    pub fn with_local_display_discovery(mut self, enabled: bool) -> Self {
+        self.discover_local_displays = enabled;
+        self
+    }
+
+    #[must_use]
+    pub fn with_local_display_discovery_from_env(self) -> Self {
+        let enabled = std::env::var("LOOM_DISCOVER_LOCAL_DISPLAYS")
+            .ok()
+            .map(|raw| raw.trim().to_owned())
+            .filter(|trimmed| !trimmed.is_empty())
+            .map_or(true, |trimmed| {
+                !matches!(trimmed.as_str(), "0" | "false" | "FALSE" | "no" | "NO")
+            });
+        self.with_local_display_discovery(enabled)
     }
 
     #[must_use]

@@ -1,132 +1,18 @@
-/* Owns Art card content, identity, and action layout; standard components own controls. */
+/* Owns compact Art store card footer alignment and Art icon sizing. */
 
 .art-store-grid {
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
 }
 
-.art-store-card__head,
-.art-store-card__badges,
-.art-store-card__actions {
+.art-store-card__bottom {
   display: flex;
   align-items: center;
-}
-
-.art-store-card__head {
-  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-}
-
-.art-store-card__head h3 {
-  display: -webkit-box;
-  min-width: 0;
-  padding-top: 5px;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: 1.08rem;
-  line-height: 1.25;
-}
-
-.art-store-card__badges {
-  flex: 0 0 auto;
-  gap: 6px;
-}
-
-.art-store-card__body {
-  display: grid;
-  min-height: 0;
-  align-content: start;
   gap: 8px;
-}
-
-.art-store-card__description {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  color: rgba(17, 22, 20, 0.72);
-  line-height: 1.5;
-}
-
-.art-store-card__identity {
-  margin: 0;
-  overflow: hidden;
-  color: rgba(17, 22, 20, 0.52);
-  font-size: 0.76rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.art-store-card__actions {
-  grid-row: 3;
-  justify-content: flex-end;
-  margin-top: auto;
-}
-
-.art-registry-card__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.art-registry-card__head h3 {
-  display: -webkit-box;
   min-width: 0;
-  padding-top: 5px;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: 1.08rem;
-  line-height: 1.25;
-}
-
-.art-registry-card__framework-icon {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border: 1px solid rgba(17, 22, 20, 0.14);
-  border-radius: 12px;
-  background: rgba(17, 22, 20, 0.07);
-  color: #18211d;
-}
-
-.art-registry-card__framework-icon {
-  pointer-events: auto;
 }
 
 .art-icon {
-  width: 20px;
-  height: 20px;
-}
-
-.art-registry-card__description {
-  display: -webkit-box;
-  margin: 0;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  color: rgba(17, 22, 20, 0.72);
-  line-height: 1.5;
-}
-
-.art-registry-card__body {
-  display: grid;
-  min-height: 0;
-  align-content: start;
-  gap: 9px;
-}
-
-.art-registry-card__actions {
-  display: flex;
-  grid-row: 3;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 4px;
+  width: 16px;
+  height: 16px;
 }

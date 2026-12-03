@@ -1,5 +1,5 @@
 fn pairing_payload() -> Value {
-    let key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     json!({"name":"Bounded pairing", "kind":"computer", "address":"hook://fixture",
         "publicKey":BASE64.encode(key.verifying_key().to_bytes())})
 }

@@ -18,6 +18,26 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
+pub(super) fn prepare_payload(
+    request: &FrameworkExecuteRequest,
+    art_dir: &Path,
+) -> Result<Value, String> {
+    let execution = execute(request, art_dir)?;
+    let mut payload = serde_json::to_value(request)
+        .map_err(|error| format!("cannot serialize framework request: {error}"))?;
+    if let Some(context) = payload.get_mut("context").and_then(Value::as_object_mut) {
+        context.insert("credentials".to_owned(), Value::Array(Vec::new()));
+    }
+    payload
+        .as_object_mut()
+        .expect("framework request serializes as an object")
+        .insert(
+            "frameworkData".to_owned(),
+            serde_json::json!({ "mcp": execution }),
+        );
+    Ok(payload)
+}
+
 include!("mcp/model.rs");
 include!("mcp/execute.rs");
 include!("mcp/manifest.rs");

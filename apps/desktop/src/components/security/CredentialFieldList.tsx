@@ -28,7 +28,7 @@ export function CredentialFieldList({
         label={t("security.credential.tableLabel")}
         rows={credentials}
         getRowKey={credentialFieldId}
-        empty={<EmptyState title={t("security.credential.empty")} />}
+        empty={<EmptyState title={t("security.credential.empty")} compact />}
         columns={[
           {
             key: "name",

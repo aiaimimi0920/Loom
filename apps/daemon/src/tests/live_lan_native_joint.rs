@@ -54,7 +54,7 @@ fn live_lan_native_joint(direct: bool) {
     let executable = PathBuf::from(std::env::var_os("OTTER_NATIVE_TEST_EXE").unwrap());
     assert!(executable.is_absolute() && executable.is_file());
     let mut f = Fixture::new();
-    let key = ed25519_dalek::SigningKey::generate(&mut OsRng);
+    let key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
     let (viewer, viewer_token) = super::wall_http::pair_with_key(f.port, "LAN native viewer", &key);
     let (source, source_token) = pair(f.port, "LAN source");
     f.device = viewer;
@@ -137,12 +137,17 @@ fn live_lan_native_joint(direct: bool) {
         let output = PathBuf::from(output);
         assert!(output.is_absolute());
         fs::create_dir(&output).unwrap();
-        fs::write(output.join("oracle.json"), serde_json::to_vec_pretty(&json!({
-            "endpoint":lan["endpoint"],"restartedEndpoint":restarted["endpoint"],
-            "directViewer":direct,"rawWireFixture":true,"nativeGpuViewer":true,
-            "revokedViewerRejectedAfterRestart":true,"mediaPermits":0,
-            "ordinaryDualProduct":false,"physicalCrossDevice":false
-        })).unwrap()).unwrap();
+        fs::write(
+            output.join("oracle.json"),
+            serde_json::to_vec_pretty(&json!({
+                "endpoint":lan["endpoint"],"restartedEndpoint":restarted["endpoint"],
+                "directViewer":direct,"rawWireFixture":true,"nativeGpuViewer":true,
+                "revokedViewerRejectedAfterRestart":true,"mediaPermits":0,
+                "ordinaryDualProduct":false,"physicalCrossDevice":false
+            }))
+            .unwrap(),
+        )
+        .unwrap();
         if direct {
             fs::copy(
                 f.root.join("lan-direct-update.json"),

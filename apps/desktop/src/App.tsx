@@ -2,35 +2,41 @@ import {
   DEFAULT_OTTER_BRIDGE_URL,
   fallbackSnapshot,
   HOOK_CANVAS_POLL_INTERVAL_MS,
-  LoomMark,
-  NavigationItem,
   navigationItems,
-  primaryNavigationItems,
   RuntimeConfig,
   SectionId,
   ShellIcon,
-  utilityNavigationItems,
 } from "./components/app/appShell";
+import { AppLeftRail } from "./components/app/AppLeftRail";
+import { AccountWorkspacePanel } from "./components/account/AccountWorkspacePanel";
+import { useUnifiedAccountSession } from "./components/account/useUnifiedAccountSession";
 import { ArtPanel } from "./components/art/ArtPanel";
 import { ArtCreationRequest } from "./components/art/artWizardModel";
 import { DeviceManagementPanel } from "./components/devices/DeviceManagementPanel";
-import { AppConfirmViewport, AppToastViewport, pushAppToast } from "./components/feedback/AppFeedback";
+import { AppConfirmViewport, AppToastViewport } from "./components/feedback/AppFeedback";
 import { OtterBridgePanel } from "./components/otter/OtterBridgePanel";
 import { type WorkflowArtCreationRequest } from "./components/otter/OtterCanvasThumbnail";
 import { McpPanel } from "./components/mcp/McpPanel";
+import {
+  SettingsAppSwitcher,
+  SettingsNavigationProvider,
+  SettingsSearch,
+  SettingsSubheaderBar,
+  ShellPageTitle,
+} from "./components/settings/SettingsNavigation";
 import { SettingsPanel } from "./components/settings/SettingsPanel";
 import { maintainOtterBridgeAvailability } from "./services/otterBridgeAvailability";
 import { startOtterBridgeWorkflowSync } from "./services/otterBridgeWorkflowSync";
 import {
   getOtterCanvasRefreshTrigger,
-  type OtterCanvasSnapshot,
-  keepNewestOtterCanvasSnapshot,
+  type OwnedCanvasSnapshot,
+  updateOwnedCanvasSnapshot,
   readOtterCanvasSnapshot,
 } from "./services/otterCanvas";
 import { createLatestRequestGate, createSingleFlightGate } from "./services/latestRequest";
 import { refreshSharedSnapshot } from "./services/snapshotRefresh";
+import { startDisplayPolling } from "./services/displayPolling";
 import {
-  bootstrapPackagedArts,
   DEFAULT_LOOM_DAEMON_URL,
   getLoomSettings,
   LoomSnapshot,
@@ -41,10 +47,11 @@ import {
 } from "./services/loomApi";
 import { applyLoomGeneralSettings } from "./services/loomGeneralSettings";
 import { isDesktopTauriShell, resolveBrowserDaemonBaseUrl } from "./services/loomRuntimeTarget";
+import { useDesktopTrayEvents } from "./hooks/useDesktopTrayEvents";
 import { uiText, useUiText } from "./i18n/index.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { IconButton, NavigationItem as NeuroNavigationItem } from "@neuro/ui";
+import { IconButton } from "@neuro/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export default function App() {
@@ -54,17 +61,20 @@ export default function App() {
   const otterCanvasRequestGate = useRef(createLatestRequestGate());
   const otterCanvasSingleFlight = useRef(createSingleFlightGate());
   const otterCanvasFlightBaseUrl = useRef<string | null>(null);
-  const packagedArtsBootstrapBaseUrl = useRef<string | null>(null);
+  const accountRefreshRef = useRef<(() => void) | null>(null);
   const appMountedRef = useRef(true);
   const [activeSection, setActiveSection] = useState<SectionId>("mcp");
+  useDesktopTrayEvents();
   const [railCollapsed, setRailCollapsed] = useState(() => window.matchMedia("(max-width: 820px)").matches);
   const [snapshot, setSnapshot] = useState<LoomSnapshot>(fallbackSnapshot);
   const [loading, setLoading] = useState(false);
   const [autoStartAttempted, setAutoStartAttempted] = useState(false);
   const [pendingArtCreationRequest, setPendingArtCreationRequest] = useState<ArtCreationRequest | null>(null);
-  const [otterCanvas, setOtterCanvas] = useState<OtterCanvasSnapshot | null>(null);
+  const [canvasCache, setCanvasCache] = useState<OwnedCanvasSnapshot | null>(null);
+  const otterCanvas = canvasCache?.owner === snapshot.baseUrl ? canvasCache.snapshot : null;
   const [otterCanvasLoading, setOtterCanvasLoading] = useState(false);
-  const [otterCanvasError, setOtterCanvasError] = useState<string | null>(null);
+  const [canvasFailure, setCanvasFailure] = useState<{ baseUrl: string; message: string } | null>(null);
+  const otterCanvasError = canvasFailure?.baseUrl === snapshot.baseUrl ? canvasFailure.message : null;
   const [otterCanvasRefreshVersion, setOtterCanvasRefreshVersion] = useState(0);
   const [hookBridgeUrl, setOtterBridgeUrl] = useState(DEFAULT_OTTER_BRIDGE_URL);
   const otterCanvasRefreshTrigger = getOtterCanvasRefreshTrigger({
@@ -114,6 +124,7 @@ export default function App() {
   }, []);
 
   const refresh = useCallback(async (): Promise<void> => {
+    accountRefreshRef.current?.();
     await refreshSnapshot();
   }, [refreshSnapshot]);
 
@@ -129,12 +140,12 @@ export default function App() {
       try {
         const next = await readOtterCanvasSnapshot(baseUrl);
         if (otterCanvasRequestGate.current.isCurrent(requestToken)) {
-          setOtterCanvas((previous) => keepNewestOtterCanvasSnapshot(previous, next));
-          setOtterCanvasError(null);
+          setCanvasCache((previous) => updateOwnedCanvasSnapshot(previous, baseUrl, next));
+          setCanvasFailure(null);
         }
       } catch (error) {
         if (otterCanvasRequestGate.current.isCurrent(requestToken)) {
-          setOtterCanvasError(error instanceof Error ? error.message : uiText("otter.canvas.readFailed"));
+          setCanvasFailure({ baseUrl, message: error instanceof Error ? error.message : uiText("otter.canvas.readFailed") });
         }
       } finally {
         if (otterCanvasRequestGate.current.isCurrent(requestToken)) {
@@ -214,12 +225,9 @@ export default function App() {
     if (otterCanvasRefreshTrigger === null || activeSection !== "otter-bridge") {
       return;
     }
-    const interval = window.setInterval(() => {
+    return startDisplayPolling(() => {
       void refreshOtterCanvas(snapshot.baseUrl);
     }, HOOK_CANVAS_POLL_INTERVAL_MS);
-    return () => {
-      window.clearInterval(interval);
-    };
   }, [activeSection, otterCanvasRefreshTrigger, refreshOtterCanvas, snapshot.baseUrl]);
 
   useEffect(() => {
@@ -234,48 +242,6 @@ export default function App() {
     setAutoStartAttempted(true);
     void startLocalService();
   }, [autoStartAttempted, loading, snapshot.connectionState, snapshot.checkedAt]);
-
-  useEffect(() => {
-    if (
-      !isDesktopTauriShell() ||
-      snapshot.connectionState !== "online" ||
-      packagedArtsBootstrapBaseUrl.current === snapshot.baseUrl
-    ) {
-      return;
-    }
-    packagedArtsBootstrapBaseUrl.current = snapshot.baseUrl;
-    let cancelled = false;
-    void (async () => {
-      let lastError: unknown = null;
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        if (cancelled) return;
-        try {
-          const result = await bootstrapPackagedArts(snapshot.baseUrl);
-          if (!cancelled && result.applied) {
-            await refresh();
-          }
-          return;
-        } catch (error) {
-          lastError = error;
-          if (attempt < 2) {
-            await new Promise((resolve) => window.setTimeout(resolve, 1000 * (attempt + 1)));
-          }
-        }
-      }
-      if (!cancelled) {
-        pushAppToast({
-          level: "error",
-          text: lastError instanceof Error ? lastError.message : uiText("shell.packagedArtsBootstrapFailed"),
-        });
-      }
-    })();
-    return () => {
-      cancelled = true;
-      if (packagedArtsBootstrapBaseUrl.current === snapshot.baseUrl) {
-        packagedArtsBootstrapBaseUrl.current = null;
-      }
-    };
-  }, [refresh, snapshot.baseUrl, snapshot.connectionState]);
 
   // Keep the daemon-owned bridge alive; WebSocket retries alone cannot recover
   // when a transient startup failure leaves the listener stopped.
@@ -337,176 +303,158 @@ export default function App() {
     }
   }, []);
 
-  const renderNavigationItem = (item: NavigationItem) => (
-    <NeuroNavigationItem
-      className="rail-item"
-      active={activeSection === item.id}
-      key={item.id}
-      title={t(item.labelKey)}
-      aria-label={t(item.labelKey)}
-      data-testid={item.id === "otter-bridge" ? "nav-otter-bridge" : undefined}
-      onClick={() => setActiveSection(item.id)}
-    >
-      <span className="rail-item__icon"><ShellIcon kind={item.icon} /></span>
-      <span className="rail-item__label">{t(item.labelKey)}</span>
-    </NeuroNavigationItem>
-  );
-
-  const isTooling = activeSection === "registry" || activeSection === "otter-bridge";
-  const panelClass =
-    activeSection === "settings"
-      ? "workspace-panel workspace-panel--settings"
-      : isTooling
-        ? "workspace-panel workspace-panel--tooling"
-        : "workspace-panel";
-  const scrollClass =
-    activeSection === "devices"
-      ? "workspace-scroll workspace-scroll--devices"
-      : activeSection === "settings"
-        ? "workspace-scroll workspace-scroll--settings"
+  const isSettings = activeSection === "settings";
+  const isAccount = activeSection === "account";
+  const isDevices = activeSection === "devices";
+  const isCanvas = activeSection === "otter-bridge";
+  const isTooling = activeSection === "registry" || isCanvas;
+  const accountSession = useUnifiedAccountSession(snapshot.baseUrl, snapshot.connectionState === "online");
+  const [accountRefreshTick, setAccountRefreshTick] = useState(0);
+  accountRefreshRef.current = isAccount
+    ? () => {
+        void accountSession.refreshSession();
+        setAccountRefreshTick((tick) => tick + 1);
+      }
+    : null;
+  const shellClassName = `desktop-shell${railCollapsed ? " desktop-shell--rail-collapsed" : ""}${isSettings ? " desktop-shell--settings" : ""}${isDevices ? " desktop-shell--devices" : ""}`;
+  const panelClass = isSettings || isAccount || isDevices ? "workspace-panel workspace-panel--settings" : isTooling ? "workspace-panel workspace-panel--tooling" : "workspace-panel";
+  const scrollClass = isDevices
+    ? "workspace-scroll workspace-scroll--devices"
+    : isSettings || isAccount
+      ? "workspace-scroll workspace-scroll--settings"
+      : isCanvas
+        ? "workspace-scroll workspace-scroll--tooling workspace-scroll--canvas"
         : isTooling
           ? "workspace-scroll workspace-scroll--tooling"
           : "workspace-scroll";
 
   return (
-    <main className={railCollapsed ? "desktop-shell desktop-shell--rail-collapsed" : "desktop-shell"}>
-      <AppToastViewport />
-      <AppConfirmViewport />
-      <header className="app-titlebar">
-        <div
-          className="app-titlebar__drag-region"
-          data-tauri-drag-region={isDesktopTauriShell() || undefined}
-          onDoubleClick={isDesktopTauriShell() ? () => void runWindowCommand("toggle-maximize") : undefined}
-        >
-          {activeSection === "settings" ? (
+    <SettingsNavigationProvider>
+      <main className={shellClassName}>
+        <AppToastViewport />
+        <AppConfirmViewport />
+        <header className="app-titlebar">
+          <div
+            className="app-titlebar__drag-region"
+            data-tauri-drag-region={isDesktopTauriShell() || undefined}
+            onDoubleClick={isDesktopTauriShell() ? () => void runWindowCommand("toggle-maximize") : undefined}
+          >
+            {isSettings || isAccount ? (
+              <IconButton
+                className="app-titlebar__back"
+                variant="quiet"
+                label={t("shell.titlebar.backToMcp")}
+                title={t("shell.titlebar.backToMcp")}
+                onDoubleClick={(event) => event.stopPropagation()}
+                onClick={() => setActiveSection("mcp")}
+              >
+                <ShellIcon kind="back" />
+              </IconButton>
+            ) : null}
+            {isSettings ? (
+              <div className="app-titlebar__app-switcher" onDoubleClick={(event) => event.stopPropagation()}>
+                <SettingsAppSwitcher />
+              </div>
+            ) : (
+              <ShellPageTitle title={t(activeNavigation.labelKey)} settings={isSettings} />
+            )}
+          </div>
+          <div className="app-titlebar__controls">
+            {isSettings ? (
+              <div className="app-titlebar__settings-tools">
+                <SettingsSearch />
+              </div>
+            ) : null}
             <IconButton
-              className="app-titlebar__back"
+              className="loom-window-control loom-window-control--refresh"
               variant="quiet"
-              label={t("shell.titlebar.backToMcp")}
-              title={t("shell.titlebar.backToMcp")}
-              onDoubleClick={(event) => event.stopPropagation()}
-              onClick={() => setActiveSection("mcp")}
+              label={t("common.refresh")}
+              title={t("common.refresh")}
+              loading={loading}
+              onClick={() => void refresh()}
             >
-              <ShellIcon kind="back" />
+              <ShellIcon kind="refresh" />
             </IconButton>
-          ) : null}
-        </div>
-        <div className="app-titlebar__controls">
-          <IconButton
-            className="loom-window-control loom-window-control--refresh"
-            variant="quiet"
-            label={t("common.refresh")}
-            title={t("common.refresh")}
-            loading={loading}
-            onClick={() => void refresh()}
-          >
-            <ShellIcon kind="refresh" />
-          </IconButton>
-          {isDesktopTauriShell() ? <><IconButton
-            className="loom-window-control"
-            variant="quiet"
-            label={t("shell.window.minimize")}
-            title={t("shell.window.minimize")}
-            onClick={() => void runWindowCommand("minimize")}
-          >
-            <ShellIcon kind="minimize" />
-          </IconButton>
-          <IconButton
-            className="loom-window-control"
-            variant="quiet"
-            label={t("shell.window.toggleMaximize")}
-            title={t("shell.window.toggleMaximize")}
-            onClick={() => void runWindowCommand("toggle-maximize")}
-          >
-            <ShellIcon kind="maximize" />
-          </IconButton>
-          <IconButton
-            className="loom-window-control"
-            variant="danger"
-            label={t("common.close")}
-            title={t("common.close")}
-            onClick={() => void runWindowCommand("close")}
-          >
-            <ShellIcon kind="close" />
-          </IconButton></> : null}
-        </div>
-      </header>
+            {isDesktopTauriShell() ? <><IconButton
+              className="loom-window-control"
+              variant="quiet"
+              label={t("shell.window.minimize")}
+              title={t("shell.window.minimize")}
+              onClick={() => void runWindowCommand("minimize")}
+            >
+              <ShellIcon kind="minimize" />
+            </IconButton>
+            <IconButton
+              className="loom-window-control"
+              variant="quiet"
+              label={t("shell.window.toggleMaximize")}
+              title={t("shell.window.toggleMaximize")}
+              onClick={() => void runWindowCommand("toggle-maximize")}
+            >
+              <ShellIcon kind="maximize" />
+            </IconButton>
+            <IconButton
+              className="loom-window-control loom-window-control--close"
+              variant="quiet"
+              label={t("common.close")}
+              title={t("common.close")}
+              onClick={() => void runWindowCommand("close")}
+            >
+              <ShellIcon kind="close" />
+            </IconButton></> : null}
+          </div>
+        </header>
 
-      <aside className="left-rail">
-        <div className="app-titlebar__brand">
-          <IconButton
-            className="shell-rail-toggle"
-            variant="quiet"
-            label={railCollapsed ? t("shell.rail.expand") : t("shell.rail.collapse")}
-            title={railCollapsed ? t("shell.rail.expand") : t("shell.rail.collapse")}
-            aria-expanded={!railCollapsed}
-            onClick={() => setRailCollapsed((collapsed) => !collapsed)}
-          >
-            <span className="shell-rail-toggle__icon"><ShellIcon kind="sidebar" /></span>
-            <span className="shell-rail-toggle__mark"><LoomMark /></span>
-          </IconButton>
-          <span className="app-titlebar__product-mark"><LoomMark /></span>
-          <strong className="app-titlebar__product-name">Loom</strong>
-        </div>
+        <AppLeftRail
+          activeSection={activeSection}
+          railCollapsed={railCollapsed}
+          accountSession={accountSession}
+          onToggleRail={() => setRailCollapsed((collapsed) => !collapsed)}
+          setActiveSection={setActiveSection}
+        />
 
-        <nav className="rail-nav" aria-label={t("shell.rail.sectionsAria")}>
-          {primaryNavigationItems.map(renderNavigationItem)}
-        </nav>
-
-        <div className="rail-footer">
-          <NeuroNavigationItem
-            className="rail-item rail-device-button"
-            active={activeSection === "devices"}
-            title={t("shell.nav.devices")}
-            aria-label={t("shell.nav.devices")}
-            onClick={() => setActiveSection("devices")}
-          >
-            <span className="rail-item__icon"><ShellIcon kind="device" /></span>
-            <span className="rail-item__label">{t("shell.nav.devices")}</span>
-          </NeuroNavigationItem>
-          <nav className="rail-utility-nav" aria-label={t("shell.rail.utilitiesAria")}>
-            {utilityNavigationItems.map(renderNavigationItem)}
-          </nav>
-        </div>
-      </aside>
-
-      <section className={panelClass}>
-        {activeSection !== "devices" && activeSection !== "settings" ? (
-          <header className={isTooling ? "workspace-header workspace-header--tooling" : "workspace-header"}>
-            <div><h1>{t(activeNavigation.labelKey)}</h1></div>
-          </header>
-        ) : null}
-
-        <div className={scrollClass}>
-          {activeSection === "mcp" && (
-            <McpPanel servers={snapshot.mcpServers} baseUrl={snapshot.baseUrl} refresh={refresh} />
-          )}
-          {activeSection === "registry" && (
-            <ArtPanel
-              tools={snapshot.tools}
-              mcpServers={snapshot.mcpServers}
-              workflows={snapshot.workflows}
-              baseUrl={snapshot.baseUrl}
-              refresh={refresh}
-              pendingCreationRequest={pendingArtCreationRequest}
-              onCreationRequestHandled={handleArtCreationRequestHandled}
-            />
-          )}
-          {activeSection === "otter-bridge" && (
-            <OtterBridgePanel
-              baseUrl={snapshot.baseUrl}
-              otterCanvas={otterCanvas}
-              otterCanvasError={otterCanvasError}
-              tools={snapshot.tools}
-              onCreateWorkflowArt={openWorkflowArtCreator}
-            />
-          )}
-          {activeSection === "devices" && (
-            <DeviceManagementPanel baseUrl={snapshot.baseUrl} online={snapshot.connectionState === "online"} />
-          )}
-          {activeSection === "settings" && <SettingsPanel snapshot={snapshot} />}
-        </div>
-      </section>
-    </main>
+        <section className={panelClass}>
+          {isSettings ? <SettingsSubheaderBar /> : null}
+          <div className={scrollClass}>
+            {activeSection === "mcp" && (
+              <McpPanel servers={snapshot.mcpServers} baseUrl={snapshot.baseUrl} refresh={refresh} />
+            )}
+            {activeSection === "registry" && (
+              <ArtPanel
+                tools={snapshot.tools}
+                mcpServers={snapshot.mcpServers}
+                workflows={snapshot.workflows}
+                baseUrl={snapshot.baseUrl}
+                online={snapshot.connectionState === "online"}
+                refresh={refresh}
+                pendingCreationRequest={pendingArtCreationRequest}
+                onCreationRequestHandled={handleArtCreationRequestHandled}
+              />
+            )}
+            {activeSection === "otter-bridge" && (
+              <OtterBridgePanel
+                baseUrl={snapshot.baseUrl}
+                otterCanvas={otterCanvas}
+                otterCanvasError={otterCanvasError}
+                tools={snapshot.tools}
+                onCreateWorkflowArt={openWorkflowArtCreator}
+              />
+            )}
+            {activeSection === "devices" && (
+              <DeviceManagementPanel baseUrl={snapshot.baseUrl} online={snapshot.connectionState === "online"} />
+            )}
+            {isSettings && <SettingsPanel snapshot={snapshot} />}
+            {isAccount && (
+              <AccountWorkspacePanel
+                baseUrl={snapshot.baseUrl}
+                online={snapshot.connectionState === "online"}
+                session={accountSession}
+                refreshTick={accountRefreshTick}
+              />
+            )}
+          </div>
+        </section>
+      </main>
+    </SettingsNavigationProvider>
   );
 }

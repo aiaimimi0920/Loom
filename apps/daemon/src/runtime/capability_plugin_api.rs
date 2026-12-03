@@ -69,9 +69,7 @@ fn route_capability_plugins(
     let response = match (request.method.as_str(), route_path) {
         ("GET", "/v1/capability-plugins/extensions") => capability_extension_snapshot(runtime),
         ("GET", "/v1/capability-plugins") => list_capability_plugins(control_plane_root),
-        ("GET", "/v1/capability-plugins/grants") => {
-            list_capability_grants(control_plane_root)
-        }
+        ("GET", "/v1/capability-plugins/grants") => list_capability_grants(control_plane_root),
         ("GET", "/v1/capability-plugins/catalog") => {
             list_capability_catalog(control_plane_root, hook_bridge)
         }
@@ -209,12 +207,8 @@ fn capability_lifecycle_route(request: &ParsedHttpRequest, route_path: &str) -> 
     ["/enable", "/disable", "/upgrade", "/rollback", "/uninstall"]
         .iter()
         .any(|suffix| {
-            decoded_package_path_id_with_suffix(
-                route_path,
-                "/v1/capability-plugins/",
-                suffix,
-            )
-            .is_some()
+            decoded_package_path_id_with_suffix(route_path, "/v1/capability-plugins/", suffix)
+                .is_some()
         })
 }
 
@@ -249,7 +243,9 @@ fn list_capability_grants(control_plane_root: &Path) -> Result<(u16, String)> {
 fn install_capability_plugin(body: &str, control_plane_root: &Path) -> Result<(u16, String)> {
     let request: InstallCapabilityRequest = match serde_json::from_str(body) {
         Ok(request) => request,
-        Err(error) => return capability_bad_request("invalid_capability_install", error.to_string()),
+        Err(error) => {
+            return capability_bad_request("invalid_capability_install", error.to_string())
+        }
     };
     if request.zip_base64.len() > MAX_LOCAL_CAPABILITY_ZIP_BASE64_BYTES {
         return capability_bad_request(
@@ -280,18 +276,15 @@ fn approve_capability_plugin(
 ) -> Result<(u16, String)> {
     let request: ApproveCapabilityRequest = match serde_json::from_str(body) {
         Ok(request) => request,
-        Err(error) => return capability_bad_request("invalid_capability_approval", error.to_string()),
+        Err(error) => {
+            return capability_bad_request("invalid_capability_approval", error.to_string())
+        }
     };
     let registry = capability_registry(control_plane_root)?;
     let grants = loom_tool_registry::capability::CapabilityGrantStore::new(control_plane_root);
     capability_response(
         registry
-            .approve_permissions(
-                &grants,
-                qualified_id,
-                &request.digest,
-                &request.permissions,
-            )
+            .approve_permissions(&grants, qualified_id, &request.digest, &request.permissions)
             .map(|()| json!({ "approved": true })),
     )
 }
@@ -304,7 +297,9 @@ fn enable_capability_plugin(
 ) -> Result<(u16, String)> {
     let request: SelectCapabilityVersionRequest = match serde_json::from_str(body) {
         Ok(request) => request,
-        Err(error) => return capability_bad_request("invalid_capability_enable", error.to_string()),
+        Err(error) => {
+            return capability_bad_request("invalid_capability_enable", error.to_string())
+        }
     };
     let registry = capability_registry(control_plane_root)?;
     let grants = loom_tool_registry::capability::CapabilityGrantStore::new(control_plane_root);
@@ -353,7 +348,9 @@ fn upgrade_capability_plugin(
 ) -> Result<(u16, String)> {
     let request: SelectCapabilityVersionRequest = match serde_json::from_str(body) {
         Ok(request) => request,
-        Err(error) => return capability_bad_request("invalid_capability_upgrade", error.to_string()),
+        Err(error) => {
+            return capability_bad_request("invalid_capability_upgrade", error.to_string())
+        }
     };
     let Some(digest) = request.digest else {
         return capability_bad_request(
@@ -435,10 +432,7 @@ fn capability_registry(
 }
 
 fn capability_response(
-    result: std::result::Result<
-        Value,
-        loom_tool_registry::capability::CapabilityInstallError,
-    >,
+    result: std::result::Result<Value, loom_tool_registry::capability::CapabilityInstallError>,
 ) -> Result<(u16, String)> {
     match result {
         Ok(value) => Ok((200, serde_json::to_string(&value)?)),
@@ -446,6 +440,7 @@ fn capability_response(
     }
 }
 
+#[track_caller]
 fn capability_error_response(
     error: loom_tool_registry::capability::CapabilityInstallError,
 ) -> Result<(u16, String)> {
@@ -456,11 +451,31 @@ fn capability_error_response(
         Error::PermissionRequired(message) => (409, "capability_permission_required", message),
         Error::InvalidPackage(message) => (400, "invalid_capability_package", message),
         Error::InvalidState(message) => (400, "invalid_capability_state", message),
-        Error::InvalidRegistry(_) | Error::Io(_) | Error::Json(_) => (
-            500,
-            "capability_store_failed",
-            "capability control-plane operation failed".to_owned(),
-        ),
+        failure @ (Error::InvalidRegistry(_) | Error::Io(_) | Error::Json(_)) => {
+            // Keep untrusted registry contents, paths and credentials out of responses and logs.
+            let detail = match &failure {
+                Error::Io(error) => {
+                    format!("I/O {:?} (OS {:?})", error.kind(), error.raw_os_error())
+                }
+                Error::Json(error) => format!(
+                    "JSON {:?} at {}:{}",
+                    error.classify(),
+                    error.line(),
+                    error.column()
+                ),
+                Error::InvalidRegistry(_) => "invalid registry".to_owned(),
+                _ => unreachable!("public capability errors handled above"),
+            };
+            runtime_log_error(format!(
+                "capability store failure at {}: {detail}",
+                std::panic::Location::caller()
+            ));
+            (
+                500,
+                "capability_store_failed",
+                "capability control-plane operation failed".to_owned(),
+            )
+        }
     };
     structured_error(status, json!({ "code": code, "message": message }))
 }

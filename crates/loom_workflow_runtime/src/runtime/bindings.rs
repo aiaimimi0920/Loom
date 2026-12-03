@@ -12,7 +12,7 @@ pub(super) fn resolve_node_params(
     for (target, raw_value) in &node.params {
         let json_value = yaml_value_to_json(raw_value);
         if let Some(reference) = json_value.as_str() {
-            if let Some(resolved) = resolve_workflow_reference(reference, results) {
+            if let Some(resolved) = resolve_workflow_reference(reference, &node.needs, results) {
                 if let Some(image) = json_value_as_image(&resolved) {
                     if child_input.is_none() {
                         child_input = Some(image);

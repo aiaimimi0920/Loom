@@ -1,44 +1,5 @@
 // Tests for server edition status metadata, embedded `/ui/` web console auth, and LAN host policy.
 
-struct EditionTestDaemon {
-    port: u16,
-    shutdown: mpsc::Sender<()>,
-    handle: Option<JoinHandle<Result<()>>>,
-}
-
-impl EditionTestDaemon {
-    fn start(config: DaemonConfig) -> Self {
-        let daemon = LoomDaemon::bind(config).expect("bind test daemon");
-        let port = daemon.local_addr().expect("daemon local addr").port();
-        let (shutdown, rx) = mpsc::channel();
-        let handle = thread::spawn(move || daemon.serve_until(rx));
-        Self {
-            port,
-            shutdown,
-            handle: Some(handle),
-        }
-    }
-
-    fn stop(mut self) {
-        let _ = self.shutdown.send(());
-        if let Some(handle) = self.handle.take() {
-            handle
-                .join()
-                .expect("join test daemon")
-                .expect("clean daemon shutdown");
-        }
-    }
-}
-
-fn raw_http_get(port: u16, target: &str, extra_headers: &str) -> String {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect test daemon");
-    let raw = format!("GET {target} HTTP/1.1\r\n{extra_headers}Connection: close\r\n\r\n");
-    stream.write_all(raw.as_bytes()).expect("write request");
-    let mut out = String::new();
-    stream.read_to_string(&mut out).expect("read response");
-    out
-}
-
 #[test]
 fn management_ui_serves_login_gate_cookie_exchange_and_embedded_spa() {
     let server = EditionTestDaemon::start(

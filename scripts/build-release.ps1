@@ -39,9 +39,7 @@ $moduleRoot = Join-Path $PSScriptRoot "build-release"
 . (Join-Path $moduleRoot "Catalog.ps1")
 . (Join-Path $moduleRoot "Plan.ps1")
 . (Join-Path $moduleRoot "Execution.ps1")
-. (Join-Path $moduleRoot "FrameworkPackages.ps1")
-. (Join-Path $moduleRoot "McpPackages.ps1")
-. (Join-Path $moduleRoot "ArtPackages.ps1")
+. (Join-Path $moduleRoot "PreparedLogs.ps1")
 . (Join-Path $moduleRoot "Metadata.ps1")
 . (Join-Path $moduleRoot "Archives.ps1")
 
@@ -55,10 +53,7 @@ if ($DevelopmentOnly -and ($RequireCleanSource -or $PreparedPayloadRoot)) {
 $resolvedOutputRoot = Resolve-OutputRoot -Value $OutputRoot
 Assert-LoomBuildOutputRoot -OutputRoot $resolvedOutputRoot
 $destination = Resolve-LoomPackageRelativePath -PackageDir $resolvedOutputRoot -RelativePath $resolvedVersionId
-$catalog = Get-LoomCatalog `
-    -FrameworkPackageOutputRoot (Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePath "packages\frameworks") `
-    -McpServerPackageOutputRoot (Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePath "packages\mcp-servers") `
-    -SampleArtPackageOutputRoot (Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePath "packages\arts")
+$catalog = Get-LoomCatalog -DevelopmentOnly:$DevelopmentOnly
 $extensionCompatibility = $null
 if (-not [string]::IsNullOrWhiteSpace($ExtensionCompatibilityPath)) {
     $extensionCompatibility = Read-LoomExtensionCompatibility -Path $ExtensionCompatibilityPath
@@ -69,6 +64,7 @@ if (-not [string]::IsNullOrWhiteSpace($ExtensionCompatibilityPath)) {
     )
 }
 $preparedPayload = $null
+$commandRecords = @()
 if (-not [string]::IsNullOrWhiteSpace($PreparedPayloadRoot)) {
     $preparedPayload = [System.IO.Path]::GetFullPath($PreparedPayloadRoot)
     if (-not (Test-Path -LiteralPath $preparedPayload -PathType Container)) {
@@ -110,7 +106,11 @@ if (-not [string]::IsNullOrWhiteSpace($PreparedPayloadRoot)) {
             throw "Prepared Loom executable does not match its manifest record: $relative"
         }
     }
-    $catalog.commands = @($catalog.commands | Select-Object -Skip 3)
+    if ($preparedManifest.PSObject.Properties['formalReleaseApproved'] -and $preparedManifest.formalReleaseApproved -eq $false) {
+        throw "Internal-only prepared payloads must not be repackaged as a formal release."
+    }
+    $commandRecords = @(Get-LoomPreparedBuildRecords -Root $preparedPayload -Manifest $preparedManifest -ExpectedCommands $catalog.commands)
+    $catalog.commands = @()
 }
 $sourceGitDirty = Get-GitDirty
 if ($null -eq $sourceGitDirty) {
@@ -128,6 +128,10 @@ if ($null -ne $preparedPayload) {
 }
 if ($RequireCleanSource -and $sourceGitDirty -ne $false) {
     throw "Formal Loom release requires a clean, readable Git worktree. gitDirty=$sourceGitDirty"
+}
+if ($RequireCleanSource -and $resolvedVersionId -match '^V\d+\.\d+\.\d+$' -and
+    @(Get-ChildItem Env:CARGO_PROFILE_* -ErrorAction SilentlyContinue).Count -gt 0) {
+    throw 'Formal tagged Loom release forbids CARGO_PROFILE_* environment overrides.'
 }
 
 if ($DryRun) {
@@ -157,7 +161,9 @@ Assert-LoomPathHasNoReparsePoints -RootPath $resolvedOutputRoot -Path $destinati
 $logRoot = Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePath "logs"
 New-Item -ItemType Directory -Path $logRoot | Out-Null
 
-$commandRecords = @()
+if ($preparedPayload) {
+    Copy-LoomPreparedBuildLogs -Root $preparedPayload -Destination $destination -Records $commandRecords
+}
 for ($index = 0; $index -lt @($catalog.commands).Count; $index++) {
     $command = $catalog.commands[$index]
     $logPath = Resolve-LoomPackageRelativePath -PackageDir $destination -RelativePath (Join-Path "logs" $command.logName)
@@ -193,21 +199,6 @@ foreach ($support in $catalog.supportFiles) {
         -Kind "support-file"
 }
 
-$frameworkArtifacts = Get-FrameworkPackageArtifacts -FrameworkCatalog $catalog.frameworkPackageCatalog
-$frameworkPackageRecords = @($frameworkArtifacts.packages)
-$frameworkCatalogRecord = $frameworkArtifacts.catalog
-$frameworkArtifactRecords = @($frameworkArtifacts.artifacts)
-$frameworkPayloadRecords = @($frameworkArtifacts.payload)
-$mcpServerArtifacts = Get-McpServerPackageArtifacts -McpCatalog $catalog.mcpServerPackageCatalog
-$mcpServerPackageRecords = @($mcpServerArtifacts.packages)
-$mcpServerCatalogRecord = $mcpServerArtifacts.catalog
-$mcpServerArtifactRecords = @($mcpServerArtifacts.artifacts)
-$mcpServerPayloadRecords = @($mcpServerArtifacts.payload)
-$sampleArtArtifacts = Get-SampleArtPackageArtifacts -ArtCatalog $catalog.sampleArtPackageCatalog
-$sampleArtPackageRecords = @($sampleArtArtifacts.packages)
-$sampleArtCatalogRecord = $sampleArtArtifacts.catalog
-$sampleArtArtifactRecords = @($sampleArtArtifacts.artifacts)
-$sampleArtPayloadRecords = @($sampleArtArtifacts.payload)
 
 $gitHead = Get-GitText -Arguments @("rev-parse", "HEAD")
 if ([string]::IsNullOrWhiteSpace($gitHead)) {
@@ -235,7 +226,7 @@ $buildInfoPath = Resolve-LoomPackageRelativePath -PackageDir $destination -Relat
 Write-Utf8NoBom -Path $buildInfoPath -Value (New-BuildInfo `
     -ResolvedVersionId $resolvedVersionId `
     -ResolvedOutputRoot (Get-RepoRelativeOrExternal -Path $resolvedOutputRoot) `
-    -Catalog $catalog `
+    -Commands $commandRecords `
     -GitHead $gitHead `
     -GitDirty $gitDirty)
 if ($DevelopmentOnly) {
@@ -250,8 +241,8 @@ $buildInfo = [ordered]@{
     sha256 = $buildInfoDigest.sha256
 }
 
-$payloadRecords = @($exeRecords + $supportRecords + $frameworkPayloadRecords + $mcpServerPayloadRecords + $sampleArtPayloadRecords)
-$artifactRecords = @($frameworkArtifactRecords + $mcpServerArtifactRecords + $sampleArtArtifactRecords)
+$payloadRecords = @($exeRecords + $supportRecords)
+$artifactRecords = @()
 $cliArtifactManifest = $null
 $pluginSdkArtifactManifest = $null
 if (-not $NoZip) {
@@ -261,10 +252,7 @@ if (-not $NoZip) {
     $artifactRecords = @(
         $desktopArtifactRecords +
         $cliArtifactRecords +
-        $pluginSdkArtifactRecords +
-        $frameworkArtifactRecords +
-        $mcpServerArtifactRecords +
-        $sampleArtArtifactRecords
+        $pluginSdkArtifactRecords
     )
     $cliZipRecord = @($cliArtifactRecords | Where-Object { [string]$_.kind -eq "cli-zip" })[0]
     $cliArtifactManifest = [ordered]@{
@@ -368,12 +356,6 @@ $manifest = [ordered]@{
     extensionCompatibility = if ($extensionCompatibilityRecord.Count -eq 1) { $extensionCompatibilityRecord[0] } else { $null }
     cliArtifact = $cliArtifactManifest
     pluginSdkArtifact = $pluginSdkArtifactManifest
-    frameworkPackages = $frameworkPackageRecords
-    frameworkCatalog = $frameworkCatalogRecord
-    mcpServerPackages = $mcpServerPackageRecords
-    mcpServerCatalog = $mcpServerCatalogRecord
-    sampleArtPackages = $sampleArtPackageRecords
-    sampleArtCatalog = $sampleArtCatalogRecord
     sbom = $sbomRecords
     provenance = $provenanceRecord
     buildInfo = $buildInfo
@@ -404,10 +386,6 @@ $result = [ordered]@{
     supportFiles = $supportRecords
     cliArtifact = $cliArtifactManifest
     pluginSdkArtifact = $pluginSdkArtifactManifest
-    frameworkPackages = $frameworkPackageRecords
-    frameworkCatalog = $frameworkCatalogRecord
-    sampleArtPackages = $sampleArtPackageRecords
-    sampleArtCatalog = $sampleArtCatalogRecord
     sbom = $sbomRecords
     provenance = $provenanceRecord
     artifacts = $artifactRecords

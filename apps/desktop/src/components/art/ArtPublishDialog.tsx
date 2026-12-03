@@ -96,7 +96,7 @@ export function ArtPublishDialog({
                 <span>{authoredArtVersion(tool)}</span>
               </Badge>
               <Button
-                variant="primary"
+                compact
                 loading={busyArtId === tool.id}
                 disabled={busyArtId !== null}
                 onClick={() => void publish(tool)}

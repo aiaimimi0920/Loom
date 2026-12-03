@@ -1,11 +1,6 @@
 # Native local bridge transport
 
-Implementation status: the transport primitive, daemon lifecycle publication,
-and Otter native callers/extension adapter are implemented on the development
-branch. Otter browser preview is local-only. Loom Desktop now uses a fixed native
-subscription. Operational probes use a native TLS test adapter; packaged applications
-and their operational smokes must still be jointly verified before this
-document establishes an end-to-end production security guarantee.
+`loom.local-bridge.v1` defines the loopback TLS 1.3 WebSocket transport between `loom-daemon`, native Otter clients, and Loom Desktop's native state subscription. Otter browser preview remains local-only without a bridge socket, and packaged operational smokes use the dedicated `bridge_probe` native TLS client rather than browser WebSockets.
 
 ## Discovery and ownership
 

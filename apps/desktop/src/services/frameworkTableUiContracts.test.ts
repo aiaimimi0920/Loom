@@ -41,12 +41,11 @@ test("framework rows use standard table semantics and domain identity", () => {
 });
 
 test("framework operations keep explicit uninstall approval and stable busy labels", () => {
-  assert.match(source, /if \(!framework\.installed\) \{\s*void onToggle\(framework\);\s*return;/);
-  assert.match(source, /if \(!confirmingUninstall\) \{\s*setPendingUninstallId\(identity\);\s*return;/);
+  assert.match(source, /if \(framework\.installed && !confirmingUninstall\) \{\s*setPendingUninstallId\(identity\);\s*return;/);
   assert.match(source, /setPendingUninstallId\(null\);\s*void onToggle\(framework\);/);
   assert.match(source, /loading=\{toggleBusy\}/);
   assert.match(source, /loading=\{upgradeBusy\}/);
-  assert.match(source, /disabled=\{!framework\.installed \|\| busyId !== null\}/);
+  assert.match(source, /disabled=\{!framework\.installed \|\| disabled\}/);
   assert.doesNotMatch(source, /toggleBusy \?|upgradeBusy \?/);
   assert.match(source, /if \(!open\) setPendingUninstallId\(null\)/);
 });
@@ -55,7 +54,8 @@ test("hidden package input retains same-file reselection and original file forwa
   assert.match(source, /<input\s+hidden/);
   assert.equal((source.match(/<input\b/g) || []).length, 1);
   assert.match(source, /accept="\.zip,application\/zip"/);
-  assert.match(source, /event\.currentTarget\.value = "";\s*if \(file\) void onUpgrade\(framework, file\);/);
-  assert.match(source, /fileInputRefs\.current\[identity\]\?\.click\(\)/);
+  assert.match(source, /event\.currentTarget\.value = "";\s*if \(file && !disabled\) void onPackage\(file, upgradeTarget\.current\);/);
+  assert.match(source, /onClick=\{\(\) => choosePackage\(\)\}[\s\S]+?<DataTable/);
+  assert.match(source, /onClick=\{\(\) => choosePackage\(framework\)\}/);
   assert.doesNotMatch(source, /createPortal|addEventListener|document\.body/);
 });

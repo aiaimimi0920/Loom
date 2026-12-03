@@ -420,6 +420,59 @@ fn serialized_routes_do_not_overlap_while_probes_remain_available() {
 }
 
 #[test]
+fn capability_cancel_reaches_the_control_plane_while_the_only_request_worker_is_busy() {
+    let _guard = lock_ignoring_poison(&ENV_LOCK);
+    let root = tempfile::tempdir().unwrap();
+    let observer = SerializedRouteObserver::new();
+    let mut daemon = LoomDaemon::bind(
+        DaemonConfig::localhost(0)
+            .with_bounded_request_executor(1, 4)
+            .with_control_plane_root(root.path()),
+    )
+    .unwrap();
+    Arc::get_mut(&mut daemon.runtime)
+        .unwrap()
+        .serialized_route_observer = Some(observer.clone());
+    let port = daemon.local_addr().unwrap().port();
+    let (shutdown_tx, shutdown_rx) = mpsc::channel();
+    let worker = thread::spawn(move || daemon.serve_until(shutdown_rx));
+    let mut fixture = ConcurrencyTestFixture::new(shutdown_tx, worker);
+    let gate = observer.clone();
+    fixture.add_release_action(move || gate.release());
+    let busy = fixture.spawn_client(move || http_get(port, "/v1/workflows"));
+    assert!(observer.wait_until_entered(Duration::from_secs(2)));
+    let cancel = fixture.spawn_client(move || {
+        http_request(
+            port,
+            "POST",
+            "/v1/invoke/cancel",
+            Some(r#"{"requestId":"idle-fixture"}"#),
+        )
+    });
+    let response = cancel
+        .recv_timeout(Duration::from_secs(2))
+        .expect("cancel was queued behind invocation work");
+    assert!(response.starts_with("HTTP/1.1 404"));
+    assert_eq!(
+        response_json_body(&response)["error"]["code"],
+        "capability_request_not_found"
+    );
+    let unauthorized = http_request_without_auth(
+        port,
+        "POST",
+        "/v1/invoke/cancel",
+        Some(r#"{"requestId":"idle-fixture"}"#),
+    );
+    assert!(unauthorized.starts_with("HTTP/1.1 401"));
+    fixture.release_gates();
+    assert!(busy
+        .recv_timeout(Duration::from_secs(3))
+        .unwrap()
+        .starts_with("HTTP/1.1 200"));
+    fixture.finish().unwrap();
+}
+
+#[test]
 fn serialized_route_observer_wait_is_bounded() {
     let observer = SerializedRouteObserver::new();
     assert!(!observer.wait_until_entered(Duration::from_millis(25)));

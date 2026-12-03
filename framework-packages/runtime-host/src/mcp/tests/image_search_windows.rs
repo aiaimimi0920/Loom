@@ -1,7 +1,13 @@
 // Windows end-to-end image-search MCP framework execution.
 #[cfg(windows)]
 #[test]
+#[ignore = "integration with the separately maintained loom-plugin source checkout"]
 fn independent_image_search_server_executes_through_mcp_framework() {
+    let plugins = std::env::var_os("LOOM_PLUGIN_SOURCE_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../loom-plugin"));
+    let art_source_dir = plugins.join("art/image-search");
+    let mcp_source_dir = plugins.join("mcp/image-search");
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind fixture image API");
     let address = listener.local_addr().expect("fixture image API address");
     let fixture = thread::spawn(move || {
@@ -65,10 +71,6 @@ fn independent_image_search_server_executes_through_mcp_framework() {
         std::process::id()
     ));
     fs::create_dir_all(&art_dir).expect("create staged Art directory");
-    let art_source_dir =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../art-packages/samples/image-search");
-    let mcp_source_dir =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../mcp-server-packages/image-search");
     let manifest: Value = serde_json::from_slice(
         &fs::read(art_source_dir.join("manifest.json")).expect("read image-search manifest"),
     )

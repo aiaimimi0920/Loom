@@ -92,7 +92,8 @@ function Send-JsonRpcRequest {
 
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptRoot)
-$runtimeRoot = Join-Path $repoRoot "mcp-server-packages\stock-api\runtime"
+. (Join-Path $scriptRoot "../LoomPluginSource.ps1")
+$runtimeRoot = Join-Path (Get-LoomPluginSourceRoot) "mcp\stock-api\runtime"
 $entryPath = Join-Path $runtimeRoot "stock-api-entry.js"
 $moduleRoot = Join-Path $runtimeRoot "stock-api"
 $moduleNames = @(

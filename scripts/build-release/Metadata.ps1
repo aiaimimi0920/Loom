@@ -4,7 +4,7 @@ function New-BuildInfo {
     param(
         [string]$ResolvedVersionId,
         [string]$ResolvedOutputRoot,
-        [System.Collections.Specialized.OrderedDictionary]$Catalog,
+        [object[]]$Commands,
         [string]$GitHead,
         [object]$GitDirty
     )
@@ -21,7 +21,7 @@ function New-BuildInfo {
         ""
         "Commands:"
     )
-    foreach ($command in $Catalog.commands) {
+    foreach ($command in $Commands) {
         $lines += "- $($command.display)"
     }
     return ($lines -join [Environment]::NewLine) + [Environment]::NewLine
