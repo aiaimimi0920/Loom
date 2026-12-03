@@ -29,7 +29,15 @@ fn test_bound_daemon_token(port: u16) -> Option<String> {
 }
 
 impl LoomDaemon {
-    pub fn bind(mut config: DaemonConfig) -> Result<Self> {
+    pub fn bind(config: DaemonConfig) -> Result<Self> {
+        Self::bind_with_shutdown_handler(config, |_| Ok(()))
+    }
+
+    /// Register the stop signal before the discovery manifest advertises this daemon.
+    pub fn bind_with_shutdown_handler(
+        mut config: DaemonConfig,
+        register: impl FnOnce(DaemonShutdown) -> Result<()>,
+    ) -> Result<Self> {
         if config.surface_resource_gc_min_age_ms < MIN_RESOURCE_GC_AGE_MILLIS {
             anyhow::bail!(
                 "Surface resource GC minimum age must be at least {MIN_RESOURCE_GC_AGE_MILLIS} ms"
@@ -62,6 +70,8 @@ impl LoomDaemon {
         let listener = TcpListener::bind((config.host.as_str(), config.port))
             .with_context(|| format!("bind loom daemon to {}:{}", config.host, config.port))?;
         let listener = ListenerEvents::new(listener).context("register daemon listener")?;
+        let shutdown = DaemonShutdown::new(&listener);
+        register(shutdown.clone())?;
         let local_addr = listener
             .local_addr()
             .context("read daemon local addr for manifest")?;
@@ -265,7 +275,7 @@ impl LoomDaemon {
             }
         }
         Ok(Self {
-            shutdown: DaemonShutdown::new(&listener),
+            shutdown,
             listener,
             runtime,
             request_executor,
