@@ -111,6 +111,8 @@ fn installing_one_framework_leaves_other_frameworks_absent_after_reopen() {
         assert_eq!(status.installed, status.id == "mcp");
         assert_eq!(status.ready, status.id == "mcp");
     }
+    // Installed package directories are sealed; exercise normal teardown before removing the fixture.
+    FrameworkRegistry::new(&root).uninstall("mcp").unwrap();
     std::fs::remove_dir_all(&root).unwrap();
 }
 

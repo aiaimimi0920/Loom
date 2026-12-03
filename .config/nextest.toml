@@ -34,6 +34,13 @@ slow-timeout = { period = "45s", terminate-after = 3 }
 status-level = "fail"
 final-status-level = "flaky"
 
+# These cold-start native PowerShell fixtures measure a bounded child process, not
+# the runner's ability to launch several memory-limited interpreters at once.
+[[profile.ci.overrides]]
+platform = 'cfg(windows)'
+filter = 'test(powershell_httpclient_fallback_) | test(=tests::cloud_install_mcp_updates_and_executes_selected_version)'
+threads-required = "num-test-threads"
+
 [[profile.ci.overrides]]
 filter = 'test(request_concurrency_classification_is_conservative) | test(health_and_status_succeed_under_saturated_worker_queue)'
 priority = 100
