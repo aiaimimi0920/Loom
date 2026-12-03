@@ -43,7 +43,13 @@ jobs:
       - name: Check existing lock, exception and release contracts
         shell: powershell
         run: .\scripts\tests\Test-DependencySecurityContract.ps1
+      - name: Checkout pinned fixtures for shader interoperability tests
+        uses: ./.github/actions/checkout-plugin-fixtures
+        with:
+          path: .tmp/plugin-fixtures
       - name: Test execution, inventory and SARIF guards with synthetic fixtures
+        env:
+          LOOM_PLUGIN_SOURCE_ROOT: ${{ github.workspace }}/.tmp/plugin-fixtures
         run: python -m unittest discover -s scripts/tests -p "test_*.py"
 
   # Preserve the upstream leaf job ID used by the existing SARIF configuration.
@@ -132,7 +138,7 @@ jobs:
           retention-days: 14
       - name: Upload validated complete SARIF
         if: ${{ !cancelled() && steps.report.outputs.report_valid == 'true' }}
-        uses: github/codeql-action/upload-sarif@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: .tmp/dependency-security/osv-results.sarif
           wait-for-processing: true
