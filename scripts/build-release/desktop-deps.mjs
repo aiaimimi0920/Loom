@@ -1,7 +1,10 @@
 // Development candidates may reuse one completed npm ci; formal candidates never use this path.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, statSync,
+  unlinkSync, writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -15,8 +18,19 @@ function directory(path) {
 }
 
 function file(path) {
-  if (!lstatSync(path).isFile()) throw new Error(`Expected a plain file: ${path}`);
-  return readFileSync(path);
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const opened = fstatSync(fd, { bigint: true });
+    const entry = lstatSync(path, { bigint: true });
+    // Windows has no O_NOFOLLOW. Verify the path still names the opened, non-link
+    // file, then read that handle so a subsequent replacement cannot redirect us.
+    if (!opened.isFile() || !entry.isFile() || opened.dev !== entry.dev || opened.ino !== entry.ino) {
+      throw new Error(`Expected a plain file: ${path}`);
+    }
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function uiPayload(root) {

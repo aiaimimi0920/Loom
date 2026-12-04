@@ -243,4 +243,6 @@ finally {
     Remove-Item -LiteralPath $fixtureRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+$webViewInspectorTests = & node --test (Join-Path $PSScriptRoot "webview-inspector.test.mjs") 2>&1
+Assert-True ($LASTEXITCODE -eq 0) ("WebView Inspector regression tests failed:`n" + ($webViewInspectorTests -join "`n"))
 Write-Host "Otter canvas UI contract passed."

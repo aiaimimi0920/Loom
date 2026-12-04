@@ -2,6 +2,7 @@
 
 #[cfg(all(not(test), target_os = "windows"))]
 mod win32_otter_live_capture {
+    use super::win32_otter_live_dib::DibCapture;
     use super::*;
     use std::ffi::c_void;
     use std::mem::{size_of, zeroed};
@@ -9,8 +10,6 @@ mod win32_otter_live_capture {
 
     type WinBool = i32;
     pub(super) type Hwnd = *mut c_void;
-    type Hdc = *mut c_void;
-    type HgdIobj = *mut c_void;
     type DpiAwarenessContext = *mut c_void;
     type EnumWindowsProc = Option<unsafe extern "system" fn(Hwnd, LPARAM) -> WinBool>;
 
@@ -23,34 +22,9 @@ mod win32_otter_live_capture {
     const WM_NULL: u32 = 0x0000;
     const SMTO_BLOCK: u32 = 0x0001;
     const SMTO_ABORTIFHUNG: u32 = 0x0002;
-    pub(super) const PW_RENDERFULLCONTENT: u32 = 0x0000_0002;
-    pub(super) const SRCCOPY: u32 = 0x00CC_0020;
-    pub(super) const BI_RGB: u32 = 0;
-    pub(super) const DIB_RGB_COLORS: u32 = 0;
     const MAX_ENUM_OTTER_WINDOWS: usize = 128;
     const MAX_CAPTURE_DIMENSION: u32 = 4096;
     const MAX_ENCODED_DIMENSION: u32 = 1600;
-
-    #[repr(C)]
-    pub(super) struct BitmapInfoHeader {
-        pub bi_size: u32,
-        pub bi_width: i32,
-        pub bi_height: i32,
-        pub bi_planes: u16,
-        pub bi_bit_count: u16,
-        pub bi_compression: u32,
-        pub bi_size_image: u32,
-        pub bi_x_pels_per_meter: i32,
-        pub bi_y_pels_per_meter: i32,
-        pub bi_clr_used: u32,
-        pub bi_clr_important: u32,
-    }
-
-    #[repr(C)]
-    pub(super) struct BitmapInfo {
-        pub bmi_header: BitmapInfoHeader,
-        pub bmi_colors: [u32; 1],
-    }
 
     #[link(name = "user32")]
     extern "system" {
@@ -75,37 +49,7 @@ mod win32_otter_live_capture {
             u_timeout: u32,
             lpdw_result: *mut usize,
         ) -> isize;
-        pub(super) fn PrintWindow(hwnd: Hwnd, hdc_blt: Hdc, n_flags: u32) -> WinBool;
         pub(super) fn GetWindow(hwnd: Hwnd, u_cmd: u32) -> Hwnd;
-        pub(super) fn GetDC(hwnd: Hwnd) -> Hdc;
-        fn ReleaseDC(hwnd: Hwnd, hdc: Hdc) -> i32;
-    }
-
-    #[link(name = "gdi32")]
-    extern "system" {
-        pub(super) fn CreateCompatibleDC(hdc: Hdc) -> Hdc;
-        fn DeleteDC(hdc: Hdc) -> WinBool;
-        pub(super) fn CreateDIBSection(
-            hdc: Hdc,
-            pbmi: *const BitmapInfo,
-            usage: u32,
-            ppv_bits: *mut *mut c_void,
-            h_section: *mut c_void,
-            offset: u32,
-        ) -> HgdIobj;
-        pub(super) fn SelectObject(hdc: Hdc, h: HgdIobj) -> HgdIobj;
-        fn DeleteObject(ho: HgdIobj) -> WinBool;
-        pub(super) fn BitBlt(
-            hdc: Hdc,
-            x: i32,
-            y: i32,
-            cx: i32,
-            cy: i32,
-            hdc_src: Hdc,
-            x1: i32,
-            y1: i32,
-            rop: u32,
-        ) -> WinBool;
     }
 
     #[link(name = "dwmapi")]
@@ -131,39 +75,6 @@ mod win32_otter_live_capture {
             if !self.0.is_null() {
                 unsafe {
                     let _ = SetThreadDpiAwarenessContext(self.0);
-                }
-            }
-        }
-    }
-
-    pub(super) struct ScreenDc(pub(super) Hdc);
-    impl Drop for ScreenDc {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                unsafe {
-                    let _ = ReleaseDC(std::ptr::null_mut(), self.0);
-                }
-            }
-        }
-    }
-
-    pub(super) struct MemDc(pub(super) Hdc);
-    impl Drop for MemDc {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                unsafe {
-                    let _ = DeleteDC(self.0);
-                }
-            }
-        }
-    }
-
-    pub(super) struct DibBitmap(pub(super) HgdIobj);
-    impl Drop for DibBitmap {
-        fn drop(&mut self) {
-            if !self.0.is_null() {
-                unsafe {
-                    let _ = DeleteObject(self.0);
                 }
             }
         }
@@ -297,12 +208,8 @@ mod win32_otter_live_capture {
             port_strips: Vec::new(),
             link_drawing_window: None,
         };
-        let ok = unsafe {
-            EnumWindows(
-                Some(visit_window),
-                (&mut state as *mut EnumState) as LPARAM,
-            )
-        };
+        let ok =
+            unsafe { EnumWindows(Some(visit_window), (&mut state as *mut EnumState) as LPARAM) };
         if ok == 0 && state.visible.is_empty() && !state.otter_running {
             return None;
         }
@@ -382,76 +289,23 @@ mod win32_otter_live_capture {
             return None;
         }
 
-        let screen_dc = ScreenDc(GetDC(std::ptr::null_mut()));
-        if screen_dc.0.is_null() {
-            return None;
-        }
-        let mem_dc = MemDc(CreateCompatibleDC(screen_dc.0));
-        if mem_dc.0.is_null() {
-            return None;
-        }
-        let bmi = BitmapInfo {
-            bmi_header: BitmapInfoHeader {
-                bi_size: size_of::<BitmapInfoHeader>() as u32,
-                bi_width: width as i32,
-                bi_height: -(height as i32),
-                bi_planes: 1,
-                bi_bit_count: 32,
-                bi_compression: BI_RGB,
-                bi_size_image: 0,
-                bi_x_pels_per_meter: 0,
-                bi_y_pels_per_meter: 0,
-                bi_clr_used: 0,
-                bi_clr_important: 0,
-            },
-            bmi_colors: [0],
-        };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let dib = DibBitmap(CreateDIBSection(
-            screen_dc.0,
-            &bmi,
-            DIB_RGB_COLORS,
-            &mut bits,
-            std::ptr::null_mut(),
-            0,
-        ));
-        if dib.0.is_null() || bits.is_null() {
-            return None;
-        }
-        let byte_len = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
-        let prev = SelectObject(mem_dc.0, dib.0);
+        let mut dib = DibCapture::new(width, height)?;
         let has_visible_rgb = |slice: &[u8]| {
             slice
                 .chunks_exact(4)
                 .any(|px| px[0] != 0 || px[1] != 0 || px[2] != 0)
         };
 
-        let mut captured = PrintWindow(hwnd, mem_dc.0, PW_RENDERFULLCONTENT) != 0 && {
-            let raw = std::slice::from_raw_parts(bits as *const u8, byte_len);
-            has_visible_rgb(raw)
-        };
-        if !captured && !is_occluded_by_higher_window(hwnd, rect) {
-            std::ptr::write_bytes(bits as *mut u8, 0, byte_len);
-            captured = BitBlt(
-                mem_dc.0,
-                0,
-                0,
-                width as i32,
-                height as i32,
-                screen_dc.0,
-                rect.left,
-                rect.top,
-                SRCCOPY,
-            ) != 0
-                && {
-                    let raw = std::slice::from_raw_parts(bits as *const u8, byte_len);
-                    has_visible_rgb(raw)
-                };
+        if dib.print_window(hwnd) {
+            if let Some(pixels) = dib.pixels().filter(|pixels| has_visible_rgb(pixels)) {
+                return Some((width, height, pixels.to_vec()));
+            }
         }
-        let result =
-            captured.then(|| std::slice::from_raw_parts(bits as *const u8, byte_len).to_vec());
-        let _ = SelectObject(mem_dc.0, prev);
-        result.map(|buf| (width, height, buf))
+        if is_occluded_by_higher_window(hwnd, rect) || !dib.copy_screen(rect.left, rect.top) {
+            return None;
+        }
+        let pixels = dib.pixels().filter(|pixels| has_visible_rgb(pixels))?;
+        Some((width, height, pixels.to_vec()))
     }
 
     fn bgra_to_bounded_rgba(width: u32, height: u32, mut bgra: Vec<u8>) -> (u32, u32, Vec<u8>) {

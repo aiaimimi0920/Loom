@@ -34,12 +34,31 @@ async function readJson(url, timeoutMs = 10000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await fetch(url, { signal: controller.signal, redirect: "error" });
     if (!response.ok) throw new Error(`CDP endpoint returned HTTP ${response.status}: ${url}`);
     return await response.json();
   } finally {
     clearTimeout(timer);
   }
+}
+
+function debuggerSocketUrl(targets, port) {
+  if (!Array.isArray(targets)) throw new Error("Invalid WebView CDP target list");
+  const target = targets.find((item) => {
+    if (item?.type !== "page" || typeof item.url !== "string") return false;
+    const page = URL.parse(item.url);
+    return page?.origin === "http://tauri.localhost" || page?.origin === "https://tauri.localhost";
+  });
+  if (!target) throw new Error("Could not find the Loom WebView2 target");
+
+  const prefix = `ws://127.0.0.1:${port}/devtools/page/`;
+  const address = target.webSocketDebuggerUrl;
+  if (typeof address !== "string" || !address.startsWith(prefix)
+      || !/^[A-Za-z0-9-]{1,128}$/.test(address.slice(prefix.length))
+      || address !== address.trim()) {
+    throw new Error("WebView CDP endpoint must use the requested loopback port");
+  }
+  return address;
 }
 
 function waitForSocketOpen(socket, timeoutMs = 10000) {
@@ -136,11 +155,11 @@ class CdpClient {
   }
 }
 
-async function waitFor(client, expression, timeoutMs = 15000) {
+async function waitFor(client, expression, timeoutMs = 15000, ready = Boolean) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const remainingMs = Math.max(1, deadline - Date.now());
-    if (await client.evaluate(expression, Math.min(10000, remainingMs))) return;
+    if (ready(await client.evaluate(expression, Math.min(10000, remainingMs)))) return;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(`Timed out waiting for browser condition: ${expression}`);
@@ -181,8 +200,10 @@ async function readFailedArtExecutionFailureVisible(client, rootSelector) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const debugPort = Number.parseInt(args["debug-port"], 10);
-  if (!Number.isInteger(debugPort) || debugPort <= 0) throw new Error("Invalid CDP debug port");
+  const debugPort = Number(args["debug-port"]);
+  if (!/^\d{1,5}$/.test(args["debug-port"]) || debugPort < 1 || debugPort > 65535) {
+    throw new Error("Invalid CDP debug port");
+  }
   const minimumNodes = Number.parseInt(args["min-nodes"] ?? "1", 10);
   if (!Number.isInteger(minimumNodes) || minimumNodes < 0) throw new Error("Invalid minimum node count");
   const outputPath = args.probe ? null : resolveWorkspaceOutputPath(args.output, "Output path");
@@ -192,9 +213,7 @@ async function main() {
   let diagnostic = {};
   try {
     const targets = await readJson(`http://127.0.0.1:${debugPort}/json/list`);
-    const target = targets.find((item) => String(item.url || "").includes("tauri.localhost"));
-    if (!target?.webSocketDebuggerUrl) throw new Error("Could not find the Loom WebView2 target");
-    client = new CdpClient(target.webSocketDebuggerUrl);
+    client = new CdpClient(debuggerSocketUrl(targets, debugPort));
     await client.open();
     if (args.probe === "preview-cycles") {
       await measurePreviewCycles(client, waitFor, args.mode);
