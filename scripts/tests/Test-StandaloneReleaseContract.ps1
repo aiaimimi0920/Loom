@@ -129,6 +129,7 @@ function Assert-ScriptContract {
 }
 
 . $releaseContractHelperPath
+Assert-NativeSmokeProbeForwarding -VerifyPath $verifyPath
 
 $powerShellScripts = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot "scripts") -Recurse -File -Filter "*.ps1")
 foreach ($powerShellScript in $powerShellScripts) {

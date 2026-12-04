@@ -243,11 +243,19 @@ retain the default coverage. The `suite` scope aggregates all daemon test domain
 without embedding the Web UI. `.\scripts\Invoke-LoomSlimTests.ps1` selects local
 lanes from staged, unstaged, and untracked paths; use `-GitRange 'origin/main...HEAD'`
 for a committed range instead. `-Full` runs the local lanes, not hosted CI or the
-release matrix. A nextest filter narrows execution, not necessarily compilation.
-Daily CI uses
-`scripts/ci_test_tier.py` (`skip` / `slim` / `full`), prior-failure preflight
-(`scripts/ci_previous_failures.py`), and `.config/nextest.toml` process isolation
-(`profile = ci`).
+release matrix. CI uses `scripts/ci_test_tier.py` (`skip` / `slim` / `full`),
+prior-failure preflight (`scripts/ci_previous_failures.py`), and process
+isolation (`profile = ci`). For PRs limited to reviewed CLI, art-store, or
+desktop UI sources and ordinary docs, `scripts/ci_run_slim.py` passes the
+packages selected by the existing Nextest filter to both `cargo check` and
+Nextest. Base security suites and integration-test owners stay selected.
+Other `slim` builds (including `main`) still compile the workspace. Unknown
+paths and full-tier builds retain the full gate. The logs separate the
+production check from the Nextest build-and-run time.
+
+The required `Dependency Security` workflow checks policy on every PR and
+`main` push. A standalone manual dispatch of `CI` runs its own policy contract
+because it does not dispatch the dependency workflow.
 
 Run the relevant repository-owned PowerShell contracts and semantic smoke tests
 for the changed subsystem. Process exit zero alone is insufficient when the

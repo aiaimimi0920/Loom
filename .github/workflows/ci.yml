@@ -26,6 +26,7 @@ jobs:
       tier: ${{ steps.tier.outputs.tier }}
       reason: ${{ steps.tier.outputs.reason }}
       nextest_filter: ${{ steps.tier.outputs.filter }}
+      slim_packages: ${{ github.event_name == 'pull_request' && steps.tier.outputs.slim_packages || '' }}
       run_rust_workspace: ${{ steps.tier.outputs.run_rust_workspace }}
       run_desktop_ui: ${{ steps.tier.outputs.run_desktop_ui }}
       run_tauri: ${{ steps.tier.outputs.run_tauri }}
@@ -175,7 +176,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-StandaloneLayout.ps1
+          & .\scripts\tests\Test-StandaloneLayout.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-StandaloneReleaseContract.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -185,17 +186,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-ReleaseIntegrityTamper.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-OtterCanvasUiContract.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-CiCommandDiagnostics.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-CapabilityPluginConformanceContract.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Validate read-only source contracts
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          & .\scripts\tests\Test-OtterCanvasUiContract.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\scripts\tests\Test-DevelopmentManualContract.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & .\scripts\tests\Test-DependencySecurityContract.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-CiCommandDiagnostics.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\scripts\tests\Test-GitHubActionsContract.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-CapabilityPluginConformanceContract.ps1
+
+      # For PRs and main pushes the independent required Dependency Security job does this.
+      - name: Check dependency policy for manual CI
+        if: github.event_name == 'workflow_dispatch'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          & .\scripts\tests\Test-DependencySecurityContract.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Cache Neuro UI dependencies
@@ -240,10 +253,6 @@ jobs:
         if: needs.change-scope.outputs.run_rust_workspace == 'true'
         run: python scripts/development_quality.py rustfmt --output artifacts/quality/format-1 -- cargo fmt --all -- --check
 
-      - name: Check Rust workspace production targets (slim)
-        if: needs.change-scope.outputs.run_rust_workspace == 'true' && needs.change-scope.outputs.tier == 'slim'
-        run: cargo check --locked --workspace --lib --bins
-
       - name: Retest prior main-push failures first
         if: needs.change-scope.outputs.run_rust_workspace == 'true' && needs.change-scope.outputs.prior_failures != ''
         shell: powershell
@@ -263,13 +272,13 @@ jobs:
         shell: powershell
         env:
           LOOM_NEXTEST_FILTER: ${{ needs.change-scope.outputs.nextest_filter }}
+          LOOM_SLIM_PACKAGES: ${{ needs.change-scope.outputs.slim_packages }}
         run: |
           $ErrorActionPreference = "Stop"
-          if (-not $env:LOOM_NEXTEST_FILTER) { throw "Slim test tier requires a non-empty Nextest filter." }
           & .\scripts\Invoke-CiCommand.ps1 `
             -Title "Slim Rust workspace tests failed" `
-            -Executable "cargo" `
-            -CommandArguments @("nextest", "run", "--locked", "--workspace", "--config-file", ".config/nextest.toml", "--profile", "ci", "--no-tests=fail", "-E", $env:LOOM_NEXTEST_FILTER)
+            -Executable "python" `
+            -CommandArguments @("scripts/ci_run_slim.py")
 
       - name: Run full Rust workspace tests
         if: needs.change-scope.outputs.run_rust_workspace == 'true' && needs.change-scope.outputs.tier == 'full'
@@ -371,15 +380,12 @@ jobs:
       - name: Verify Linux managed-process isolation prerequisites
         run: /usr/bin/bwrap --unshare-user --unshare-pid --die-with-parent --cap-drop ALL --bind / / --dev-bind /dev /dev --proc /proc -- /usr/bin/true
 
-      - name: Check Rust workspace production targets (slim)
-        if: needs.change-scope.outputs.tier == 'slim'
-        run: cargo check --locked --workspace --lib --bins
-
       - name: Run slim Linux Rust workspace tests
         if: needs.change-scope.outputs.tier == 'slim'
         env:
           LOOM_NEXTEST_FILTER: ${{ needs.change-scope.outputs.nextest_filter }}
-        run: cargo nextest run --locked --workspace --config-file .config/nextest.toml --profile ci --no-tests=fail -E "$LOOM_NEXTEST_FILTER"
+          LOOM_SLIM_PACKAGES: ${{ needs.change-scope.outputs.slim_packages }}
+        run: python3 scripts/ci_run_slim.py
 
       - name: Run full Linux Rust workspace tests
         if: needs.change-scope.outputs.tier == 'full'

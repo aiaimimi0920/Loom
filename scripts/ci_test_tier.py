@@ -17,6 +17,17 @@ BASE_SLIM_CLAUSES = [
     "package(loom_plugin_security)",
 ]
 
+# Start with executable leaves and UI sources; do not infer safety from a directory's
+# existing test filter. Shared libraries and non-source inputs keep workspace builds.
+SCOPED_SLIM_SOURCES = (
+    ("apps/art-store/src/", {".rs"}),
+    ("apps/cli/src/", {".rs"}),
+    ("apps/desktop/src/", {".ts", ".tsx", ".css"}),
+)
+SLIM_PACKAGE_CLAUSE = re.compile(r"package\(([a-zA-Z0-9_-]+)\)")
+SLIM_FILTERED_PACKAGE_CLAUSE = re.compile(r"\(package\(([a-zA-Z0-9_-]+)\) & test\(/[^/]+/\)\)")
+SLIM_BINARY_OWNERS = {"binary(daemon_cli_contract)": "loom-daemon"}
+
 # Paths whose edits stay inside documentation/prose and are fully covered by fast static contracts.
 DOC_EXACT = {"README.md", "CONTRIBUTING.md", "AGENTS.md"}
 RELEASE_DOCS = {
@@ -216,6 +227,25 @@ def release_ordinal(tag, existing_tags):
     return ordinal, (ordinal % 5 == 0)
 
 
+def scoped_slim_packages(paths, clauses):
+    sources = [path for path in paths if not is_documentation(path)]
+    if not sources or not all(
+        any(path.startswith(prefix) and Path(path).suffix in extensions
+            for prefix, extensions in SCOPED_SLIM_SOURCES)
+        for path in sources
+    ):
+        return []
+
+    packages = set()
+    for clause in clauses:
+        owner = SLIM_BINARY_OWNERS.get(clause)
+        match = SLIM_PACKAGE_CLAUSE.fullmatch(clause) or SLIM_FILTERED_PACKAGE_CLAUSE.fullmatch(clause)
+        if owner is None and match is None:
+            return []  # A new filter shape must not silently drop a test target.
+        packages.add(owner if owner is not None else match[1])
+    return sorted(packages)
+
+
 def classify_paths(raw_paths, force_full=False, release_tag="", existing_tags=()):
     paths = [normalize_path(p) for p in raw_paths if normalize_path(p)]
     milestone = False
@@ -233,6 +263,7 @@ def classify_paths(raw_paths, force_full=False, release_tag="", existing_tags=()
             "tier": "skip",
             "reason": "documentation-only",
             "filter": "",
+            "slim_packages": [],
             "run_rust_workspace": False,
             "run_desktop_ui": False,
             "run_tauri": False,
@@ -314,6 +345,7 @@ def classify_paths(raw_paths, force_full=False, release_tag="", existing_tags=()
         "tier": "slim",
         "reason": "diff-scoped-slim",
         "filter": " | ".join(deduped) if run_rust_workspace else "",
+        "slim_packages": scoped_slim_packages(paths, deduped) if run_rust_workspace else [],
         "run_rust_workspace": run_rust_workspace,
         "run_desktop_ui": run_desktop_ui,
         "run_tauri": run_tauri,
@@ -331,6 +363,7 @@ def full_plan(reason, ordinal=None, milestone=False):
         "tier": "full",
         "reason": reason,
         "filter": "",
+        "slim_packages": [],
         "run_rust_workspace": True,
         "run_desktop_ui": True,
         "run_tauri": True,
@@ -402,6 +435,7 @@ def main(argv=None):
                 "tier",
                 "reason",
                 "filter",
+                "slim_packages",
                 "run_rust_workspace",
                 "run_desktop_ui",
                 "run_tauri",
@@ -411,6 +445,8 @@ def main(argv=None):
                 "run_linux",
             ):
                 val = plan[key]
+                if key == "slim_packages":
+                    val = " ".join(val)
                 rendered = str(val).lower() if isinstance(val, bool) else str(val)
                 # Git permits newlines in filenames. Do not emit a second workflow output.
                 rendered = rendered.replace("\r", "\\r").replace("\n", "\\n")
