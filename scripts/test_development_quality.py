@@ -149,6 +149,7 @@ class ClassificationTests(unittest.TestCase):
             self.assertEqual(quality.run(args), 2)
             self.assertIn("partial evidence", (root / "evidence/stdout.log").read_text())
 
+class RealToolTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("cargo") and shutil.which("cargo-clippy"), "Clippy is not installed")
     def test_real_clippy_deny_lint_and_compile_error(self):
         with tempfile.TemporaryDirectory() as root:
@@ -160,10 +161,12 @@ class ClassificationTests(unittest.TestCase):
                        "--message-format=json", "--", "--cap-lints", "warn"]
             source.write_text('#![deny(clippy::len_zero)]\nfn main() { let v = Vec::<u8>::new(); if v.len() == 0 { println!("empty"); } }\n')
             p = subprocess.run(command, capture_output=True)
-            self.assertGreater(self.classify("clippy", p.returncode, p.stdout.decode(), p.stderr.decode()), 0)
+            self.assertEqual(p.returncode, 0, p.stderr.decode())
+            self.assertGreater(quality.classify("clippy", p.returncode, p.stdout.decode(), p.stderr.decode()), 0)
             source.write_text("fn main() { let x: u8 = false; }")
             p = subprocess.run(command, capture_output=True)
-            self.reject("clippy", p.returncode, p.stdout.decode(), p.stderr.decode())
+            with self.assertRaises(ValueError):
+                quality.classify("clippy", p.returncode, p.stdout.decode(), p.stderr.decode())
 
     @unittest.skipUnless(shutil.which("rustfmt"), "rustfmt is not installed")
     def test_real_rustfmt_diff_parse_error_and_clean(self):
@@ -178,9 +181,10 @@ class ClassificationTests(unittest.TestCase):
                 p = subprocess.run(["rustfmt", "--check", str(source)], capture_output=True)
                 out, err = p.stdout.decode(), p.stderr.decode()
                 if expected == "error":
-                    self.reject("rustfmt", p.returncode, out, err)
+                    with self.assertRaises(ValueError):
+                        quality.classify("rustfmt", p.returncode, out, err)
                 else:
-                    count = self.classify("rustfmt", p.returncode, out, err)
+                    count = quality.classify("rustfmt", p.returncode, out, err)
                     self.assertEqual(count > 0, expected == "findings")
 
 

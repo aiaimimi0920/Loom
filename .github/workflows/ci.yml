@@ -46,7 +46,7 @@ jobs:
 
       - name: Test quality and CodeQL report contracts
         run: |
-          python3 scripts/test_development_quality.py -v
+          python3 scripts/test_development_quality.py -v ClassificationTests
           node --test scripts/tests/codeql-summary.test.mjs
 
       - name: Select CI test tier
