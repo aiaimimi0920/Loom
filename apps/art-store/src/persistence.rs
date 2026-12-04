@@ -60,19 +60,44 @@ pub(crate) fn write_json_atomic<T: Serialize>(
 }
 
 pub(crate) fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
-    let (temporary, mut file) = create_atomic_temporary(path)?;
-    let result = (|| -> Result<(), StoreError> {
-        file.write_all(bytes)?;
-        file.sync_all()?;
+    StagedWrite::new(path, bytes)?.commit()
+}
+
+/// A durable temporary file next to the destination. Dropping it aborts the write.
+pub(crate) struct StagedWrite<'a> {
+    destination: &'a Path,
+    temporary: Option<PathBuf>,
+}
+
+impl<'a> StagedWrite<'a> {
+    pub(crate) fn new(destination: &'a Path, bytes: &[u8]) -> Result<Self, StoreError> {
+        let (temporary, mut file) = create_atomic_temporary(destination)?;
+        let staged = Self {
+            destination,
+            temporary: Some(temporary),
+        };
+        // Close before cleanup on an error, including on Windows.
+        let result = file.write_all(bytes).and_then(|()| file.sync_all());
         drop(file);
-        replace_file_atomic(&temporary, path)?;
-        sync_parent_directory(path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
+        result?;
+        Ok(staged)
     }
-    result
+
+    pub(crate) fn commit(mut self) -> Result<(), StoreError> {
+        let temporary = self.temporary.as_deref().expect("uncommitted staged write");
+        replace_file_atomic(temporary, self.destination)?;
+        self.temporary = None;
+        sync_parent_directory(self.destination)?;
+        Ok(())
+    }
+}
+
+impl Drop for StagedWrite<'_> {
+    fn drop(&mut self) {
+        if let Some(temporary) = self.temporary.take() {
+            let _ = fs::remove_file(temporary);
+        }
+    }
 }
 
 fn create_atomic_temporary(path: &Path) -> std::io::Result<(PathBuf, File)> {

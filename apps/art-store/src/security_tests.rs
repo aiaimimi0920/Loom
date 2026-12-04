@@ -41,6 +41,10 @@ impl Drop for TestRoot {
 }
 
 fn package_zip(id: &str, version: &str) -> Vec<u8> {
+    package_zip_for_publisher(id, version, "publisher.test")
+}
+
+fn package_zip_for_publisher(id: &str, version: &str, publisher: &str) -> Vec<u8> {
     let manifest = serde_json::json!({
         "id": id,
         "name": id,
@@ -49,7 +53,7 @@ fn package_zip(id: &str, version: &str) -> Vec<u8> {
             "dependencies": { "framework": "process" },
             "packageSecurity": {
                 "version": version,
-                "publisher": { "id": "publisher.test" }
+                "publisher": { "id": publisher }
             }
         }
     });
@@ -170,6 +174,27 @@ fn concurrent_publications_keep_unique_ids_and_valid_index_json() {
     assert_eq!(index["assignments"].as_object().unwrap().len(), 2);
     assert!(root.join(ARTS_DIR).join("parallel-a/1.0.0.zip").is_file());
     assert!(root.join(ARTS_DIR).join("parallel-b/1.0.0.zip").is_file());
+}
+
+#[test]
+fn rejected_publication_discards_staged_zip_and_preserves_existing_publisher() {
+    let root = TestRoot::new("rejected-publish");
+    let first = package_zip("reserved", "1.0.0");
+    let conflicting = package_zip_for_publisher("reserved", "2.0.0", "publisher.other");
+    store_published_zip(&root, None, &first).unwrap();
+    assert!(matches!(
+        store_published_zip(&root, None, &conflicting),
+        Err(StoreError::IdentityConflict { .. })
+    ));
+
+    let family = root.join(ARTS_DIR).join("reserved");
+    let mut names = std::fs::read_dir(&family)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect::<Vec<_>>();
+    names.sort();
+    assert_eq!(names, ["1.0.0.zip", "1.0.0.zip.sha256"]);
+    assert_eq!(std::fs::read(family.join("1.0.0.zip")).unwrap(), first);
 }
 
 #[test]
