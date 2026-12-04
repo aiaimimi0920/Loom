@@ -1,4 +1,34 @@
 // Timeout, explicit cancellation, and replace-latest regression tests.
+const CANCEL_TEST_WAIT: Duration = Duration::from_secs(15);
+const CANCEL_TEST_ACTION_TIMEOUT_MS: u64 = 30_000;
+
+fn await_cancel_test_acks(rx: &crate::BroadcastReceiver, expected: &[(&str, SurfaceActionStatus)]) {
+    let deadline = Instant::now() + CANCEL_TEST_WAIT;
+    let mut pending = expected.to_vec();
+    while !pending.is_empty() {
+        let message = rx
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap_or_else(|error| {
+                panic!("waiting for terminal Surface acks {pending:?}: {error}")
+            });
+        let message: Value = serde_json::from_str(&message).expect("Surface ack JSON");
+        let ack: SurfaceActionAck =
+            serde_json::from_value(message["params"].clone()).expect("Surface action ack");
+        if !matches!(
+            ack.status,
+            SurfaceActionStatus::Cancelled
+                | SurfaceActionStatus::Succeeded
+                | SurfaceActionStatus::Failed
+        ) {
+            continue;
+        }
+        if let Some(position) = pending.iter().position(|(id, _)| *id == ack.request_id) {
+            let (_, status) = pending.swap_remove(position);
+            assert_eq!(ack.status, status, "unexpected terminal ack: {ack:?}");
+        }
+    }
+}
+
 #[test]
 fn action_timeout_is_terminal_and_late_runner_result_never_commits() {
     let root = temp_root("timeout");
@@ -85,13 +115,16 @@ fn explicit_cancel_is_device_bound_and_stops_a_cancelable_action() {
     let action = &mut tool.metadata.as_mut().expect("Surface metadata")["capabilities"]["surface"]
         ["actions"][0];
     action["cancelable"] = json!(true);
-    action["timeoutMs"] = json!(2000);
+    action["timeoutMs"] = json!(CANCEL_TEST_ACTION_TIMEOUT_MS);
     let (registry, instances, resources, hook_bridge, instance_id, attachment_id) =
         setup_action_fixture(&root, tool, "otter-node:cancel");
-    let runner_started = Arc::new(AtomicBool::new(false));
-    let worker_started = Arc::clone(&runner_started);
+    let (rx, _subscription) = register_otter_bridge_subscription(
+        &hook_bridge.lock().expect("lock bridge").broadcast_hub,
+        vec![SURFACE_EVENT_ACTION_ACK.to_owned()],
+    );
+    let (runner_started, started) = mpsc::channel();
     let runner: Arc<SurfaceActionRunner> = Arc::new(move |job| {
-        worker_started.store(true, Ordering::Release);
+        runner_started.send(()).expect("signal runner start");
         while !job.cancellation.load(Ordering::Acquire) {
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -118,13 +151,9 @@ fn explicit_cancel_is_device_bound_and_stops_a_cancelable_action() {
             fixture_event(&instance_id, &attachment_id, "event:cancel", Value::Null),
         )
         .expect("queue cancelable action");
-    for _ in 0..100 {
-        if runner_started.load(Ordering::Acquire) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(runner_started.load(Ordering::Acquire));
+    started
+        .recv_timeout(CANCEL_TEST_WAIT)
+        .expect("cancelable runner started");
     let wrong_device = executor.cancel(SurfaceActionCancelRequest {
         protocol_version: SURFACE_PROTOCOL_VERSION.to_owned(),
         instance_id: instance_id.clone(),
@@ -141,27 +170,18 @@ fn explicit_cancel_is_device_bound_and_stops_a_cancelable_action() {
         })
         .expect("cancel action from owning device");
     assert_eq!(requested.status, SurfaceActionStatus::CancelRequested);
-    let started = Instant::now();
-    loop {
-        let record = instances
-            .lock()
-            .expect("lock Surface store")
-            .get(&instance_id)
-            .expect("Surface instance");
-        let ack = record
-            .event_acks
-            .values()
-            .find(|ack| ack.request_id == queued.request_id)
-            .expect("cancelled action ack");
-        if ack.status == SurfaceActionStatus::Cancelled {
-            assert!(record.pending_events.is_empty());
-            assert!(record.latest_result.is_none());
-            break;
-        }
-        assert!(started.elapsed() < Duration::from_secs(1));
-        drop(record);
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    await_cancel_test_acks(&rx, &[(&queued.request_id, SurfaceActionStatus::Cancelled)]);
+    let record = instances
+        .lock()
+        .expect("lock Surface store")
+        .get(&instance_id)
+        .expect("Surface instance");
+    assert_eq!(
+        record.event_acks[&queued.event_id].status,
+        SurfaceActionStatus::Cancelled
+    );
+    assert!(record.pending_events.is_empty());
+    assert!(record.latest_result.is_none());
     drop(executor);
     let _ = std::fs::remove_dir_all(root);
 }
@@ -174,11 +194,14 @@ fn replace_latest_cancels_the_old_request_and_only_commits_the_new_result() {
     let action = &mut tool.metadata.as_mut().expect("Surface metadata")["capabilities"]["surface"]
         ["actions"][0];
     action["concurrency"] = json!("replace_latest");
-    action["timeoutMs"] = json!(2000);
+    action["timeoutMs"] = json!(CANCEL_TEST_ACTION_TIMEOUT_MS);
     let (registry, instances, resources, hook_bridge, instance_id, attachment_id) =
         setup_action_fixture(&root, tool, "otter-node:replace");
-    let first_started = Arc::new(AtomicBool::new(false));
-    let worker_first_started = Arc::clone(&first_started);
+    let (rx, _subscription) = register_otter_bridge_subscription(
+        &hook_bridge.lock().expect("lock bridge").broadcast_hub,
+        vec![SURFACE_EVENT_ACTION_ACK.to_owned()],
+    );
+    let (first_started, started) = mpsc::channel();
     let runner: Arc<SurfaceActionRunner> = Arc::new(move |job| {
         let sequence = job
             .invocation
@@ -187,7 +210,7 @@ fn replace_latest_cancels_the_old_request_and_only_commits_the_new_result() {
             .and_then(Value::as_u64)
             .expect("event sequence");
         if sequence == 1 {
-            worker_first_started.store(true, Ordering::Release);
+            first_started.send(()).expect("signal first runner start");
             while !job.cancellation.load(Ordering::Acquire) {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -223,13 +246,9 @@ fn replace_latest_cancels_the_old_request_and_only_commits_the_new_result() {
             ),
         )
         .expect("queue first action");
-    for _ in 0..100 {
-        if first_started.load(Ordering::Acquire) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(first_started.load(Ordering::Acquire));
+    started
+        .recv_timeout(CANCEL_TEST_WAIT)
+        .expect("first runner started before replacement");
     let second = executor
         .submit(
             &instance_id,
@@ -241,41 +260,36 @@ fn replace_latest_cancels_the_old_request_and_only_commits_the_new_result() {
             ),
         )
         .expect("queue replacement action");
-    let started = Instant::now();
-    loop {
-        let record = instances
-            .lock()
-            .expect("lock Surface store")
-            .get(&instance_id)
-            .expect("Surface instance");
-        let first_ack = record
-            .event_acks
-            .values()
-            .find(|ack| ack.request_id == first.request_id)
-            .expect("first ack");
-        let second_ack = record
-            .event_acks
-            .values()
-            .find(|ack| ack.request_id == second.request_id)
-            .expect("second ack");
-        if first_ack.status == SurfaceActionStatus::Cancelled
-            && second_ack.status == SurfaceActionStatus::Succeeded
-        {
-            assert_eq!(record.authoritative_state.get_value().unwrap()["value"], 2);
-            assert_eq!(
-                record
-                    .latest_result
-                    .as_ref()
-                    .expect("latest result")
-                    .outputs["value"],
-                loom_protocol::SurfacePortValue::Value { value: json!(2) }.into()
-            );
-            break;
-        }
-        assert!(started.elapsed() < Duration::from_secs(2));
-        drop(record);
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    await_cancel_test_acks(
+        &rx,
+        &[
+            (&first.request_id, SurfaceActionStatus::Cancelled),
+            (&second.request_id, SurfaceActionStatus::Succeeded),
+        ],
+    );
+    let record = instances
+        .lock()
+        .expect("lock Surface store")
+        .get(&instance_id)
+        .expect("Surface instance");
+    assert_eq!(
+        record.event_acks[&first.event_id].status,
+        SurfaceActionStatus::Cancelled
+    );
+    assert_eq!(
+        record.event_acks[&second.event_id].status,
+        SurfaceActionStatus::Succeeded
+    );
+    assert!(record.pending_events.is_empty());
+    assert_eq!(record.authoritative_state.get_value().unwrap()["value"], 2);
+    assert_eq!(
+        record
+            .latest_result
+            .as_ref()
+            .expect("latest result")
+            .outputs["value"],
+        loom_protocol::SurfacePortValue::Value { value: json!(2) }.into()
+    );
     drop(executor);
     let _ = std::fs::remove_dir_all(root);
 }

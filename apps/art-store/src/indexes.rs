@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::filesystem::read_optional_regular_file;
 use crate::model::{CatalogEntry, StoreError};
-use crate::persistence::write_json_atomic;
+use crate::persistence::StagedWrite;
 
 pub const GLOBAL_ART_IDS_FILE: &str = "global-art-ids.json";
 pub const OFFICIAL_ART_CERTIFICATIONS_FILE: &str = "official-art-certifications.json";
@@ -56,14 +56,23 @@ const fn official_art_certification_schema_version() -> u32 {
 }
 
 fn load_global_art_id_index(root: &Path) -> Result<GlobalArtIdIndex, StoreError> {
-    match read_optional_regular_file(root, &root.join(GLOBAL_ART_IDS_FILE), MAX_INDEX_BYTES)? {
-        Some(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        None => Ok(GlobalArtIdIndex::default()),
-    }
+    parse_global_art_id_index(
+        read_global_art_id_snapshot(root, &root.join(GLOBAL_ART_IDS_FILE))?.as_deref(),
+    )
 }
 
-fn write_global_art_id_index(root: &Path, index: &GlobalArtIdIndex) -> Result<(), StoreError> {
-    write_json_atomic(root, GLOBAL_ART_IDS_FILE, index)
+pub(crate) fn read_global_art_id_snapshot(
+    root: &Path,
+    path: &Path,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    read_optional_regular_file(root, path, MAX_INDEX_BYTES)
+}
+
+fn parse_global_art_id_index(bytes: Option<&[u8]>) -> Result<GlobalArtIdIndex, StoreError> {
+    match bytes {
+        Some(bytes) => Ok(serde_json::from_slice(bytes)?),
+        None => Ok(GlobalArtIdIndex::default()),
+    }
 }
 
 fn load_official_art_certifications(
@@ -119,11 +128,40 @@ pub(crate) fn enrich_catalog(
     Ok(())
 }
 
-pub(crate) fn assign_global_art_id(root: &Path, qualified_id: &str) -> Result<String, StoreError> {
-    // The caller holds the store lock across package activation and ID assignment.
-    let mut index = load_global_art_id_index(root)?;
+pub(crate) struct PreparedGlobalArtId<'a> {
+    path: &'a Path,
+    snapshot: Option<Vec<u8>>,
+    staged: Option<StagedWrite<'a>>,
+    global_id: String,
+}
+
+impl PreparedGlobalArtId<'_> {
+    // Both the comparison and the eventual commit must run under the same store lock.
+    pub(crate) fn is_current(&self, root: &Path) -> Result<bool, StoreError> {
+        Ok(read_global_art_id_snapshot(root, self.path)? == self.snapshot)
+    }
+
+    pub(crate) fn commit(self) -> Result<String, StoreError> {
+        if let Some(staged) = self.staged {
+            staged.commit()?;
+        }
+        Ok(self.global_id)
+    }
+}
+
+pub(crate) fn prepare_global_art_id<'a>(
+    path: &'a Path,
+    qualified_id: &str,
+    snapshot: Option<Vec<u8>>,
+) -> Result<PreparedGlobalArtId<'a>, StoreError> {
+    let mut index = parse_global_art_id_index(snapshot.as_deref())?;
     if let Some(existing) = index.assignments.get(qualified_id) {
-        return Ok(existing.clone());
+        return Ok(PreparedGlobalArtId {
+            path,
+            snapshot,
+            staged: None,
+            global_id: existing.clone(),
+        });
     }
     let used = index
         .assignments
@@ -146,6 +184,10 @@ pub(crate) fn assign_global_art_id(root: &Path, qualified_id: &str) -> Result<St
     index
         .assignments
         .insert(qualified_id.to_owned(), global_id.clone());
-    write_global_art_id_index(root, &index)?;
-    Ok(global_id)
+    Ok(PreparedGlobalArtId {
+        path,
+        snapshot,
+        staged: Some(StagedWrite::json(path, &index)?),
+        global_id,
+    })
 }

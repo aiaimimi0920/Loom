@@ -54,14 +54,12 @@ fn scan_kind_directory(
             for version_entry in std::fs::read_dir(&path)? {
                 let version_entry = version_entry?;
                 let version_path = version_entry.path();
+                // Staged publications can remove temporary files without the store lock.
+                if version_path.extension().and_then(|ext| ext.to_str()) != Some("zip") {
+                    continue;
+                }
                 let metadata = std::fs::symlink_metadata(&version_path)?;
-                if metadata.file_type().is_file()
-                    && !is_reparse_or_symlink(&metadata)
-                    && version_path
-                        .extension()
-                        .and_then(|extension| extension.to_str())
-                        == Some("zip")
-                {
+                if metadata.file_type().is_file() && !is_reparse_or_symlink(&metadata) {
                     merge_catalog_zip(store_root, entries, &version_path)?;
                 }
             }

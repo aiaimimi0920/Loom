@@ -14,11 +14,22 @@ const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(crate) struct StoreLock {
     file: File,
+    acquired_at: Instant,
+    waited: Duration,
 }
 
 impl Drop for StoreLock {
     fn drop(&mut self) {
+        let held = self.acquired_at.elapsed();
         let _ = FileExt::unlock(&self.file);
+        if self.waited.max(held) >= Duration::from_secs(1) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "art store: persistence lock waited {} ms, held {} ms",
+                self.waited.as_millis(),
+                held.as_millis()
+            );
+        }
     }
 }
 
@@ -32,9 +43,22 @@ pub(crate) fn lock_store(root: &Path) -> Result<StoreLock, StoreError> {
     let started = Instant::now();
     loop {
         match file.try_lock_exclusive() {
-            Ok(()) => return Ok(StoreLock { file }),
+            Ok(()) => {
+                let acquired_at = Instant::now();
+                return Ok(StoreLock {
+                    file,
+                    acquired_at,
+                    waited: acquired_at.duration_since(started),
+                });
+            }
             Err(error) if lock_is_contended(&error) => {
-                if started.elapsed() >= LOCK_TIMEOUT {
+                let waited = started.elapsed();
+                if waited >= LOCK_TIMEOUT {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "art store: persistence lock timed out after {} ms",
+                        waited.as_millis()
+                    );
                     return Err(StoreError::PersistenceLockTimeout);
                 }
                 std::thread::sleep(Duration::from_millis(10));
@@ -54,25 +78,54 @@ pub(crate) fn write_json_atomic<T: Serialize>(
     file_name: &str,
     value: &T,
 ) -> Result<(), StoreError> {
-    let mut bytes = serde_json::to_vec_pretty(value)?;
-    bytes.push(b'\n');
-    write_bytes_atomic(&root.join(file_name), &bytes)
+    StagedWrite::json(&root.join(file_name), value)?.commit()
 }
 
 pub(crate) fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
-    let (temporary, mut file) = create_atomic_temporary(path)?;
-    let result = (|| -> Result<(), StoreError> {
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        drop(file);
-        replace_file_atomic(&temporary, path)?;
-        sync_parent_directory(path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
+    StagedWrite::new(path, bytes)?.commit()
+}
+
+/// A durable temporary file next to the destination. Dropping it aborts the write.
+pub(crate) struct StagedWrite<'a> {
+    destination: &'a Path,
+    temporary: Option<PathBuf>,
+}
+
+impl<'a> StagedWrite<'a> {
+    pub(crate) fn json<T: Serialize>(destination: &'a Path, value: &T) -> Result<Self, StoreError> {
+        let mut bytes = serde_json::to_vec_pretty(value)?;
+        bytes.push(b'\n');
+        Self::new(destination, &bytes)
     }
-    result
+
+    pub(crate) fn new(destination: &'a Path, bytes: &[u8]) -> Result<Self, StoreError> {
+        let (temporary, mut file) = create_atomic_temporary(destination)?;
+        let staged = Self {
+            destination,
+            temporary: Some(temporary),
+        };
+        // Close before cleanup on an error, including on Windows.
+        let result = file.write_all(bytes).and_then(|()| file.sync_all());
+        drop(file);
+        result?;
+        Ok(staged)
+    }
+
+    pub(crate) fn commit(mut self) -> Result<(), StoreError> {
+        let temporary = self.temporary.as_deref().expect("uncommitted staged write");
+        replace_file_atomic(temporary, self.destination)?;
+        self.temporary = None;
+        sync_parent_directory(self.destination)?;
+        Ok(())
+    }
+}
+
+impl Drop for StagedWrite<'_> {
+    fn drop(&mut self) {
+        if let Some(temporary) = self.temporary.take() {
+            let _ = fs::remove_file(temporary);
+        }
+    }
 }
 
 fn create_atomic_temporary(path: &Path) -> std::io::Result<(PathBuf, File)> {
