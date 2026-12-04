@@ -235,7 +235,7 @@ if ($RunOptionalPluginSmoke) {
     $frameworkArtStoreOtterSmokePath = Join-Path $repoRoot "scripts\Invoke-LoomFrameworkArtStoreOtterSmoke.ps1"
     Assert-True -Condition (Test-Path -LiteralPath $frameworkArtStoreOtterSmokePath -PathType Leaf) -Message "Missing framework art-store Otter smoke script: $frameworkArtStoreOtterSmokePath"
     $frameworkArtStoreEvidenceRoot = Join-Path $repoRoot "target\runtime-smoke\framework-art-store-hook"
-    $frameworkArtStoreOtterSmokeResult = Invoke-CapturedPowerShell -Arguments @(
+    $frameworkSmokeArguments = @(
         "-NoProfile",
         "-ExecutionPolicy", "Bypass",
         "-File", $frameworkArtStoreOtterSmokePath,
@@ -244,6 +244,10 @@ if ($RunOptionalPluginSmoke) {
         "-Configuration", "Release",
         "-EvidenceRoot", $frameworkArtStoreEvidenceRoot
     )
+    if ($NativeBridgeProbeExecutable) {
+        $frameworkSmokeArguments += @("-NativeBridgeProbeExecutable", $NativeBridgeProbeExecutable)
+    }
+    $frameworkArtStoreOtterSmokeResult = Invoke-CapturedPowerShell -Arguments $frameworkSmokeArguments
     $frameworkArtStoreOtterSmokeOutput = @($frameworkArtStoreOtterSmokeResult.output)
     if ([int]$frameworkArtStoreOtterSmokeResult.exitCode -ne 0) {
         throw "Framework art-store Otter smoke failed: $($frameworkArtStoreOtterSmokeOutput -join [Environment]::NewLine)"
