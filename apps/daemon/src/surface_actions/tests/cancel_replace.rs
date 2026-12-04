@@ -1,9 +1,8 @@
 // Timeout, explicit cancellation, and replace-latest regression tests.
-const CANCEL_TEST_WAIT: Duration = Duration::from_secs(15);
 const CANCEL_TEST_ACTION_TIMEOUT_MS: u64 = 30_000;
 
 fn await_cancel_test_acks(rx: &crate::BroadcastReceiver, expected: &[(&str, SurfaceActionStatus)]) {
-    let deadline = Instant::now() + CANCEL_TEST_WAIT;
+    let deadline = Instant::now() + SURFACE_TEST_WAIT;
     let mut pending = expected.to_vec();
     while !pending.is_empty() {
         let message = rx
@@ -38,12 +37,22 @@ fn action_timeout_is_terminal_and_late_runner_result_never_commits() {
         ["timeoutMs"] = json!(40);
     let (registry, instances, resources, hook_bridge, instance_id, attachment_id) =
         setup_action_fixture(&root, tool, "otter-node:timeout");
-    let runner_finished = Arc::new(AtomicBool::new(false));
-    let worker_finished = Arc::clone(&runner_finished);
+    let (rx, _subscription) = register_otter_bridge_subscription(
+        &hook_bridge.lock().expect("lock bridge").broadcast_hub,
+        vec![SURFACE_EVENT_ACTION_ACK.to_owned()],
+    );
+    let (release_late_result, await_release) = mpsc::channel();
+    let await_release = Mutex::new(await_release);
+    let (runner_returning, runner_finished) = mpsc::channel();
     let runner: Arc<SurfaceActionRunner> = Arc::new(move |_| {
-        std::thread::sleep(Duration::from_millis(180));
-        worker_finished.store(true, Ordering::Release);
-        Ok(json!({
+        // Keep the result unavailable until the executor publishes the timeout,
+        // regardless of the relative scheduling of the worker and runner.
+        await_release
+            .lock()
+            .expect("lock late result gate")
+            .recv_timeout(SURFACE_TEST_WAIT)
+            .expect("release late result after timeout ack");
+        let response = json!({
             "surfaceAction": {
                 "protocolVersion": SURFACE_PROTOCOL_VERSION,
                 "result": {
@@ -51,7 +60,9 @@ fn action_timeout_is_terminal_and_late_runner_result_never_commits() {
                     "statePatch": {"value": "late"}
                 }
             }
-        }))
+        });
+        runner_returning.send(()).expect("signal late result");
+        Ok(response)
     });
     let executor = SurfaceActionExecutor::new_with_runner(
         registry,
@@ -63,47 +74,40 @@ fn action_timeout_is_terminal_and_late_runner_result_never_commits() {
         4,
     )
     .expect("start timeout executor");
+    // Drop the sender before the executor joins its worker if a test assertion panics.
+    let release_late_result = release_late_result;
     let queued = executor
         .submit(
             &instance_id,
             fixture_event(&instance_id, &attachment_id, "event:timeout", Value::Null),
         )
         .expect("queue timed action");
-    let started = Instant::now();
-    loop {
-        let record = instances
-            .lock()
-            .expect("lock Surface store")
-            .get(&instance_id)
-            .expect("Surface instance");
-        let ack = record
-            .event_acks
-            .values()
-            .find(|ack| ack.request_id == queued.request_id)
-            .expect("timed action ack");
-        if ack.status == SurfaceActionStatus::Failed {
-            assert_eq!(
-                ack.error.as_ref().expect("timeout error").code,
-                "surface_action_timeout"
-            );
-            assert!(record.pending_events.is_empty());
-            assert!(record.latest_result.is_none());
-            break;
-        }
-        assert!(started.elapsed() < Duration::from_secs(1));
-        drop(record);
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    std::thread::sleep(Duration::from_millis(220));
-    assert!(runner_finished.load(Ordering::Acquire));
+    let timed_out = await_surface_terminal_ack(&rx, &instances, &queued);
+    assert_eq!(
+        timed_out.status,
+        SurfaceActionStatus::Failed,
+        "unexpected terminal timeout ack: {timed_out:?}"
+    );
+    assert_eq!(
+        timed_out.error.as_ref().expect("timeout error").code,
+        "surface_action_timeout"
+    );
+    release_late_result.send(()).expect("release late runner");
+    runner_finished
+        .recv_timeout(SURFACE_TEST_WAIT)
+        .expect("runner produced its late result");
+    // Joining the executor's worker makes the following assertions observe the
+    // final state, not a race with late-result processing.
+    drop(executor);
     let record = instances
         .lock()
         .expect("lock Surface store")
         .get(&instance_id)
         .expect("Surface instance after late result");
+    assert_eq!(record.event_acks[&queued.event_id], timed_out);
+    assert!(record.pending_events.is_empty());
     assert_eq!(record.authoritative_state.get_value().unwrap()["value"], 0);
     assert!(record.latest_result.is_none());
-    drop(executor);
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -152,7 +156,7 @@ fn explicit_cancel_is_device_bound_and_stops_a_cancelable_action() {
         )
         .expect("queue cancelable action");
     started
-        .recv_timeout(CANCEL_TEST_WAIT)
+        .recv_timeout(SURFACE_TEST_WAIT)
         .expect("cancelable runner started");
     let wrong_device = executor.cancel(SurfaceActionCancelRequest {
         protocol_version: SURFACE_PROTOCOL_VERSION.to_owned(),
@@ -247,7 +251,7 @@ fn replace_latest_cancels_the_old_request_and_only_commits_the_new_result() {
         )
         .expect("queue first action");
     started
-        .recv_timeout(CANCEL_TEST_WAIT)
+        .recv_timeout(SURFACE_TEST_WAIT)
         .expect("first runner started before replacement");
     let second = executor
         .submit(

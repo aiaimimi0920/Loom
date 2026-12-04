@@ -19,7 +19,7 @@
             &format!("event:recover-running-{case}"),
             json!({}),
         );
-        {
+        let running = {
             let mut store = instances.lock().expect("lock Surface store");
             // A confirmed event moves to pending_events only after approval. Persisting that exact
             // post-approval shape models a daemon that exits after the worker records Running.
@@ -28,10 +28,15 @@
                 .expect("persist queued action");
             running.status = SurfaceActionStatus::Running;
             store
-                .update_event_ack(running, false)
+                .update_event_ack(running.clone(), false)
                 .expect("persist pre-restart running ack");
-        }
+            running
+        };
 
+        let (rx, _subscription) = register_otter_bridge_subscription(
+            &hook_bridge.lock().expect("lock bridge").broadcast_hub,
+            vec![SURFACE_EVENT_ACTION_ACK.to_owned()],
+        );
         let executions = Arc::new(AtomicUsize::new(0));
         let runner_executions = Arc::clone(&executions);
         let runner: Arc<SurfaceActionRunner> = Arc::new(move |_| {
@@ -59,29 +64,22 @@
         .expect("start recovery executor");
         executor.recover_pending();
 
-        let started = Instant::now();
-        loop {
-            let ack = instances
-                .lock()
-                .expect("lock Surface store")
-                .event_ack(&instance_id, &event.event_id)
-                .expect("recovered action ack");
-            if ack.status == SurfaceActionStatus::Succeeded {
-                break;
-            }
-            assert!(
-                started.elapsed() < Duration::from_secs(2),
-                "persisted Running action never reached a terminal state after recovery"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert_eq!(executions.load(Ordering::SeqCst), 1);
-        assert!(instances
-            .lock()
-            .expect("lock Surface store")
-            .pending_events()
-            .is_empty());
+        let recovered = await_surface_terminal_ack(&rx, &instances, &running);
+        assert_eq!(
+            recovered.status,
+            SurfaceActionStatus::Succeeded,
+            "unexpected terminal recovery ack: {recovered:?}"
+        );
         drop(executor);
+        assert_eq!(executions.load(Ordering::SeqCst), 1);
+        {
+            let store = instances.lock().expect("lock Surface store");
+            assert_eq!(
+                store.event_ack(&instance_id, &event.event_id),
+                Some(recovered)
+            );
+            assert!(store.pending_events().is_empty());
+        }
         let _ = std::fs::remove_dir_all(root);
     }
 

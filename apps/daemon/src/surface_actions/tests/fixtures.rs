@@ -14,6 +14,51 @@
     use crate::surface_store::SurfaceInstanceStore;
     use crate::{register_otter_bridge_subscription, OtterBridgeRuntime};
 
+    const SURFACE_TEST_WAIT: Duration = Duration::from_secs(15);
+
+    fn await_surface_terminal_ack(
+        receiver: &crate::BroadcastReceiver,
+        instances: &SharedSurfaceInstanceStore,
+        request: &SurfaceActionAck,
+    ) -> SurfaceActionAck {
+        let deadline = Instant::now() + SURFACE_TEST_WAIT;
+        let mut last_status = None;
+        loop {
+            let message = receiver
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap_or_else(|error| {
+                    let stored = instances
+                        .try_lock()
+                        .map(|store| store.event_ack(&request.instance_id, &request.event_id));
+                    panic!(
+                        "waiting for terminal Surface ack {}: {error}; last broadcast \
+                         status: {last_status:?}; stored ack: {stored:?}",
+                        request.request_id
+                    )
+                });
+            let message: Value = serde_json::from_str(&message).expect("Surface ack JSON");
+            let ack: SurfaceActionAck =
+                serde_json::from_value(message["params"].clone()).expect("Surface action ack");
+            if ack.request_id != request.request_id || ack.instance_id != request.instance_id {
+                continue;
+            }
+            assert_ne!(
+                ack.status,
+                SurfaceActionStatus::AwaitingConfirmation,
+                "unexpected confirmation for queued Surface action: {ack:?}"
+            );
+            if matches!(
+                ack.status,
+                SurfaceActionStatus::Cancelled
+                    | SurfaceActionStatus::Succeeded
+                    | SurfaceActionStatus::Failed
+            ) {
+                return ack;
+            }
+            last_status = Some(ack.status);
+        }
+    }
+
     fn temp_root(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!(
             "loom-surface-actions-{name}-{}",
