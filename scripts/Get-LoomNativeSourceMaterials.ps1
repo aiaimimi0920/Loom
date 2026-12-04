@@ -58,7 +58,8 @@ foreach ($file in $manifest.files) {
             $linuxPath = '/mnt/' + $Matches[1].ToLowerInvariant() + '/' + $Matches[2]
             & rtk proxy wsl.exe -d $WslDistribution -- curl --fail --location --silent --show-error --max-time 1200 --max-filesize $file.bytes --continue-at - --output $linuxPath $file.url
         } else {
-            & rtk proxy curl.exe --fail --location --silent --show-error --max-time 1200 --max-filesize $file.bytes --continue-at - --output $destination $file.url
+            $curl = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { 'curl.exe' } else { 'curl' }
+            & $curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --max-time 1200 --max-filesize $file.bytes --continue-at - --output $destination $file.url
         }
         if ($LASTEXITCODE -ne 0) { throw "NATIVE_SOURCE_DOWNLOAD_FAILED: $($file.name)" }
     }

@@ -120,6 +120,25 @@ class ClassificationTests(unittest.TestCase):
             self.assertEqual(self.invoke(root, code), 1)
             self.assertEqual(json.loads((root / "evidence/result.json").read_text())["status"], "findings")
 
+    def test_loom_ratchet_blocks_new_violations_but_not_historical_debt(self):
+        hard = "x.rs: 530 lines requires a current 501-700 exception"
+        for violations, scanner_exit, expected in [([], 0, 0), ([hard], 1, 1)]:
+            with self.subTest(violations=violations), tempfile.TemporaryDirectory() as root:
+                root = Path(root)
+                report_path = root / "lines.json"
+                report = dict(schemaVersion=1, mode="ratchet", summary={"scanned": 8},
+                              warnings=["existing debt"], violations=violations)
+                code = ("from pathlib import Path; import sys; "
+                        f"Path({str(report_path)!r}).write_text({json.dumps(report)!r}, encoding='utf-8'); "
+                        f"sys.exit({scanner_exit})")
+                args = argparse.Namespace(kind="loom-lines", output=str(root / "evidence"),
+                                          report=str(report_path), timeout=10,
+                                          command=[sys.executable, "-c", code])
+                with patch.dict(os.environ, {"QUALITY_STRICT": "false"}):
+                    self.assertEqual(quality.run(args), expected)
+                evidence = json.loads((root / "evidence/result.json").read_text())
+                self.assertEqual(evidence["findings"], 1 + len(violations))
+
     def test_timeout_retains_partial_logs(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
@@ -130,6 +149,7 @@ class ClassificationTests(unittest.TestCase):
             self.assertEqual(quality.run(args), 2)
             self.assertIn("partial evidence", (root / "evidence/stdout.log").read_text())
 
+class RealToolTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("cargo") and shutil.which("cargo-clippy"), "Clippy is not installed")
     def test_real_clippy_deny_lint_and_compile_error(self):
         with tempfile.TemporaryDirectory() as root:
@@ -141,10 +161,12 @@ class ClassificationTests(unittest.TestCase):
                        "--message-format=json", "--", "--cap-lints", "warn"]
             source.write_text('#![deny(clippy::len_zero)]\nfn main() { let v = Vec::<u8>::new(); if v.len() == 0 { println!("empty"); } }\n')
             p = subprocess.run(command, capture_output=True)
-            self.assertGreater(self.classify("clippy", p.returncode, p.stdout.decode(), p.stderr.decode()), 0)
+            self.assertEqual(p.returncode, 0, p.stderr.decode())
+            self.assertGreater(quality.classify("clippy", p.returncode, p.stdout.decode(), p.stderr.decode()), 0)
             source.write_text("fn main() { let x: u8 = false; }")
             p = subprocess.run(command, capture_output=True)
-            self.reject("clippy", p.returncode, p.stdout.decode(), p.stderr.decode())
+            with self.assertRaises(ValueError):
+                quality.classify("clippy", p.returncode, p.stdout.decode(), p.stderr.decode())
 
     @unittest.skipUnless(shutil.which("rustfmt"), "rustfmt is not installed")
     def test_real_rustfmt_diff_parse_error_and_clean(self):
@@ -159,9 +181,10 @@ class ClassificationTests(unittest.TestCase):
                 p = subprocess.run(["rustfmt", "--check", str(source)], capture_output=True)
                 out, err = p.stdout.decode(), p.stderr.decode()
                 if expected == "error":
-                    self.reject("rustfmt", p.returncode, out, err)
+                    with self.assertRaises(ValueError):
+                        quality.classify("rustfmt", p.returncode, out, err)
                 else:
-                    count = self.classify("rustfmt", p.returncode, out, err)
+                    count = quality.classify("rustfmt", p.returncode, out, err)
                     self.assertEqual(count > 0, expected == "findings")
 
 

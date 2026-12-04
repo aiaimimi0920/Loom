@@ -272,7 +272,7 @@ Before declaring a task complete, confirm:
 
 ## 11. Development quality reports
 
-Pull-request, `main`, scheduled, and manual `Development Quality Reports` workflow runs retain raw diagnostic outputs, exit codes, structured classifications, and check summaries as non-blocking reports without implying that reported historical findings are resolved. Missing or failed report artifacts still fail the job.
+Pull requests and `main` retain raw diagnostic evidence from the applicable lanes in `CI`; manually dispatching `CI` runs the full test tier. `Development Quality Reports` is scheduled or manually dispatched for an independent all-formatters and ratchet inventory. It no longer duplicates the routine `CI` run. Missing report artifacts still fail the job.
 
-- Loom's ratchet check runs without altering the checker, baseline, or exception registry; only allowlisted historical scale debt is classified into non-blocking report entries, while scan-integrity, syntax, configuration, empty-scan, or stale-report errors fail closed.
+- The ratchet documents historical scale debt without blocking on it; new violations and scan-integrity, syntax, configuration, empty-scan, or stale-report errors fail closed.
 - Functional tests, typechecks, compilation, provenance, dependency security, and release gates are never relaxed by development quality reports, and report status never substitutes for formal release qualification or local `--mode strict` enforcement.

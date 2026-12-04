@@ -121,7 +121,11 @@ def run(args):
             report = json.loads(raw)
         count = classify(args.kind, process.returncode, stdout, stderr, report)
         result.update(status="findings" if count else "clean", findings=count)
-        exit_code = 1 if count and os.environ.get("QUALITY_STRICT") == "true" else 0
+        # A Loom ratchet violation is not historical debt: preserve its failure
+        # even when ordinary quality reporting is advisory.
+        blocks_ratchet = args.kind == "loom-lines" and process.returncode == 1
+        strict_findings = count and os.environ.get("QUALITY_STRICT") == "true"
+        exit_code = 1 if blocks_ratchet or strict_findings else 0
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
         if isinstance(error, subprocess.TimeoutExpired):
             (output / "stdout.log").write_bytes(error.stdout or b"")

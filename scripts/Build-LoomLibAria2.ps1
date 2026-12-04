@@ -2,10 +2,12 @@
 param(
     [Parameter(Mandatory = $true)][string]$OutputRoot,
     [string]$ArchivePath,
-    [string]$Distribution = 'Ubuntu'
+    [string]$Distribution = 'Ubuntu',
+    [switch]$Container
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($Container -and -not $IsLinux) { throw 'LIBARIA2_CONTAINER_REQUIRES_LINUX_RUNNER' }
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
 if (Test-Path -LiteralPath $OutputRoot) { throw 'LIBARIA2_OUTPUT_EXISTS' }
@@ -26,7 +28,24 @@ $bridge = Join-Path $OutputRoot 'bridge.cpp'
 $script = Join-Path $OutputRoot 'build.sh'
 Copy-Item -LiteralPath (Join-Path $repo 'native/libaria2/bridge.cpp') -Destination $bridge
 Copy-Item -LiteralPath (Join-Path $repo 'native/libaria2/build.sh') -Destination $script
-& wsl.exe -d $Distribution -- bash (Convert-ToWslPath $script) (Convert-ToWslPath $OutputRoot) (Convert-ToWslPath $ArchivePath) (Convert-ToWslPath $bridge)
+if ($Container) {
+    # The Linux runner mounts only the fresh build directory. The downloaded
+    # source has already been checked and the actual compilation is offline.
+    $buildArchive = Join-Path $OutputRoot 'aria2-1.37.0.tar.xz'
+    if ($ArchivePath -cne $buildArchive) { Copy-Item -LiteralPath $ArchivePath -Destination $buildArchive }
+    $image = 'loom-libaria2-build:local'
+    & docker build --platform linux/amd64 -t $image (Join-Path $repo 'native/libaria2')
+    if ($LASTEXITCODE -ne 0) { throw 'LIBARIA2_TOOLCHAIN_BUILD_FAILED' }
+    $uid = & id -u
+    if ($LASTEXITCODE -ne 0) { throw 'LIBARIA2_RUNNER_UID_FAILED' }
+    $gid = & id -g
+    if ($LASTEXITCODE -ne 0) { throw 'LIBARIA2_RUNNER_GID_FAILED' }
+    & docker run --rm --platform linux/amd64 --network=none --cap-drop=ALL --security-opt=no-new-privileges --user "${uid}:${gid}" `
+        --mount "type=bind,source=$OutputRoot,target=/build" $image `
+        bash /build/build.sh /build /build/aria2-1.37.0.tar.xz /build/bridge.cpp
+} else {
+    & wsl.exe -d $Distribution -- bash (Convert-ToWslPath $script) (Convert-ToWslPath $OutputRoot) (Convert-ToWslPath $ArchivePath) (Convert-ToWslPath $bridge)
+}
 if ($LASTEXITCODE -ne 0) { throw "LIBARIA2_BUILD_FAILED: $OutputRoot" }
 $dll = Join-Path $OutputRoot 'loom_aria2.dll'
 $hash = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -48,4 +67,5 @@ $receipt = [ordered]@{
     releaseApproved = $false
 }
 [IO.File]::WriteAllText((Join-Path $OutputRoot 'build-receipt.json'), ($receipt | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+if ($Container -and -not $receipt.matchesRuntimePin) { throw 'LIBARIA2_CONTAINER_OUTPUT_DIGEST_MISMATCH' }
 Write-Output ($receipt | ConvertTo-Json -Depth 5)

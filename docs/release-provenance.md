@@ -12,7 +12,8 @@ Internal manual-testing candidates use the same `build-release.ps1` entrypoint w
 ```
 
 - `-DevelopmentOnly` rebuilds current source (permitting a dirty worktree), requires an `internal-` `VersionId` prefix, cannot be combined with `-RequireCleanSource` or `-PreparedPayloadRoot`, and stamps `formalReleaseApproved=false` in `manifest.json` and provenance outputs.
-- On Windows desktop builds, `libaria2` still validates the pinned DLL SHA-256, build receipt, and current `bridge.cpp` digest without altering `releaseApproved` in `security/libaria2-runtime.json`.
+- On Windows desktop builds, `libaria2` still validates the pinned DLL SHA-256, build receipt, and current `bridge.cpp` and `build.sh` digests without altering `releaseApproved` in `security/libaria2-runtime.json`.
+- `Build Windows` rebuilds the pinned DLL on a Linux runner and passes it with the standalone engine sources to the Windows smoke job. The Windows job retains only manifest, hashes, provenance and bounded failure diagnostics, not the combined application binaries.
 - Server editions (`-Edition web` or `-Edition api`) delegate to `scripts/Build-LoomServerEdition.ps1` to produce `<VersionId>-web` or `<VersionId>-api` bundles containing `loom-daemon` and `loom`.
 
 Before building a formal release tag, run the lockfile inventory contract and live OSV vulnerability gate (see `docs/DEPENDENCY_SECURITY.md`):
@@ -28,7 +29,8 @@ Then build and verify from a clean worktree:
 .\scripts\build-release.ps1 `
   -VersionId Vx.y.z `
   -OutputRoot .\release\Loom `
-  -RequireCleanSource
+  -RequireCleanSource `
+  -LibAria2BuildRoot C:/work/pinned-libaria2
 
 .\scripts\verify-release.ps1 `
   -PackageDir .\release\Loom\Vx.y.z `
@@ -56,9 +58,10 @@ Formal manifests must record `gitDirty=false`, `sourceGitDirty=false`, and `sour
 
 ## GitHub Actions attestations, draft verification, and recovery
 
-- `.github/workflows/release-tag.yml` triggers only on canonical uppercase numeric tags (`V[0-9]+.[0-9]+.[0-9]+`, rejecting suffix tags), runs the reusable dependency-security scan on the exact tag ref first, and shares a non-cancelling per-tag concurrency group that refuses pre-existing drafts or published releases.
+- `.github/workflows/release-tag.yml` triggers on canonical uppercase numeric tags (`V[0-9]+.[0-9]+.[0-9]+`, rejecting suffix tags). It resolves the tag to the workflow event commit, runs the reusable dependency-security scan on that commit, and uses the same commit for packaging. Manual dispatch must be from the default branch at the tagged commit; retry a historical failed run instead of dispatching it from a different commit.
+- The hosted tag workflow still lacks an approved input and delivery path for the complete corresponding source of the **combined** desktop distribution (see [the asset library rules](ASSET_LIBRARY_INTEGRATION.md#4-download-engine-and-gpl-corresponding-source-rules)). The candidate's standalone DLL and engine source are not sufficient. Do not treat successful candidate verification as public release approval.
 - Tag builds publish only the desktop and Plugin SDK ZIPs with individual `.sha256` sidecars. The desktop SBOM attestation refers only to the desktop ZIP. Optional packages maintained by the `loom-plugin` repository are distributed through the plugin store; they are not built, attested or published by the Loom tag workflow.
-- Trusted repository verification fetches the draft by exact release ID, confirms asset completeness, byte counts, and streaming SHA-256 digests, and only then flips `draft` to `false`.
+- Trusted repository verification fetches the draft by exact release ID, confirms asset completeness, byte counts and GitHub-reported SHA-256 digests against the local files, and rechecks the tag before flipping `draft` to `false`.
 - `.github/workflows/release-recovery.yml` opens or updates a tracking issue on failed tag runs and permits at most one automatic failed-job rerun strictly for transient infrastructure steps (checkout, toolchain setup, cache, or read-only preflight)—never for security, compile, test, smoke, or digest mismatches.
 
 ## Cross-product release qualification

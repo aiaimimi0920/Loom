@@ -6,12 +6,6 @@ on:
       - main
   pull_request:
   workflow_dispatch:
-    inputs:
-      full_tests:
-        description: "Run the complete 100% workspace test inventory, doctests, and all clean-host lanes"
-        required: false
-        default: false
-        type: boolean
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -24,6 +18,9 @@ jobs:
   change-scope:
     name: Classify diff and test tier
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 10
     outputs:
       tier: ${{ steps.tier.outputs.tier }}
@@ -39,7 +36,7 @@ jobs:
       prior_failures: ${{ steps.previous.outputs.filter }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -47,11 +44,16 @@ jobs:
       - name: Test CI tiering and failure preflight scripts
         run: python3 -m unittest discover -s scripts/tests -p 'test_ci_*.py' -v
 
+      - name: Test quality and CodeQL report contracts
+        run: |
+          python3 scripts/test_development_quality.py -v ClassificationTests
+          node --test scripts/tests/codeql-summary.test.mjs
+
       - name: Select CI test tier
         id: tier
         env:
           BEFORE_SHA: ${{ github.event.before }}
-          FORCE_FULL: ${{ inputs.full_tests }}
+          FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' }}
         run: python3 scripts/ci_test_tier.py --force-full "$FORCE_FULL"
 
       - name: Require consistent tier outputs
@@ -84,7 +86,7 @@ jobs:
         working-directory: Project/Loom
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           # The effective-line ratchet verifies its recorded source commit and tree.
           fetch-depth: 0
@@ -92,15 +94,19 @@ jobs:
           persist-credentials: false
 
       - name: Checkout optional plugin interoperability fixtures
-        if: needs.change-scope.outputs.tier == 'full' || needs.change-scope.outputs.run_runtime_host == 'true'
         uses: ./Project/Loom/.github/actions/checkout-plugin-fixtures
         with:
           path: Project/loom-plugin
 
+      - name: Test shader fixture interoperability
+        env:
+          LOOM_PLUGIN_SOURCE_ROOT: ${{ github.workspace }}/Project/loom-plugin
+        run: python -m unittest discover -s scripts/tests -p 'test_color_transfer_shader.py'
+
       - name: Checkout Neuro UI source
         id: neuro-ui-source
         if: needs.change-scope.outputs.run_desktop_ui == 'true'
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: aiaimimi0920/NeuroDesign
           ref: 02420e8d129cf952c6bee3cda96ab7ebc95c2d67
@@ -109,7 +115,7 @@ jobs:
 
       - name: Setup Node.js
         id: node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22.22.2"
           cache: npm
@@ -138,7 +144,7 @@ jobs:
 
       - name: Upload effective-code-line report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: loom-effective-code-lines
           path: Project/Loom/artifacts/effective-code-lines.json
@@ -215,6 +221,21 @@ jobs:
         working-directory: Project/Loom/apps/desktop
         run: npm ci --no-audit --no-fund
 
+      - name: Typecheck desktop frontend
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
+        working-directory: Project/Loom/apps/desktop
+        run: npm run typecheck
+
+      - name: Test desktop frontend services
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
+        working-directory: Project/Loom/apps/desktop
+        run: npm test
+
+      - name: Build desktop frontend
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
+        working-directory: Project/Loom/apps/desktop
+        run: npm run build
+
       - name: Format Rust workspace
         if: needs.change-scope.outputs.run_rust_workspace == 'true'
         run: python scripts/development_quality.py rustfmt --output artifacts/quality/format-1 -- cargo fmt --all -- --check
@@ -265,21 +286,6 @@ jobs:
             -CommandArguments @("nextest", "run", "--locked", "--workspace", "--config-file", ".config/nextest.toml", "--profile", "ci", "--no-tests=fail")
           cargo test --doc --locked --workspace -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Typecheck desktop frontend
-        if: needs.change-scope.outputs.run_desktop_ui == 'true'
-        working-directory: Project/Loom/apps/desktop
-        run: npm run typecheck
-
-      - name: Test desktop frontend services
-        if: needs.change-scope.outputs.run_desktop_ui == 'true'
-        working-directory: Project/Loom/apps/desktop
-        run: npm test
-
-      - name: Build desktop frontend
-        if: needs.change-scope.outputs.run_desktop_ui == 'true'
-        working-directory: Project/Loom/apps/desktop
-        run: npm run build
 
       - name: Check Tauri wrapper
         if: needs.change-scope.outputs.run_tauri == 'true'
@@ -343,12 +349,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
-
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b # 1.95.0
-        with:
-          components: rustfmt
 
       - name: Setup isolated native test runner
         uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2.84.0
@@ -378,9 +383,6 @@ jobs:
       - name: Verify Linux managed-process isolation prerequisites
         run: /usr/bin/bwrap --unshare-user --unshare-pid --die-with-parent --cap-drop ALL --bind / / --dev-bind /dev /dev --proc /proc -- /usr/bin/true
 
-      - name: Format Rust workspace
-        run: python scripts/development_quality.py rustfmt --output artifacts/quality/format-4 -- cargo fmt --all -- --check
-
       - name: Check Rust workspace production targets (slim)
         if: needs.change-scope.outputs.tier == 'slim'
         run: cargo check --locked --workspace --lib --bins
@@ -401,14 +403,6 @@ jobs:
           cargo nextest run --locked --workspace --config-file .config/nextest.toml --profile ci --no-tests=fail
           cargo test --doc --locked --workspace -- --test-threads=1
 
-      - name: Retain linux quality evidence
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: quality-linux-${{ github.run_id }}
-          path: artifacts/quality
-          if-no-files-found: error
-
   plugin-security:
     name: Clean-host plugin security
     needs: change-scope
@@ -418,8 +412,9 @@ jobs:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     steps:
       - name: Checkout clean host
-        uses: actions/checkout@v5
-
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b # 1.95.0
 
@@ -449,8 +444,9 @@ jobs:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
     steps:
       - name: Checkout clean host
-        uses: actions/checkout@v5
-
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b # 1.95.0
 
@@ -460,12 +456,12 @@ jobs:
           tool: cargo-nextest@0.9.140
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22.22.2"
 
       - name: Setup Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
 

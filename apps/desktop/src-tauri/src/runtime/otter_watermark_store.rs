@@ -174,16 +174,16 @@ fn watermark_native_profile_roundtrip_rejects_stale_and_invalid_updates() {
         assert!(pins(Path::new(path), false).is_err(), "{path}");
         assert!(pins(Path::new(path), true).is_err(), "{path}");
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join(format!(
-            "watermark-contract-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+    // Hosted runners can check out on D:, but the profile contract is C:-only.
+    let local_app_data = std::env::var_os("LOCALAPPDATA").expect("Windows LOCALAPPDATA");
+    let root = PathBuf::from(local_app_data).join(format!(
+        "loom-watermark-contract-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
     assert!(!root.exists());
     assert!(!read(&root).unwrap().mark.enabled);
     assert!(!root.exists());

@@ -12,12 +12,22 @@ $policy = Get-Content -Raw -Encoding UTF8 -LiteralPath $policyPath | ConvertFrom
 if (-not $DevelopmentOnly -and -not $policy.releaseApproved) { throw 'LIBARIA2_RELEASE_NOT_APPROVED' }
 $BuildRoot = [IO.Path]::GetFullPath($BuildRoot)
 $Destination = [IO.Path]::GetFullPath($Destination)
+foreach ($name in @('build-receipt.json', 'loom_aria2.dll', 'COPYING')) {
+    $inputPath = Join-Path $BuildRoot $name
+    if (-not (Test-Path -LiteralPath $inputPath -PathType Leaf)) {
+        throw "LIBARIA2_BUILD_INPUT_MISSING: $inputPath. Run Build-LoomLibAria2.ps1 or supply -LibAria2BuildRoot."
+    }
+    if ((Get-Item -LiteralPath $inputPath).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "LIBARIA2_BUILD_INPUT_NOT_REGULAR: $inputPath"
+    }
+}
 $receipt = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $BuildRoot 'build-receipt.json') | ConvertFrom-Json
 $dll = Join-Path $BuildRoot 'loom_aria2.dll'
 $actualHash = (Get-FileHash -LiteralPath $dll).Hash.ToLowerInvariant()
 if ($actualHash -ne $policy.librarySha256 -or $actualHash -ne $receipt.librarySha256 -or
     $receipt.sourceSha256 -ne $policy.sourceSha256 -or
-    $receipt.bridgeSha256 -ne (Get-FileHash -LiteralPath (Join-Path $repo 'native/libaria2/bridge.cpp')).Hash.ToLowerInvariant()) {
+    $receipt.bridgeSha256 -ne (Get-FileHash -LiteralPath (Join-Path $repo 'native/libaria2/bridge.cpp')).Hash.ToLowerInvariant() -or
+    $receipt.buildScriptSha256 -ne (Get-FileHash -LiteralPath (Join-Path $repo 'native/libaria2/build.sh')).Hash.ToLowerInvariant()) {
     throw 'LIBARIA2_BUILD_BINDING_MISMATCH'
 }
 $ready = Join-Path $repo ('.tmp/loom-libaria2-ready-' + [Guid]::NewGuid().ToString('N'))
