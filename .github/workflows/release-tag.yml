@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to publish manually
-        required: true
+        description: Existing tag to publish; leave blank to validate main without publishing
+        required: false
         type: string
 
 concurrency:
@@ -26,6 +26,7 @@ jobs:
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
       commit: ${{ steps.resolve.outputs.commit }}
+      publish: ${{ steps.resolve.outputs.publish }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -35,21 +36,33 @@ jobs:
         id: resolve
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          REQUESTED_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          REQUESTED_TAG: ${{ inputs.tag }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         with:
           script: |
-            const { resolveReleaseTag } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release-publication.cjs`);
-            const tag = process.env.REQUESTED_TAG;
+            const publication = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release-publication.cjs`);
+            const productTag = publication.readProductTag(process.env.GITHUB_WORKSPACE);
             if (context.eventName === 'workflow_dispatch' && context.ref !== `refs/heads/${process.env.DEFAULT_BRANCH}`) {
               throw new Error('Dispatch Release Tag from the default branch.');
             }
-            const commit = await resolveReleaseTag({
-              github, ...context.repo, tag,
-              eventSha: context.eventName === 'push' ? context.payload.after : context.sha,
-            });
-            core.setOutput('tag', tag);
+            const tag = context.eventName === 'push' ? context.ref.slice('refs/tags/'.length) : process.env.REQUESTED_TAG;
+            if (tag && tag !== productTag) throw new Error(`Tag ${tag} does not match ${productTag}.`);
+            const commit = tag
+              ? await publication.resolveReleaseTag({
+                  github, ...context.repo, tag,
+                  eventSha: context.eventName === 'push' ? context.payload.after : context.sha,
+                })
+              : context.sha;
+            if (tag) {
+              const { data } = await github.rest.repos.compareCommitsWithBasehead({
+                ...context.repo, basehead: `${commit}...${process.env.DEFAULT_BRANCH}`,
+              });
+              if (!['ahead', 'identical'].includes(data.status)) throw new Error('Tagged commit is not on the default branch.');
+              await publication.assertReleaseAbsent({ github, ...context.repo, tag });
+            }
+            core.setOutput('tag', productTag);
             core.setOutput('commit', commit);
+            core.setOutput('publish', Boolean(tag));
 
   dependency-security:
     name: Verify release dependency security
@@ -62,14 +75,19 @@ jobs:
       contents: read
       security-events: write
 
+  native-input:
+    needs: release-ref
+    uses: ./.github/workflows/windows-native-input.yml
+    with:
+      checkout-ref: ${{ needs.release-ref.outputs.commit }}
+
   release:
-    name: Build and publish Loom release
-    needs: [release-ref, dependency-security]
+    name: Build and verify Loom release inputs
+    needs: [release-ref, dependency-security, native-input]
     runs-on: windows-latest
+    timeout-minutes: 90
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
       LOOM_TAG: ${{ needs.release-ref.outputs.tag }}
@@ -85,6 +103,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout Neuro UI source
+        id: neuro-ui-source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: aiaimimi0920/NeuroDesign
@@ -116,20 +135,6 @@ jobs:
             Project/Loom/apps/desktop/src-tauri -> target
             Project/Loom/framework-packages/runtime-host -> target
 
-      - name: Check release publication state
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          LOOM_TAG: ${{ env.LOOM_TAG }}
-        with:
-          script: |
-            const publication = require(`${process.env.GITHUB_WORKSPACE}/Project/Loom/.github/scripts/release-publication.cjs`);
-            await publication.assertReleaseAbsent({
-              github,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag: process.env.LOOM_TAG,
-            });
-
       - name: Install Neuro UI dependencies
         working-directory: nas_home/NeuroDesign
         run: npm ci --no-audit --no-fund
@@ -137,6 +142,12 @@ jobs:
       - name: Build Neuro UI library
         working-directory: nas_home/NeuroDesign
         run: node scripts/build.mjs --library --theme neuro
+
+      - name: Download checked native inputs from this workflow run
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: loom-libaria2-${{ needs.release-ref.outputs.commit }}
+          path: Project/Loom/.tmp/libaria2-ci
 
       - name: Build standalone Loom release
         shell: powershell
@@ -147,7 +158,8 @@ jobs:
             -Executable "powershell" `
             -CommandArguments @(
               "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\scripts\build-release.ps1",
-              "-VersionId", $env:LOOM_TAG, "-OutputRoot", ".\release\Loom", "-RequireCleanSource"
+              "-VersionId", $env:LOOM_TAG, "-OutputRoot", ".\release\Loom", "-RequireCleanSource",
+              "-LibAria2BuildRoot", ".\.tmp\libaria2-ci"
             )
 
       - name: Checkout optional plugin smoke fixtures
@@ -179,23 +191,98 @@ jobs:
               "-FrameworkArtifactRoot", ".\release\Loom\optional-frameworks-$env:LOOM_TAG", "-RequireCleanSource"
             )
 
+      - name: Assemble verified binary and corresponding source together
+        shell: pwsh
+        env:
+          LOOM_SOURCE_COMMIT: ${{ needs.release-ref.outputs.commit }}
+          NEURO_SOURCE_COMMIT: ${{ steps.neuro-ui-source.outputs.commit }}
+        run: |
+          ./scripts/New-LoomReleaseSource.ps1 -Tag $env:LOOM_TAG `
+            -LoomCommit $env:LOOM_SOURCE_COMMIT -NeuroCommit $env:NEURO_SOURCE_COMMIT `
+            -NeuroRoot ../../nas_home/NeuroDesign -NativeRoot .tmp/libaria2-ci `
+            -PackageDir "./release/Loom/$env:LOOM_TAG" -OutputRoot release/Loom/publish-inputs
+          node -e "require('./.github/scripts/release-publication.cjs').verifyReleaseInputs(...process.argv.slice(1)).catch(error => { console.error(error); process.exitCode = 1; })" release/Loom/publish-inputs $env:LOOM_TAG $env:LOOM_SOURCE_COMMIT
+
       - name: Retain optional framework packages for separate store distribution
+        if: needs.release-ref.outputs.publish == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: optional-frameworks-${{ env.LOOM_TAG }}-windows-x64
           path: Project/Loom/release/Loom/optional-frameworks-${{ env.LOOM_TAG }}/
           if-no-files-found: error
+          overwrite: true
+
+      - name: Retain release input manifest
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-input-proof-${{ needs.release-ref.outputs.commit }}
+          path: Project/Loom/release/Loom/publish-inputs/release-inputs.json
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Transfer the verified binaries and source as a single artifact
+        if: needs.release-ref.outputs.publish == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-inputs-${{ needs.release-ref.outputs.commit }}
+          path: Project/Loom/release/Loom/publish-inputs/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    name: Attest and publish verified assets
+    if: needs.release-ref.outputs.publish == 'true'
+    needs: [release-ref, dependency-security, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      LOOM_TAG: ${{ needs.release-ref.outputs.tag }}
+      LOOM_SOURCE_COMMIT: ${{ needs.release-ref.outputs.commit }}
+    steps:
+      - name: Checkout release ref
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.release-ref.outputs.commit }}
+          persist-credentials: false
+
+      - name: Download the verified release inputs
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: release-inputs-${{ needs.release-ref.outputs.commit }}
+          path: release-inputs
+
+      - name: Check release publication state
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const publication = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release-publication.cjs`);
+            await publication.assertReleaseAbsent({ github, ...context.repo, tag: process.env.LOOM_TAG });
+
+      - name: Verify the transferred release inputs
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const publication = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release-publication.cjs`);
+            await publication.verifyReleaseInputs('release-inputs', process.env.LOOM_TAG, process.env.LOOM_SOURCE_COMMIT);
 
       - name: Attest release build provenance
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
-          subject-path: Project/Loom/release/Loom/${{ env.LOOM_TAG }}/packages/*.zip
+          subject-path: |
+            release-inputs/packages/*.zip
+            release-inputs/packages/*.tar.gz
 
       - name: Attest release SBOM
         uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
         with:
-          subject-path: Project/Loom/release/Loom/${{ env.LOOM_TAG }}/packages/Loom-${{ env.LOOM_TAG }}-windows-x64.zip
-          sbom-path: Project/Loom/release/Loom/${{ env.LOOM_TAG }}/sbom/Loom-${{ env.LOOM_TAG }}.cdx.json
+          subject-path: release-inputs/packages/Loom-${{ env.LOOM_TAG }}-windows-x64.zip
+          sbom-path: release-inputs/sbom/Loom-${{ env.LOOM_TAG }}.cdx.json
 
       - name: Create verified draft release
         id: draft-release
@@ -205,25 +292,27 @@ jobs:
           tag_name: ${{ env.LOOM_TAG }}
           name: ${{ env.LOOM_TAG }}
           draft: true
-          body_path: Project/Loom/docs/GITHUB_RELEASE_BODY.md
+          body_path: docs/GITHUB_RELEASE_BODY.md
           generate_release_notes: true
           files: |
-            Project/Loom/release/Loom/${{ env.LOOM_TAG }}/packages/Loom-${{ env.LOOM_TAG }}-windows-x64.zip
-            Project/Loom/release/Loom/${{ env.LOOM_TAG }}/packages/Loom-${{ env.LOOM_TAG }}-windows-x64.zip.sha256
-            Project/Loom/release/Loom/${{ env.LOOM_TAG }}/packages/Loom-Plugin-SDK-${{ env.LOOM_TAG }}-windows-x64.zip
-            Project/Loom/release/Loom/${{ env.LOOM_TAG }}/packages/Loom-Plugin-SDK-${{ env.LOOM_TAG }}-windows-x64.zip.sha256
+            release-inputs/packages/Loom-${{ env.LOOM_TAG }}-windows-x64.zip
+            release-inputs/packages/Loom-${{ env.LOOM_TAG }}-windows-x64.zip.sha256
+            release-inputs/packages/Loom-Plugin-SDK-${{ env.LOOM_TAG }}-windows-x64.zip
+            release-inputs/packages/Loom-Plugin-SDK-${{ env.LOOM_TAG }}-windows-x64.zip.sha256
+            release-inputs/packages/Loom-${{ env.LOOM_TAG }}-corresponding-source.tar.gz
+            release-inputs/packages/Loom-${{ env.LOOM_TAG }}-corresponding-source.tar.gz.sha256
           fail_on_unmatched_files: true
 
       - name: Verify assets and publish draft release
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          LOOM_PACKAGE_DIRECTORY: Project/Loom/release/Loom/${{ env.LOOM_TAG }}
+          LOOM_PACKAGE_DIRECTORY: release-inputs
           LOOM_RELEASE_ID: ${{ steps.draft-release.outputs.id }}
           LOOM_TAG: ${{ env.LOOM_TAG }}
           LOOM_SOURCE_COMMIT: ${{ needs.release-ref.outputs.commit }}
         with:
           script: |
-            const publication = require(`${process.env.GITHUB_WORKSPACE}/Project/Loom/.github/scripts/release-publication.cjs`);
+            const publication = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release-publication.cjs`);
             await publication.publishVerifiedDraft({
               github,
               owner: context.repo.owner,
@@ -243,7 +332,7 @@ jobs:
           LOOM_TAG: ${{ env.LOOM_TAG }}
         with:
           script: |
-            const publication = require(`${process.env.GITHUB_WORKSPACE}/Project/Loom/.github/scripts/release-publication.cjs`);
+            const publication = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release-publication.cjs`);
             const deleted = await publication.deleteFailedDraft({
               github,
               owner: context.repo.owner,

@@ -8,6 +8,22 @@ function assertTag(tag) {
   }
 }
 
+function readProductTag(repo) {
+  const jsonVersion = (file) => JSON.parse(fs.readFileSync(path.join(repo, file), "utf8")).version;
+  const cargoVersion = (file) => fs.readFileSync(path.join(repo, file), "utf8")
+    .match(/^version = "([^"]+)"\r?$/m)?.[1];
+  const versions = [
+    jsonVersion("apps/desktop/package.json"),
+    jsonVersion("apps/desktop/src-tauri/tauri.conf.json"),
+    cargoVersion("Cargo.toml"),
+    cargoVersion("apps/desktop/src-tauri/Cargo.toml"),
+  ];
+  if (!versions.every((version) => version === versions[0])) throw new Error("Loom product versions disagree.");
+  const tag = `V${versions[0]}`;
+  assertTag(tag);
+  return tag;
+}
+
 async function resolveReleaseTag({ github, owner, repo, tag, eventSha }) {
   assertTag(tag);
   const { data: ref } = await github.rest.git.getRef({ owner, repo, ref: `tags/${tag}` });
@@ -52,12 +68,14 @@ function collectExpectedAssets(packageDirectory, tag) {
     `Loom-${tag}-windows-x64.zip.sha256`,
     `Loom-Plugin-SDK-${tag}-windows-x64.zip`,
     `Loom-Plugin-SDK-${tag}-windows-x64.zip.sha256`,
+    `Loom-${tag}-corresponding-source.tar.gz`,
+    `Loom-${tag}-corresponding-source.tar.gz.sha256`,
   ];
   const files = [
     ...packageNames.map((name) => path.join(packageRoot, "packages", name)),
   ];
   const records = files.map((filePath) => {
-    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    if (!fs.existsSync(filePath) || !fs.lstatSync(filePath).isFile()) {
       throw new Error(`Expected release asset is missing: ${filePath}`);
     }
     return fileRecord(filePath);
@@ -66,6 +84,36 @@ function collectExpectedAssets(packageDirectory, tag) {
     throw new Error("Release asset names must be unique across published directories.");
   }
   return records;
+}
+
+async function verifyReleaseInputs(packageDirectory, tag, commit) {
+  const receipts = path.join(packageDirectory, "release-inputs.json");
+  const receiptFile = fs.lstatSync(receipts);
+  if (!receiptFile.isFile() || receiptFile.size > 64 * 1024) throw new Error("Invalid release inputs manifest.");
+  const receipt = JSON.parse(fs.readFileSync(receipts, "utf8"));
+  if (receipt.schemaVersion !== 1 || receipt.tag !== tag || receipt.loomCommit !== commit ||
+      !/^[0-9a-f]{40}$/.test(receipt.neuroCommit ?? "") || !Array.isArray(receipt.subjects)) {
+    throw new Error("Release inputs are not bound to the exact build and source commit.");
+  }
+  const assets = collectExpectedAssets(packageDirectory, tag);
+  const archives = assets.filter(({ name }) => !name.endsWith(".sha256"));
+  const sbom = path.join(packageDirectory, "sbom", `Loom-${tag}.cdx.json`);
+  if (!fs.lstatSync(sbom).isFile()) throw new Error("Release SBOM is not a regular file.");
+  const subjects = [...archives, fileRecord(sbom)];
+  if (receipt.subjects.length !== subjects.length) throw new Error("Unexpected release input subject count.");
+  for (const record of subjects) {
+    const matches = receipt.subjects.filter(({ name }) => name === record.name);
+    const sha256 = await sha256File(record.path);
+    if (matches.length !== 1 || matches[0].bytes !== record.bytes || matches[0].sha256 !== sha256) {
+      throw new Error(`Release input subject mismatch: ${record.name}`);
+    }
+    if (record.path === sbom) continue;
+    const sidecar = assets.find(({ name }) => name === `${record.name}.sha256`);
+    if (!sidecar || sidecar.bytes > 1024 ||
+        fs.readFileSync(sidecar.path, "utf8").trim() !== `${sha256}  ${record.name}`) {
+      throw new Error(`Release input sidecar mismatch: ${record.name}`);
+    }
+  }
 }
 
 async function compareAssets(expected, actual) {
@@ -147,5 +195,7 @@ module.exports = {
   compareAssets,
   deleteFailedDraft,
   publishVerifiedDraft,
+  readProductTag,
   resolveReleaseTag,
+  verifyReleaseInputs,
 };

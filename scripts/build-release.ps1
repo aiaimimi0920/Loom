@@ -53,7 +53,8 @@ if ($DevelopmentOnly -and ($RequireCleanSource -or $PreparedPayloadRoot)) {
 $resolvedOutputRoot = Resolve-OutputRoot -Value $OutputRoot
 Assert-LoomBuildOutputRoot -OutputRoot $resolvedOutputRoot
 $destination = Resolve-LoomPackageRelativePath -PackageDir $resolvedOutputRoot -RelativePath $resolvedVersionId
-$catalog = Get-LoomCatalog -DevelopmentOnly:$DevelopmentOnly
+$catalog = Get-LoomCatalog -DevelopmentOnly:$DevelopmentOnly `
+    -IncludeCombinedNotice:($resolvedVersionId -cmatch '^V\d+\.\d+\.\d+$' -and -not $DevelopmentOnly)
 $extensionCompatibility = $null
 if (-not [string]::IsNullOrWhiteSpace($ExtensionCompatibilityPath)) {
     $extensionCompatibility = Read-LoomExtensionCompatibility -Path $ExtensionCompatibilityPath
