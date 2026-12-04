@@ -19,6 +19,7 @@ class CiTestTierTests(unittest.TestCase):
         self.assertFalse(plan["run_desktop_ui"])
         self.assertFalse(plan["run_linux"])
         self.assertFalse(plan["run_plugin_security"])
+        self.assertEqual(plan["slim_packages"], [])
 
     def test_release_body_or_shared_inputs_escalate_to_full(self):
         for path in [
@@ -41,6 +42,7 @@ class CiTestTierTests(unittest.TestCase):
             self.assertTrue(plan["run_rust_workspace"])
             self.assertTrue(plan["run_plugin_security"])
             self.assertTrue(plan["run_linux"])
+            self.assertEqual(plan["slim_packages"], [])
 
     def test_empty_diff_or_force_full_escalates_to_full(self):
         self.assertEqual(mod.classify_paths([])["tier"], "full")
@@ -88,6 +90,34 @@ class CiTestTierTests(unittest.TestCase):
         self.assertFalse(plan["run_plugin_sdk"])
         self.assertFalse(plan["run_linux"])
         self.assertIn("package(loom_embedded_ui)", plan["filter"])
+        self.assertEqual(plan["slim_packages"], [
+            "loom-daemon", "loom_core", "loom_embedded_ui", "loom_plugin_security", "loom_protocol", "loom_security",
+        ])
+
+    def test_scoped_slim_uses_union_and_keeps_daemon_cli_integration_owner(self):
+        plan = mod.classify_paths(["apps/cli/src/main.rs", "apps/art-store/src/main.rs", "docs/ARCHITECTURE.md"])
+        self.assertIn("binary(daemon_cli_contract)", plan["filter"])
+        self.assertEqual(plan["slim_packages"], [
+            "loom-art-store", "loom-cli", "loom-daemon", "loom_core", "loom_plugin_security",
+            "loom_protocol", "loom_security",
+        ])
+
+    def test_scoped_slim_falls_back_for_shared_other_inputs_and_new_filter_shapes(self):
+        cli = "apps/cli/src/main.rs"
+        for path in [
+            "apps/cli/Cargo.toml",
+            "apps/cli/build.rs",
+            "apps/desktop/src-tauri/src/lib.rs",
+            "apps/desktop/package-lock.json",
+            "apps/desktop/src/images/logo.png",
+            "crates/loom_perf/src/lib.rs",
+            "apps/daemon/src/lan_http_wall.rs",
+            "unknown.file",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(mod.classify_paths([cli, path])["slim_packages"], [])
+        self.assertEqual(mod.scoped_slim_packages([cli], ["binary(unmapped)"]), [])
+        self.assertEqual(mod.scoped_slim_packages([cli], ["all()"]), [])
 
     def test_daemon_domain_change_scopes_filter_and_skips_desktop_ui_and_tauri(self):
         plan = mod.classify_paths(["\ufeffapps\\daemon\\src\\otter_locale\\routes.rs"])

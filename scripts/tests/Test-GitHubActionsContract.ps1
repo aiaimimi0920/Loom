@@ -68,7 +68,10 @@ Assert-Workflow -Name "ci.yml" -RequiredText @(
     'python3 scripts/ci_test_tier.py',
     'python3 scripts/ci_previous_failures.py',
     'cargo fmt --all -- --check',
-    'cargo check --locked --workspace --lib --bins',
+    'slim_packages: ${{ github.event_name == ''pull_request'' && steps.tier.outputs.slim_packages || '''' }}',
+    'LOOM_SLIM_PACKAGES: ${{ needs.change-scope.outputs.slim_packages }}',
+    '-CommandArguments @("scripts/ci_run_slim.py")',
+    'run: python3 scripts/ci_run_slim.py',
     '.\scripts\Invoke-CiCommand.ps1',
     '-CommandArguments @("nextest", "run", "--locked", "--workspace", "--all-targets", "--config-file", ".config/nextest.toml", "--profile", "ci", "--no-tests=fail")',
     'cargo test --doc --locked --workspace -- --test-threads=1',
@@ -108,30 +111,38 @@ Assert-Workflow -Name "ci.yml" -RequiredText @(
 $ciPath = Join-Path $workflowRoot "ci.yml"
 $ciRaw = Get-Content -Raw -Encoding UTF8 -LiteralPath $ciPath
 $validationStep = '      - name: Validate standalone layout before generated output'
+$sourceStep = '      - name: Validate read-only source contracts'
+$manualStep = '      - name: Check dependency policy for manual CI'
 $tamperCommand = '          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-ReleaseIntegrityTamper.ps1'
 $dependencyStep = '      - name: Install desktop dependencies'
 $effectiveLineStep = '      - name: Enforce effective-code-line migration ratchet'
 $validationIndex = $ciRaw.IndexOf($validationStep, [System.StringComparison]::Ordinal)
+$sourceIndex = $ciRaw.IndexOf($sourceStep, [System.StringComparison]::Ordinal)
+$manualIndex = $ciRaw.IndexOf($manualStep, [System.StringComparison]::Ordinal)
 $tamperIndex = $ciRaw.IndexOf($tamperCommand, [System.StringComparison]::Ordinal)
 $dependencyIndex = $ciRaw.IndexOf($dependencyStep, [System.StringComparison]::Ordinal)
 $effectiveLineIndex = $ciRaw.IndexOf($effectiveLineStep, [System.StringComparison]::Ordinal)
-Assert-True -Condition ($validationIndex -ge 0 -and $tamperIndex -gt $validationIndex -and $dependencyIndex -gt $tamperIndex) -Message "Integrity tamper contract must run in the pre-generated-output validation step."
+Assert-True -Condition ($validationIndex -ge 0 -and $validationIndex -lt $tamperIndex -and $tamperIndex -lt $sourceIndex -and $sourceIndex -lt $manualIndex -and $manualIndex -lt $dependencyIndex) -Message "Release and source contracts must run before dependency installation and generated output."
 Assert-True -Condition ($effectiveLineIndex -ge 0 -and $effectiveLineIndex -lt $dependencyIndex) -Message "Effective-line ratchet must run before dependency installation and generated output."
-$validationBlock = $ciRaw.Substring($validationIndex, $dependencyIndex - $validationIndex)
+$validationBlock = $ciRaw.Substring($validationIndex, $sourceIndex - $validationIndex)
 Assert-True -Condition $validationBlock.Contains('        shell: powershell') -Message "Integrity tamper contract validation step must use PowerShell."
+$sourceBlock = $ciRaw.Substring($sourceIndex, $manualIndex - $sourceIndex)
 Assert-True -Condition ([regex]::IsMatch(
-    $validationBlock,
+    $sourceBlock,
     '(?m)^          & \.\\scripts\\tests\\Test-DevelopmentManualContract\.ps1\r?$'
-)) -Message "Development manual contract must execute in the pre-generated-output PowerShell step."
+)) -Message "Development manual contract must execute in the pre-generated-output source checks."
+$manualBlock = $ciRaw.Substring($manualIndex, $dependencyIndex - $manualIndex)
+Assert-True -Condition $manualBlock.Contains('if: github.event_name == ''workflow_dispatch''') -Message "Only manually dispatched CI duplicates the dependency policy gate."
 Assert-True -Condition ([regex]::IsMatch(
-    $validationBlock,
+    $manualBlock,
     '(?m)^          & \.\\scripts\\tests\\Test-DependencySecurityContract\.ps1\r?$'
-)) -Message "Dependency security contract must execute in the pre-generated-output PowerShell step."
+)) -Message "Manual CI must still check the dependency policy."
 
 Assert-Workflow -Name "dependency-security.yml" -RequiredText @(
     'name: Dependency Security',
     'pull_request:',
     'push:',
+    'branches: [main]',
     'schedule:',
     'workflow_dispatch:',
     'workflow_call:',
