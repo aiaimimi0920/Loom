@@ -160,20 +160,57 @@ fn concurrent_publications_keep_unique_ids_and_valid_index_json() {
     let second_root = root.0.clone();
     let first = package_zip("parallel-a", "1.0.0");
     let second = package_zip("parallel-b", "1.0.0");
-    let first = std::thread::spawn(move || {
-        store_published_zip(&first_root, Some("parallel-a"), &first).unwrap()
-    });
-    let second = std::thread::spawn(move || {
-        store_published_zip(&second_root, Some("parallel-b"), &second).unwrap()
-    });
-    let first = first.join().unwrap();
-    let second = second.join().unwrap();
+    let first =
+        std::thread::spawn(move || store_published_zip(&first_root, Some("parallel-a"), &first));
+    let second =
+        std::thread::spawn(move || store_published_zip(&second_root, Some("parallel-b"), &second));
+    // Collect both workers before reporting either failure so the lock holder also
+    // emits its timings and cannot race TestRoot cleanup.
+    let first = first.join();
+    let second = second.join();
+    let first = first.expect("first worker").expect("first publication");
+    let second = second.expect("second worker").expect("second publication");
     assert_ne!(first.global_id, second.global_id);
     let index = std::fs::read(root.join(crate::GLOBAL_ART_IDS_FILE)).unwrap();
     let index: serde_json::Value = serde_json::from_slice(&index).unwrap();
     assert_eq!(index["assignments"].as_object().unwrap().len(), 2);
     assert!(root.join(ARTS_DIR).join("parallel-a/1.0.0.zip").is_file());
     assert!(root.join(ARTS_DIR).join("parallel-b/1.0.0.zip").is_file());
+}
+
+#[test]
+fn prepared_id_rejects_stale_snapshot_before_commit() {
+    use crate::indexes::{prepare_global_art_id, read_global_art_id_snapshot, GLOBAL_ART_IDS_FILE};
+    use crate::persistence::lock_store;
+
+    let root = TestRoot::new("prepared-id");
+    let path = root.join(GLOBAL_ART_IDS_FILE);
+    let read_snapshot = || {
+        let _lock = lock_store(&root).unwrap();
+        read_global_art_id_snapshot(&root, &path).unwrap()
+    };
+    let first_plan = prepare_global_art_id(&path, "publisher.test/first", read_snapshot()).unwrap();
+    let stale_plan =
+        prepare_global_art_id(&path, "publisher.test/second", read_snapshot()).unwrap();
+    assert!(!path.exists(), "staging must not publish the index");
+    let first_id = {
+        let _lock = lock_store(&root).unwrap();
+        assert!(first_plan.is_current(&root).unwrap());
+        let first = first_plan.commit().unwrap();
+        assert!(!stale_plan.is_current(&root).unwrap());
+        first
+    };
+    drop(stale_plan);
+
+    let latest_plan =
+        prepare_global_art_id(&path, "publisher.test/second", read_snapshot()).unwrap();
+    let _lock = lock_store(&root).unwrap();
+    assert!(latest_plan.is_current(&root).unwrap());
+    let second_id = latest_plan.commit().unwrap();
+    assert_ne!(first_id, second_id);
+    let index: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(index["assignments"]["publisher.test/first"], first_id);
+    assert_eq!(index["assignments"]["publisher.test/second"], second_id);
 }
 
 #[test]
