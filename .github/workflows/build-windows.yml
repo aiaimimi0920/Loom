@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/build-windows.yml"
+      - ".github/workflows/windows-native-input.yml"
       - ".github/actions/checkout-plugin-fixtures/**"
       - "native/libaria2/**"
       - "security/libaria2-runtime.json"
@@ -65,43 +66,9 @@ jobs:
         run: python3 scripts/ci_test_tier.py --force-full "false"
 
   native-input:
-    name: Rebuild and verify pinned Windows libaria2
     needs: change-scope
     if: github.event_name == 'workflow_dispatch' || needs.change-scope.outputs.tier != 'skip'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - name: Build with the pinned toolchain and require the approved DLL digest
-        shell: pwsh
-        run: |
-          $root = Join-Path $env:RUNNER_TEMP 'loom-libaria2'
-          ./scripts/Build-LoomLibAria2.ps1 -OutputRoot $root -Container
-          ./scripts/Get-LoomNativeSourceMaterials.ps1 -OutputRoot "$root/toolchain-sources"
-          Copy-Item -LiteralPath @('native/libaria2/Dockerfile', 'native/libaria2/SOURCE_BUILD.md', 'native/libaria2/toolchain-sources.json') -Destination $root
-      - name: Transfer the checked native inputs and libaria2 source to the candidate runner
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: loom-libaria2-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/loom-libaria2/loom_aria2.dll
-            ${{ runner.temp }}/loom-libaria2/COPYING
-            ${{ runner.temp }}/loom-libaria2/build-receipt.json
-            ${{ runner.temp }}/loom-libaria2/aria2-1.37.0.tar.xz
-            ${{ runner.temp }}/loom-libaria2/bridge.cpp
-            ${{ runner.temp }}/loom-libaria2/build.sh
-            ${{ runner.temp }}/loom-libaria2/link.map
-            ${{ runner.temp }}/loom-libaria2/compiler.txt
-            ${{ runner.temp }}/loom-libaria2/Dockerfile
-            ${{ runner.temp }}/loom-libaria2/SOURCE_BUILD.md
-            ${{ runner.temp }}/loom-libaria2/toolchain-sources.json
-            ${{ runner.temp }}/loom-libaria2/toolchain-sources/
-          compression-level: 0
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 1
+    uses: ./.github/workflows/windows-native-input.yml
 
   build:
     name: Build and verify Windows candidate

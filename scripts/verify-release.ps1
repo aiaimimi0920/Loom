@@ -89,11 +89,19 @@ foreach ($record in $exeRecords) {
 
 $supportRecords = @(Get-ManifestRecord -Manifest $manifest -Name "supportFiles")
 $allowedSupportPaths = @("extension-compatibility.json") + @(
-    "loom_aria2.dll", "COPYING", "build-receipt.json", "libaria2-runtime.json" | ForEach-Object { "runtime/download-engine/$_" }
+    "loom_aria2.dll", "COPYING", "build-receipt.json", "libaria2-runtime.json", "COPYING.COMBINED", "SOURCE-DELIVERY.md" |
+        ForEach-Object { "runtime/download-engine/$_" }
 )
 foreach ($record in $supportRecords) {
     Assert-True -Condition (([string]$record.path).Replace("\", "/") -cin $allowedSupportPaths) -Message "Unexpected desktop support file: $($record.path)"
     $payloadPaths += Assert-FileRecord -PackagePath $packageFullPath -Record $record
+}
+if ($RequireCleanSource -and [string]$manifest.versionId -cmatch '^V\d+\.\d+\.\d+$') {
+    foreach ($notice in @('COPYING.COMBINED', 'SOURCE-DELIVERY.md')) {
+        $relative = "runtime/download-engine/$notice"
+        $matchingNotice = @($supportRecords | Where-Object { ([string]$_.path).Replace('\', '/') -ceq $relative })
+        Assert-True -Condition ($matchingNotice.Count -eq 1) -Message "Tagged Loom release is missing $relative."
+    }
 }
 $extensionCompatibilityRecords = @($supportRecords | Where-Object {
     ([string]$_.path).Replace("\", "/") -ceq "extension-compatibility.json"

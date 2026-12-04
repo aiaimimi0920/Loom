@@ -202,6 +202,15 @@ Assert-Workflow -Name "build-windows.yml" -RequiredText @(
     'actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f',
     'needs: [change-scope, native-input, build]',
     '-LibAria2BuildRoot',
+    'uses: ./.github/workflows/windows-native-input.yml',
+    'if-no-files-found: error'
+)
+
+Assert-Workflow -Name "windows-native-input.yml" -RequiredText @(
+    'workflow_call:',
+    'name: loom-libaria2-${{ github.sha }}',
+    'persist-credentials: false',
+    'Build-LoomLibAria2.ps1 -OutputRoot $root -Container',
     'Get-LoomNativeSourceMaterials.ps1',
     'if-no-files-found: error'
 )
@@ -217,9 +226,11 @@ Assert-Workflow -Name "release-tag.yml" -RequiredText @(
     'id-token: write',
     'attestations: write',
     'uses: ./.github/workflows/dependency-security.yml',
-    'checkout-ref: ${{ needs.release-ref.outputs.commit }}',
-    'needs: [release-ref, dependency-security]',
-    'ref: ${{ needs.release-ref.outputs.commit }}',
+    'checkout-ref: ${{ github.sha }}',
+    'needs: [release-ref, dependency-security, native-input]',
+    'needs: [release-ref, dependency-security, release]',
+    'uses: ./.github/workflows/windows-native-input.yml',
+    'eventSha: context.sha',
     'security-events: write',
     'actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09',
     'persist-credentials: false',
@@ -227,6 +238,9 @@ Assert-Workflow -Name "release-tag.yml" -RequiredText @(
     'node-version: "22.22.2"',
     'dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b',
     'resolveReleaseTag',
+    'readProductTag',
+    'New-LoomReleaseSource.ps1',
+    'verifyReleaseInputs',
     '.\scripts\Invoke-CiCommand.ps1',
     'Tagged Loom build failed',
     'Tagged Loom verification failed',
@@ -251,11 +265,18 @@ Assert-Workflow -Name "release-tag.yml" -RequiredText @(
     'Loom-${{ env.LOOM_TAG }}-windows-x64.zip',
     'Loom-${{ env.LOOM_TAG }}-windows-x64.zip.sha256',
     'Loom-Plugin-SDK-${{ env.LOOM_TAG }}-windows-x64.zip',
-    'Loom-Plugin-SDK-${{ env.LOOM_TAG }}-windows-x64.zip.sha256'
+    'Loom-Plugin-SDK-${{ env.LOOM_TAG }}-windows-x64.zip.sha256',
+    'Loom-${{ env.LOOM_TAG }}-corresponding-source.tar.gz',
+    'Loom-${{ env.LOOM_TAG }}-corresponding-source.tar.gz.sha256'
 )
 
 $releaseWorkflowPath = Join-Path $workflowRoot "release-tag.yml"
 $releaseWorkflowRaw = Get-Content -Raw -Encoding UTF8 -LiteralPath $releaseWorkflowPath
+$readOnlyBuild = ($releaseWorkflowRaw -split '(?m)^  publish:\s*$', 2)[0]
+Assert-True -Condition (-not $readOnlyBuild.Contains('contents: write')) -Message "Release build must not have publication permissions."
+Assert-True -Condition ($releaseWorkflowRaw -notmatch 'needs\.release-ref\.outputs\.commit') -Message "Release jobs must use the immutable event SHA, not a workflow output, for checkout and evidence."
+$nativeWorkflowRaw = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $workflowRoot "windows-native-input.yml")
+Assert-True -Condition ($nativeWorkflowRaw -notmatch '(?m)^\s+ref:') -Message "Reusable native build must use the default event checkout without accepting a ref."
 $publicFilesStart = $releaseWorkflowRaw.IndexOf('          files: |', [System.StringComparison]::Ordinal)
 $publicFilesEnd = $releaseWorkflowRaw.IndexOf('          fail_on_unmatched_files: true', $publicFilesStart, [System.StringComparison]::Ordinal)
 Assert-True -Condition ($publicFilesStart -ge 0 -and $publicFilesEnd -gt $publicFilesStart) -Message "Loom public release files block is missing."
@@ -337,8 +358,8 @@ foreach ($requiredIgnore in @('.tmp/', '**/target/', '**/node_modules/', '**/dis
     Assert-True -Condition $dockerIgnore.Contains($requiredIgnore) -Message "Docker context must ignore generated or unused path: $requiredIgnore"
 }
 
-& node --test (Join-Path $PSScriptRoot "neuro-ui-ci-layout.test.cjs")
-Assert-True -Condition ($LASTEXITCODE -eq 0) -Message "Pinned Neuro UI checkout and workflow path contract failed."
+& node --test (Join-Path $PSScriptRoot "neuro-ui-ci-layout.test.cjs") (Join-Path $PSScriptRoot "release-npm-sources.test.mjs")
+Assert-True -Condition ($LASTEXITCODE -eq 0) -Message "Pinned UI checkout, workflow paths, or release npm source contract failed."
 
 foreach ($file in Get-ChildItem -LiteralPath @($workflowRoot, (Join-Path $repoRoot '.github/actions')) -Recurse -File -Include '*.yml', '*.yaml') {
     $raw = Get-Content -Raw -Encoding UTF8 -LiteralPath $file.FullName

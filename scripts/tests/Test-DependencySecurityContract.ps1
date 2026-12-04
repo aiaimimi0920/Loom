@@ -87,7 +87,7 @@ foreach ($limit in @(4, 3, 2)) {
 }
 $release = Read-RepoText ".github\workflows\release-tag.yml"
 Assert-True $release.Contains("uses: ./.github/workflows/dependency-security.yml") "Tag release does not call the dependency security gate."
-Assert-True $release.Contains("needs: [release-ref, dependency-security]") "Tag publication is not blocked on dependency security."
+Assert-True $release.Contains("needs: [release-ref, dependency-security, release]") "Tag publication is not blocked on dependency security."
 Assert-True $release.Contains("security-events: write") "Tag dependency scan cannot publish SARIF security results."
 
 $installer = Read-RepoText "scripts\Install-OsvScanner.ps1"

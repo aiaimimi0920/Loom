@@ -27,6 +27,19 @@ function steps(job) {
     .map((match) => ({ name: match[1], body: match[2] }));
 }
 
+function stepChecks(job) {
+  const ordered = steps(job);
+  const index = (name) => {
+    const position = ordered.findIndex((entry) => entry.name === name);
+    assert.ok(position >= 0, `missing step: ${name}`);
+    return position;
+  };
+  return {
+    step: (name) => ordered[index(name)].body,
+    before: (left, right) => assert.ok(index(left) < index(right), `${left} must precede ${right}`),
+  };
+}
+
 function scalar(body, key, indent) {
   const match = body.match(new RegExp(`^${' '.repeat(indent)}${key}: ([^\\r\\n]+)\\r?$`, 'm'));
   assert.ok(match, `missing ${key}`);
@@ -42,16 +55,7 @@ function blockList(body, key) {
 function validateLayout(source, jobName, manifest, lock) {
   const job = jobBody(source, jobName);
   assert.match(job, new RegExp(`    defaults:\\r?\\n      run:\\r?\\n        working-directory: ${loom}\\r?\\n`));
-  const ordered = steps(job);
-  const step = (name) => {
-    const found = ordered.find((entry) => entry.name === name);
-    assert.ok(found, `missing step: ${name}`);
-    return found.body;
-  };
-  const before = (left, right) => assert.ok(
-    ordered.findIndex((entry) => entry.name === left) < ordered.findIndex((entry) => entry.name === right),
-    `${left} must precede ${right}`,
-  );
+  const { step, before } = stepChecks(job);
   const checkout = step(jobName === 'release' ? 'Checkout release ref' : 'Checkout');
   assert.equal(scalar(checkout, 'path', 10), loom);
   assert.equal(scalar(checkout, 'persist-credentials', 10), 'false');
@@ -135,23 +139,44 @@ function validateLayout(source, jobName, manifest, lock) {
     }
     assert.equal(scalar(step('Retain compilation evidence only'), 'path', 10), `${loom}/artifacts/compilation.json`);
   } else {
-    const packageRoot = `${loom}/release/Loom/\${{ env.LOOM_TAG }}`;
-    assert.equal(scalar(step('Attest release build provenance'), 'subject-path', 10), `${packageRoot}/packages/*.zip`);
-    assert.equal(scalar(step('Attest release SBOM'), 'subject-path', 10), `${packageRoot}/packages/Loom-\${{ env.LOOM_TAG }}-windows-x64.zip`);
-    assert.equal(scalar(step('Attest release SBOM'), 'sbom-path', 10), `${packageRoot}/sbom/Loom-\${{ env.LOOM_TAG }}.cdx.json`);
-    assert.equal(scalar(step('Create verified draft release'), 'body_path', 10), `${loom}/docs/GITHUB_RELEASE_BODY.md`);
-    assert.deepEqual(blockList(step('Create verified draft release'), 'files'), [
-      `${packageRoot}/packages/Loom-\${{ env.LOOM_TAG }}-windows-x64.zip`,
-      `${packageRoot}/packages/Loom-\${{ env.LOOM_TAG }}-windows-x64.zip.sha256`,
-      `${packageRoot}/packages/Loom-Plugin-SDK-\${{ env.LOOM_TAG }}-windows-x64.zip`,
-      `${packageRoot}/packages/Loom-Plugin-SDK-\${{ env.LOOM_TAG }}-windows-x64.zip.sha256`,
-    ]);
-    assert.equal(scalar(step('Verify assets and publish draft release'), 'LOOM_PACKAGE_DIRECTORY', 10), packageRoot);
-    for (const name of ['Check release publication state', 'Verify assets and publish draft release', 'Remove failed draft release']) {
-      assert.ok(step(name).includes(`require(\`\${process.env.GITHUB_WORKSPACE}/${loom}/.github/scripts/release-publication.cjs\`)`));
-    }
+    const inputsRoot = `${loom}/release/Loom/publish-inputs`;
+    assert.equal(scalar(step('Download checked native inputs from this workflow run'), 'path', 10), `${loom}/.tmp/libaria2-ci`);
+    const assembly = 'Assemble verified binary and corresponding source together';
+    assert.match(step(assembly), /-NeuroRoot \.\.\/\.\.\/nas_home\/NeuroDesign -NativeRoot \.tmp\/libaria2-ci/);
+    before('Download checked native inputs from this workflow run', 'Build standalone Loom release');
+    before('Verify and smoke standalone Loom release', assembly);
+    before(assembly, 'Transfer the verified binaries and source as a single artifact');
+    assert.equal(scalar(step('Retain release input manifest'), 'path', 10), `${inputsRoot}/release-inputs.json`);
+    assert.equal(scalar(step('Transfer the verified binaries and source as a single artifact'), 'path', 10), `${inputsRoot}/`);
   }
 }
+
+test('publication verifies the same-run transfer before attesting or uploading all six assets', () => {
+  const { step, before } = stepChecks(jobBody(read('.github/workflows/release-tag.yml'), 'publish'));
+  const checkout = step('Checkout release ref');
+  assert.doesNotMatch(checkout, /^          path:/m);
+  assert.equal(scalar(checkout, 'persist-credentials', 10), 'false');
+  const inputsRoot = 'release-inputs';
+  const packages = `${inputsRoot}/packages`;
+  const binary = `${packages}/Loom-\${{ env.LOOM_TAG }}-windows-x64.zip`;
+  const sdk = `${packages}/Loom-Plugin-SDK-\${{ env.LOOM_TAG }}-windows-x64.zip`;
+  const source = `${packages}/Loom-\${{ env.LOOM_TAG }}-corresponding-source.tar.gz`;
+  assert.equal(scalar(step('Download the verified release inputs'), 'path', 10), inputsRoot);
+  assert.deepEqual(blockList(step('Attest release build provenance'), 'subject-path'), [`${packages}/*.zip`, `${packages}/*.tar.gz`]);
+  assert.equal(scalar(step('Attest release SBOM'), 'subject-path', 10), binary);
+  assert.equal(scalar(step('Attest release SBOM'), 'sbom-path', 10), `${inputsRoot}/sbom/Loom-\${{ env.LOOM_TAG }}.cdx.json`);
+  assert.equal(scalar(step('Create verified draft release'), 'body_path', 10), 'docs/GITHUB_RELEASE_BODY.md');
+  assert.deepEqual(blockList(step('Create verified draft release'), 'files'), [binary, sdk, source].flatMap((asset) => [asset, `${asset}.sha256`]));
+  assert.equal(scalar(step('Verify assets and publish draft release'), 'LOOM_PACKAGE_DIRECTORY', 10), inputsRoot);
+  const verification = 'Verify the transferred release inputs';
+  before('Download the verified release inputs', verification);
+  for (const target of ['Attest release build provenance', 'Attest release SBOM', 'Create verified draft release']) {
+    before(verification, target);
+  }
+  for (const name of ['Check release publication state', verification, 'Verify assets and publish draft release', 'Remove failed draft release']) {
+    assert.ok(step(name).includes('require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release-publication.cjs`)'));
+  }
+});
 
 const manifest = JSON.parse(read('apps/desktop/package.json'));
 const lock = JSON.parse(read('apps/desktop/package-lock.json'));

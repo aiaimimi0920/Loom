@@ -73,6 +73,8 @@ function makePackage(tag) {
     `Loom-CLI-${tag}-windows-x64.zip.sha256`,
     `Loom-Plugin-SDK-${tag}-windows-x64.zip`,
     `Loom-Plugin-SDK-${tag}-windows-x64.zip.sha256`,
+    `Loom-${tag}-corresponding-source.tar.gz`,
+    `Loom-${tag}-corresponding-source.tar.gz.sha256`,
   ];
   for (const name of packageNames) fs.writeFileSync(path.join(root, "packages", name), name);
   fs.writeFileSync(path.join(root, "sbom", `Loom-${tag}.cdx.json`), "{}");
@@ -90,6 +92,8 @@ test("release asset contract rejects missing, extra, size, and digest drift", as
     "Loom-V1.2.3-windows-x64.zip.sha256",
     "Loom-Plugin-SDK-V1.2.3-windows-x64.zip",
     "Loom-Plugin-SDK-V1.2.3-windows-x64.zip.sha256",
+    "Loom-V1.2.3-corresponding-source.tar.gz",
+    "Loom-V1.2.3-corresponding-source.tar.gz.sha256",
   ]);
   const actual = expected.map((item, id) => ({
     id,
@@ -106,6 +110,38 @@ test("release asset contract rejects missing, extra, size, and digest drift", as
   fs.unlinkSync(expected.at(-1).path);
   assert.throws(() => publication.collectExpectedAssets(root, "V1.2.3"), /Expected release asset is missing/);
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("publication verifies the source archive, sidecars and commit before drafting", async () => {
+  const tag = "V1.2.3";
+  const root = makePackage(tag);
+  try {
+    const sbom = path.join(root, "sbom", `Loom-${tag}.cdx.json`);
+    const archivePaths = publication.collectExpectedAssets(root, tag)
+      .filter(({ name }) => !name.endsWith(".sha256")).map(({ path: file }) => file);
+    const subjects = [...archivePaths, sbom].map((file) => {
+      const bytes = fs.readFileSync(file);
+      const name = path.basename(file);
+      const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+      if (file !== sbom) fs.writeFileSync(`${file}.sha256`, `${sha256}  ${name}\n`);
+      return { name, bytes: bytes.length, sha256 };
+    });
+    const manifest = path.join(root, "release-inputs.json");
+    const receipt = { schemaVersion: 1, tag, loomCommit: sourceCommit, neuroCommit: tagObject, subjects };
+    fs.writeFileSync(manifest, JSON.stringify(receipt));
+    await publication.verifyReleaseInputs(root, tag, sourceCommit);
+    await assert.rejects(publication.verifyReleaseInputs(root, tag, tagObject), /exact build and source commit/);
+    fs.writeFileSync(manifest, " ".repeat(64 * 1024 + 1));
+    await assert.rejects(publication.verifyReleaseInputs(root, tag, sourceCommit), /Oversized release input/);
+    fs.writeFileSync(manifest, JSON.stringify(receipt));
+    const source = archivePaths.find((file) => file.endsWith(".tar.gz"));
+    fs.writeFileSync(`${source}.sha256`, "replaced sidecar");
+    await assert.rejects(publication.verifyReleaseInputs(root, tag, sourceCommit), /sidecar mismatch/);
+    fs.appendFileSync(source, "replaced source");
+    await assert.rejects(publication.verifyReleaseInputs(root, tag, sourceCommit), /subject mismatch/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("publication refuses an existing draft or published release", async () => {

@@ -8,6 +8,22 @@ function assertTag(tag) {
   }
 }
 
+function readProductTag(repo) {
+  const jsonVersion = (file) => JSON.parse(fs.readFileSync(path.join(repo, file), "utf8")).version;
+  const cargoVersion = (file) => fs.readFileSync(path.join(repo, file), "utf8")
+    .match(/^version = "([^"]+)"\r?$/m)?.[1];
+  const versions = [
+    jsonVersion("apps/desktop/package.json"),
+    jsonVersion("apps/desktop/src-tauri/tauri.conf.json"),
+    cargoVersion("Cargo.toml"),
+    cargoVersion("apps/desktop/src-tauri/Cargo.toml"),
+  ];
+  if (!versions.every((version) => version === versions[0])) throw new Error("Loom product versions disagree.");
+  const tag = `V${versions[0]}`;
+  assertTag(tag);
+  return tag;
+}
+
 async function resolveReleaseTag({ github, owner, repo, tag, eventSha }) {
   assertTag(tag);
   const { data: ref } = await github.rest.git.getRef({ owner, repo, ref: `tags/${tag}` });
@@ -30,17 +46,49 @@ async function resolveReleaseTag({ github, owner, repo, tag, eventSha }) {
 }
 
 function fileRecord(filePath) {
-  const bytes = fs.statSync(filePath).size;
-  return { name: path.basename(filePath), path: filePath, bytes };
+  const stat = fs.lstatSync(filePath, { throwIfNoEntry: false });
+  if (!stat?.isFile()) throw new Error(`Expected release asset is missing or not a regular file: ${filePath}`);
+  return { name: path.basename(filePath), path: filePath, bytes: stat.size };
 }
 
-function sha256File(filePath) {
-  return new Promise((resolve, reject) => {
+async function withOpenFile(filePath, read) {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  const file = await fs.promises.open(filePath, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile()) throw new Error(`Release input is not a regular file: ${filePath}`);
+    return await read(file, stat);
+  } finally {
+    await file.close();
+  }
+}
+
+async function readSmallFile(filePath, limit) {
+  return withOpenFile(filePath, async (file, stat) => {
+    if (stat.size > limit) throw new Error(`Oversized release input: ${filePath}`);
+    const buffer = Buffer.alloc(stat.size + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await file.read(buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    if (length !== stat.size) throw new Error(`Release input changed while reading: ${filePath}`);
+    return buffer.toString("utf8", 0, length);
+  });
+}
+
+async function sha256File(filePath, expectedSize) {
+  return withOpenFile(filePath, async (file, stat) => {
+    if (stat.size !== expectedSize) throw new Error(`Release input size changed: ${filePath}`);
     const hash = crypto.createHash("sha256");
-    const stream = fs.createReadStream(filePath);
-    stream.on("error", reject);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("end", () => resolve(hash.digest("hex")));
+    let length = 0;
+    for await (const chunk of file.createReadStream({ autoClose: false, end: expectedSize })) {
+      hash.update(chunk);
+      length += chunk.length;
+    }
+    if (length !== expectedSize) throw new Error(`Release input changed while hashing: ${filePath}`);
+    return hash.digest("hex");
   });
 }
 
@@ -52,20 +100,36 @@ function collectExpectedAssets(packageDirectory, tag) {
     `Loom-${tag}-windows-x64.zip.sha256`,
     `Loom-Plugin-SDK-${tag}-windows-x64.zip`,
     `Loom-Plugin-SDK-${tag}-windows-x64.zip.sha256`,
+    `Loom-${tag}-corresponding-source.tar.gz`,
+    `Loom-${tag}-corresponding-source.tar.gz.sha256`,
   ];
-  const files = [
-    ...packageNames.map((name) => path.join(packageRoot, "packages", name)),
-  ];
-  const records = files.map((filePath) => {
-    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-      throw new Error(`Expected release asset is missing: ${filePath}`);
-    }
-    return fileRecord(filePath);
-  });
-  if (new Set(records.map((record) => record.name)).size !== records.length) {
-    throw new Error("Release asset names must be unique across published directories.");
+  return packageNames.map((name) => fileRecord(path.join(packageRoot, "packages", name)));
+}
+
+async function verifyReleaseInputs(packageDirectory, tag, commit) {
+  const receipts = path.join(packageDirectory, "release-inputs.json");
+  const receipt = JSON.parse(await readSmallFile(receipts, 64 * 1024));
+  if (receipt.schemaVersion !== 1 || receipt.tag !== tag || receipt.loomCommit !== commit ||
+      !/^[0-9a-f]{40}$/.test(receipt.neuroCommit ?? "") || !Array.isArray(receipt.subjects)) {
+    throw new Error("Release inputs are not bound to the exact build and source commit.");
   }
-  return records;
+  const assets = collectExpectedAssets(packageDirectory, tag);
+  const archives = assets.filter(({ name }) => !name.endsWith(".sha256"));
+  const sbom = path.join(packageDirectory, "sbom", `Loom-${tag}.cdx.json`);
+  const subjects = [...archives, fileRecord(sbom)];
+  if (receipt.subjects.length !== subjects.length) throw new Error("Unexpected release input subject count.");
+  for (const record of subjects) {
+    const matches = receipt.subjects.filter(({ name }) => name === record.name);
+    const sha256 = await sha256File(record.path, record.bytes);
+    if (matches.length !== 1 || matches[0].bytes !== record.bytes || matches[0].sha256 !== sha256) {
+      throw new Error(`Release input subject mismatch: ${record.name}`);
+    }
+    if (record.path === sbom) continue;
+    const sidecar = assets.find(({ name }) => name === `${record.name}.sha256`);
+    if (!sidecar || (await readSmallFile(sidecar.path, 1024)).trim() !== `${sha256}  ${record.name}`) {
+      throw new Error(`Release input sidecar mismatch: ${record.name}`);
+    }
+  }
 }
 
 async function compareAssets(expected, actual) {
@@ -87,7 +151,7 @@ async function compareAssets(expected, actual) {
     if (Number(asset.size) !== record.bytes) {
       throw new Error(`GitHub draft asset size mismatch: ${record.name}`);
     }
-    const sha256 = await sha256File(record.path);
+    const sha256 = await sha256File(record.path, record.bytes);
     if (!asset.digest) throw new Error(`GitHub draft asset digest missing: ${record.name}`);
     if (asset.digest !== `sha256:${sha256}`) throw new Error(`GitHub draft asset digest mismatch: ${record.name}`);
   }
@@ -147,5 +211,7 @@ module.exports = {
   compareAssets,
   deleteFailedDraft,
   publishVerifiedDraft,
+  readProductTag,
   resolveReleaseTag,
+  verifyReleaseInputs,
 };

@@ -2,7 +2,8 @@
 
 function Get-LoomCatalog {
     param(
-        [switch]$DevelopmentOnly
+        [switch]$DevelopmentOnly,
+        [switch]$IncludeCombinedNotice
     )
 
     if ($env:CARGO_TARGET_DIR -and $env:CARGO_TARGET_DIR -notmatch '^[A-Za-z]:[\\/]') {
@@ -19,6 +20,11 @@ function Get-LoomCatalog {
     # never embedded in the minimal desktop archive.
     $support = @('loom_aria2.dll', 'COPYING', 'build-receipt.json', 'libaria2-runtime.json') | ForEach-Object {
         New-SupportSpec -Source (Join-Path $repoRoot ".tmp\download-engine\$_") -DestinationRelativePath "runtime\download-engine\$_"
+    }
+    if ($IncludeCombinedNotice) {
+        $support += @('COPYING.COMBINED', 'SOURCE-DELIVERY.md') | ForEach-Object {
+            New-SupportSpec -Source (Join-Path $repoRoot "native/libaria2/$_") -DestinationRelativePath "runtime/download-engine/$_"
+        }
     }
 
     $cliArtifact = [ordered]@{

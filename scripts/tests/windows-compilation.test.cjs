@@ -42,6 +42,6 @@ test('compilation cannot be relabeled as package approval or publish executables
 test('existing package, security, and release approval gates remain mandatory', () => {
   assert.match(read('.github/workflows/build-windows.yml'), /build-release\.ps1/);
   assert.match(read('.github/workflows/ci.yml'), /Test-DependencySecurityContract\.ps1/);
-  assert.match(read('.github/workflows/release-tag.yml'), /needs: \[release-ref, dependency-security\]/);
+  assert.match(read('.github/workflows/release-tag.yml'), /needs: \[release-ref, dependency-security, native-input\]/);
   assert.match(read('scripts/build-release.ps1'), /if \(-not \$DevelopmentOnly -and -not \$aria2Policy\.releaseApproved\)/);
 });
