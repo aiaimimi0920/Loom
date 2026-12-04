@@ -25,12 +25,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
-      commit: ${{ steps.resolve.outputs.commit }}
       publish: ${{ steps.resolve.outputs.publish }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Validate release ref before scanning or obtaining write permissions
         id: resolve
@@ -50,10 +48,11 @@ jobs:
             const commit = tag
               ? await publication.resolveReleaseTag({
                   github, ...context.repo, tag,
-                  eventSha: context.eventName === 'push' ? context.payload.after : context.sha,
+                  eventSha: context.sha,
                 })
               : context.sha;
             if (tag) {
+              if (commit !== context.sha) throw new Error('Tag must identify the event commit.');
               const { data } = await github.rest.repos.compareCommitsWithBasehead({
                 ...context.repo, basehead: `${commit}...${process.env.DEFAULT_BRANCH}`,
               });
@@ -61,7 +60,6 @@ jobs:
               await publication.assertReleaseAbsent({ github, ...context.repo, tag });
             }
             core.setOutput('tag', productTag);
-            core.setOutput('commit', commit);
             core.setOutput('publish', Boolean(tag));
 
   dependency-security:
@@ -69,7 +67,7 @@ jobs:
     needs: release-ref
     uses: ./.github/workflows/dependency-security.yml
     with:
-      checkout-ref: ${{ needs.release-ref.outputs.commit }}
+      checkout-ref: ${{ github.sha }}
     permissions:
       actions: read
       contents: read
@@ -78,8 +76,6 @@ jobs:
   native-input:
     needs: release-ref
     uses: ./.github/workflows/windows-native-input.yml
-    with:
-      checkout-ref: ${{ needs.release-ref.outputs.commit }}
 
   release:
     name: Build and verify Loom release inputs
@@ -98,7 +94,6 @@ jobs:
       - name: Checkout release ref
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ needs.release-ref.outputs.commit }}
           path: Project/Loom
           persist-credentials: false
 
@@ -146,7 +141,7 @@ jobs:
       - name: Download checked native inputs from this workflow run
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
-          name: loom-libaria2-${{ needs.release-ref.outputs.commit }}
+          name: loom-libaria2-${{ github.sha }}
           path: Project/Loom/.tmp/libaria2-ci
 
       - name: Build standalone Loom release
@@ -194,7 +189,7 @@ jobs:
       - name: Assemble verified binary and corresponding source together
         shell: pwsh
         env:
-          LOOM_SOURCE_COMMIT: ${{ needs.release-ref.outputs.commit }}
+          LOOM_SOURCE_COMMIT: ${{ github.sha }}
           NEURO_SOURCE_COMMIT: ${{ steps.neuro-ui-source.outputs.commit }}
         run: |
           ./scripts/New-LoomReleaseSource.ps1 -Tag $env:LOOM_TAG `
@@ -215,7 +210,7 @@ jobs:
       - name: Retain release input manifest
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: release-input-proof-${{ needs.release-ref.outputs.commit }}
+          name: release-input-proof-${{ github.sha }}
           path: Project/Loom/release/Loom/publish-inputs/release-inputs.json
           if-no-files-found: error
           overwrite: true
@@ -224,7 +219,7 @@ jobs:
         if: needs.release-ref.outputs.publish == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: release-inputs-${{ needs.release-ref.outputs.commit }}
+          name: release-inputs-${{ github.sha }}
           path: Project/Loom/release/Loom/publish-inputs/
           if-no-files-found: error
           compression-level: 0
@@ -243,18 +238,17 @@ jobs:
       attestations: write
     env:
       LOOM_TAG: ${{ needs.release-ref.outputs.tag }}
-      LOOM_SOURCE_COMMIT: ${{ needs.release-ref.outputs.commit }}
+      LOOM_SOURCE_COMMIT: ${{ github.sha }}
     steps:
       - name: Checkout release ref
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ needs.release-ref.outputs.commit }}
           persist-credentials: false
 
       - name: Download the verified release inputs
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
-          name: release-inputs-${{ needs.release-ref.outputs.commit }}
+          name: release-inputs-${{ github.sha }}
           path: release-inputs
 
       - name: Check release publication state
@@ -308,8 +302,6 @@ jobs:
         env:
           LOOM_PACKAGE_DIRECTORY: release-inputs
           LOOM_RELEASE_ID: ${{ steps.draft-release.outputs.id }}
-          LOOM_TAG: ${{ env.LOOM_TAG }}
-          LOOM_SOURCE_COMMIT: ${{ needs.release-ref.outputs.commit }}
         with:
           script: |
             const publication = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release-publication.cjs`);

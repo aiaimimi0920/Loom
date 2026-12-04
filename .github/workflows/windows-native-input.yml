@@ -2,10 +2,6 @@ name: Prepare Windows native input
 
 on:
   workflow_call:
-    inputs:
-      checkout-ref:
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -18,7 +14,6 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ inputs.checkout-ref }}
           persist-credentials: false
       - name: Build with the pinned toolchain and require the approved DLL digest
         shell: pwsh
@@ -30,7 +25,7 @@ jobs:
       - name: Transfer the checked native inputs and libaria2 source
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: loom-libaria2-${{ inputs.checkout-ref }}
+          name: loom-libaria2-${{ github.sha }}
           path: |
             ${{ runner.temp }}/loom-libaria2/loom_aria2.dll
             ${{ runner.temp }}/loom-libaria2/COPYING

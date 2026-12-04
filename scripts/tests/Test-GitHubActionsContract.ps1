@@ -208,7 +208,7 @@ Assert-Workflow -Name "build-windows.yml" -RequiredText @(
 
 Assert-Workflow -Name "windows-native-input.yml" -RequiredText @(
     'workflow_call:',
-    'ref: ${{ inputs.checkout-ref }}',
+    'name: loom-libaria2-${{ github.sha }}',
     'persist-credentials: false',
     'Build-LoomLibAria2.ps1 -OutputRoot $root -Container',
     'Get-LoomNativeSourceMaterials.ps1',
@@ -226,11 +226,11 @@ Assert-Workflow -Name "release-tag.yml" -RequiredText @(
     'id-token: write',
     'attestations: write',
     'uses: ./.github/workflows/dependency-security.yml',
-    'checkout-ref: ${{ needs.release-ref.outputs.commit }}',
+    'checkout-ref: ${{ github.sha }}',
     'needs: [release-ref, dependency-security, native-input]',
     'needs: [release-ref, dependency-security, release]',
     'uses: ./.github/workflows/windows-native-input.yml',
-    'ref: ${{ needs.release-ref.outputs.commit }}',
+    'eventSha: context.sha',
     'security-events: write',
     'actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09',
     'persist-credentials: false',
@@ -274,6 +274,9 @@ $releaseWorkflowPath = Join-Path $workflowRoot "release-tag.yml"
 $releaseWorkflowRaw = Get-Content -Raw -Encoding UTF8 -LiteralPath $releaseWorkflowPath
 $readOnlyBuild = ($releaseWorkflowRaw -split '(?m)^  publish:\s*$', 2)[0]
 Assert-True -Condition (-not $readOnlyBuild.Contains('contents: write')) -Message "Release build must not have publication permissions."
+Assert-True -Condition ($releaseWorkflowRaw -notmatch 'needs\.release-ref\.outputs\.commit') -Message "Release jobs must use the immutable event SHA, not a workflow output, for checkout and evidence."
+$nativeWorkflowRaw = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $workflowRoot "windows-native-input.yml")
+Assert-True -Condition ($nativeWorkflowRaw -notmatch '(?m)^\s+ref:') -Message "Reusable native build must use the default event checkout without accepting a ref."
 $publicFilesStart = $releaseWorkflowRaw.IndexOf('          files: |', [System.StringComparison]::Ordinal)
 $publicFilesEnd = $releaseWorkflowRaw.IndexOf('          fail_on_unmatched_files: true', $publicFilesStart, [System.StringComparison]::Ordinal)
 Assert-True -Condition ($publicFilesStart -ge 0 -and $publicFilesEnd -gt $publicFilesStart) -Message "Loom public release files block is missing."

@@ -69,8 +69,6 @@ jobs:
     needs: change-scope
     if: github.event_name == 'workflow_dispatch' || needs.change-scope.outputs.tier != 'skip'
     uses: ./.github/workflows/windows-native-input.yml
-    with:
-      checkout-ref: ${{ github.sha }}
 
   build:
     name: Build and verify Windows candidate

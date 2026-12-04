@@ -12,7 +12,7 @@ const read = file => JSON.parse(fs.readFileSync(path.join(repo, file), 'utf8'));
 test('the actual desktop lock has a source policy for every npm runtime package', () => {
   const lock = read('apps/desktop/package-lock.json');
   const policy = read('security/release-npm-sources.json');
-  const plan = planNpmSources(lock, policy);
+  const plan = planNpmSources(lock);
   assert.ok(plan.length > 40);
   assert.ok(plan.every(({ resolved }) => resolved.startsWith('https://registry.npmjs.org/')));
   assert.ok(plan.some(({ id, pin }) => id.startsWith('react@') && pin.length === 2));
@@ -23,6 +23,11 @@ test('the actual desktop lock has a source policy for every npm runtime package'
   assert.throws(() => planNpmSources({
     ...lock, packages: { ...lock.packages, [runtime.location]: { ...lock.packages[runtime.location], resolved: 'http://example.org/a.tgz' } },
   }, policy), /Unpinned npm source input/);
+  const radix = plan.find(({ id }) => id.startsWith('@radix-ui/'));
+  const unreviewed = { ...lock.packages[radix.location], version: '9.9.9', resolved: radix.resolved.replace(/-\d+\.\d+\.\d+\.tgz$/, '-9.9.9.tgz') };
+  assert.throws(() => planNpmSources({
+    ...lock, packages: { ...lock.packages, [radix.location]: unreviewed },
+  }), /Unpinned npm source input/);
   assert.throws(() => planNpmSources(lock, {
     ...policy, upstream: { ...policy.upstream, 'removed@1.2.3': ['example/package', 'a'.repeat(40)] },
   }), /stale upstream pins/);

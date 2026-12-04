@@ -131,6 +131,9 @@ test("publication verifies the source archive, sidecars and commit before drafti
     fs.writeFileSync(manifest, JSON.stringify(receipt));
     await publication.verifyReleaseInputs(root, tag, sourceCommit);
     await assert.rejects(publication.verifyReleaseInputs(root, tag, tagObject), /exact build and source commit/);
+    fs.writeFileSync(manifest, " ".repeat(64 * 1024 + 1));
+    await assert.rejects(publication.verifyReleaseInputs(root, tag, sourceCommit), /Oversized release input/);
+    fs.writeFileSync(manifest, JSON.stringify(receipt));
     const source = archivePaths.find((file) => file.endsWith(".tar.gz"));
     fs.writeFileSync(`${source}.sha256`, "replaced sidecar");
     await assert.rejects(publication.verifyReleaseInputs(root, tag, sourceCommit), /sidecar mismatch/);

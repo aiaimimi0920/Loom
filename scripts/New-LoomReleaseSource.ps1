@@ -107,7 +107,7 @@ try {
 }
 
 & node (Join-Path $repo 'scripts/release-npm-sources.mjs') (Join-Path $loomSource 'apps/desktop/package-lock.json') `
-    (Join-Path $loomSource 'security/release-npm-sources.json') (Join-Path $stage 'npm-sources')
+    (Join-Path $stage 'npm-sources')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot verify the corresponding npm runtime source inventory.' }
 
 $engine = Join-Path $stage 'libaria2'
