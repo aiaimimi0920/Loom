@@ -32,27 +32,9 @@ permissions:
   contents: read
 
 jobs:
-  policy-contract:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.checkout-ref || github.sha }}
-          persist-credentials: false
-      - name: Check existing lock, exception and release contracts
-        shell: powershell
-        run: .\scripts\tests\Test-DependencySecurityContract.ps1
-      - name: Test execution, inventory and SARIF guards with synthetic fixtures
-        shell: bash
-        run: |
-          python -m unittest discover -s scripts/tests -p 'test_osv_scan_summary.py'
-          python -m unittest discover -s scripts/tests -p 'test_sarif_coverage.py'
-
   # Preserve the upstream leaf job ID used by the existing SARIF configuration.
   osv-scan:
     name: Scan committed dependency locks
-    needs: policy-contract
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -66,6 +48,15 @@ jobs:
         with:
           ref: ${{ inputs.checkout-ref || github.sha }}
           persist-credentials: false
+      - name: Check existing lock, exception and release contracts
+        shell: pwsh
+        run: ./scripts/tests/Test-DependencySecurityContract.ps1
+      - name: Test execution, inventory and SARIF guards with synthetic fixtures
+        shell: bash
+        run: |
+          python -m unittest discover -s scripts/tests -p 'test_osv_scan_summary.py'
+          python -m unittest discover -s scripts/tests -p 'test_sarif_coverage.py'
+
       - name: Run pinned scanner for complete JSON and SARIF
         id: raw
         shell: bash
@@ -119,7 +110,7 @@ jobs:
             --lockfile apps/desktop/src-tauri/Cargo.lock --lockfile framework-packages/runtime-host/Cargo.lock \
             --lockfile apps/desktop/package-lock.json --advisory
       - name: Retain complete dependency evidence
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.raw.outcome != 'skipped' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: osv-${{ github.workflow }}-${{ github.run_attempt }}

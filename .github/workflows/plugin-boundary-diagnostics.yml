@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - ".github/workflows/plugin-boundary-diagnostics.yml"
-      - ".github/workflows/build-windows.yml"
       - "scripts/Invoke-LoomPluginBoundarySmoke.ps1"
       - "scripts/plugin-boundary-smoke/**"
       - "scripts/NativeBridgeProbe.ps1"
@@ -16,7 +15,6 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/plugin-boundary-diagnostics.yml"
-      - ".github/workflows/build-windows.yml"
       - "scripts/Invoke-LoomPluginBoundarySmoke.ps1"
       - "scripts/plugin-boundary-smoke/**"
       - "scripts/NativeBridgeProbe.ps1"

@@ -187,13 +187,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-OtterCanvasUiContract.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-DevelopmentManualContract.ps1
+          & .\scripts\tests\Test-DevelopmentManualContract.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-DependencySecurityContract.ps1
+          & .\scripts\tests\Test-DependencySecurityContract.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-CiCommandDiagnostics.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-GitHubActionsContract.ps1
+          & .\scripts\tests\Test-GitHubActionsContract.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\tests\Test-CapabilityPluginConformanceContract.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -244,10 +244,6 @@ jobs:
         if: needs.change-scope.outputs.run_rust_workspace == 'true' && needs.change-scope.outputs.tier == 'slim'
         run: cargo check --locked --workspace --lib --bins
 
-      - name: Check Rust workspace
-        if: needs.change-scope.outputs.run_rust_workspace == 'true' && needs.change-scope.outputs.tier == 'full'
-        run: cargo check --locked --workspace --all-targets
-
       - name: Retest prior main-push failures first
         if: needs.change-scope.outputs.run_rust_workspace == 'true' && needs.change-scope.outputs.prior_failures != ''
         shell: powershell
@@ -283,13 +279,9 @@ jobs:
           & .\scripts\Invoke-CiCommand.ps1 `
             -Title "Rust workspace tests failed" `
             -Executable "cargo" `
-            -CommandArguments @("nextest", "run", "--locked", "--workspace", "--config-file", ".config/nextest.toml", "--profile", "ci", "--no-tests=fail")
+            -CommandArguments @("nextest", "run", "--locked", "--workspace", "--all-targets", "--config-file", ".config/nextest.toml", "--profile", "ci", "--no-tests=fail")
           cargo test --doc --locked --workspace -- --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Check Tauri wrapper
-        if: needs.change-scope.outputs.run_tauri == 'true'
-        run: cargo check --locked --all-targets --manifest-path .\apps\desktop\src-tauri\Cargo.toml
 
       - name: Format Tauri wrapper
         if: needs.change-scope.outputs.run_tauri == 'true'
@@ -297,7 +289,7 @@ jobs:
 
       - name: Test Tauri wrapper
         if: needs.change-scope.outputs.run_tauri == 'true'
-        run: cargo nextest run --locked --manifest-path .\apps\desktop\src-tauri\Cargo.toml --config-file .config/nextest.toml --profile ci
+        run: cargo nextest run --locked --all-targets --manifest-path .\apps\desktop\src-tauri\Cargo.toml --config-file .config/nextest.toml --profile ci
 
       # The runtime host is a detached manifest, so every --workspace step above skips it. It holds
       # the MCP bridge, the Surface binding root check and the bounded-recursion guard, none of
@@ -306,13 +298,9 @@ jobs:
         if: needs.change-scope.outputs.run_runtime_host == 'true'
         run: python scripts/development_quality.py rustfmt --output artifacts/quality/format-3 -- cargo fmt --manifest-path .\framework-packages\runtime-host\Cargo.toml -- --check
 
-      - name: Check framework runtime host
-        if: needs.change-scope.outputs.run_runtime_host == 'true'
-        run: cargo check --locked --all-targets --manifest-path .\framework-packages\runtime-host\Cargo.toml
-
       - name: Test framework runtime host
         if: needs.change-scope.outputs.run_runtime_host == 'true'
-        run: cargo nextest run --locked --manifest-path .\framework-packages\runtime-host\Cargo.toml --config-file .config/nextest.toml --profile ci
+        run: cargo nextest run --locked --all-targets --manifest-path .\framework-packages\runtime-host\Cargo.toml --config-file .config/nextest.toml --profile ci
 
       - name: Exercise third-party image search through the framework
         if: needs.change-scope.outputs.run_runtime_host == 'true'
@@ -387,10 +375,6 @@ jobs:
         if: needs.change-scope.outputs.tier == 'slim'
         run: cargo check --locked --workspace --lib --bins
 
-      - name: Check Rust workspace
-        if: needs.change-scope.outputs.tier == 'full'
-        run: cargo check --locked --workspace --all-targets
-
       - name: Run slim Linux Rust workspace tests
         if: needs.change-scope.outputs.tier == 'slim'
         env:
@@ -400,7 +384,7 @@ jobs:
       - name: Run full Linux Rust workspace tests
         if: needs.change-scope.outputs.tier == 'full'
         run: |
-          cargo nextest run --locked --workspace --config-file .config/nextest.toml --profile ci --no-tests=fail
+          cargo nextest run --locked --workspace --all-targets --config-file .config/nextest.toml --profile ci --no-tests=fail
           cargo test --doc --locked --workspace -- --test-threads=1
 
   plugin-security:

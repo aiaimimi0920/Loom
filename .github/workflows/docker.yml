@@ -55,6 +55,10 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: |
+            nas_home/NeuroDesign/package-lock.json
+            Project/Loom/apps/desktop/package-lock.json
 
       - name: Setup npm
         shell: bash
@@ -88,6 +92,9 @@ jobs:
           tags: loom-ci:scan
           provenance: false
           sbom: false
+          pull: true
+          cache-from: type=gha,scope=loom-docker-scan
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=loom-docker-scan,mode=min,ignore-error=true' || '' }}
 
       # Pin the action commit because mutable Trivy tags were compromised in March 2026.
       - name: Scan Loom CI image

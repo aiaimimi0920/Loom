@@ -164,7 +164,7 @@ jobs:
 
       - name: Build authenticated native smoke probe
         shell: powershell
-        run: cargo build --locked -p loom_local_channel --example bridge_probe
+        run: cargo build --locked --release -p loom_local_channel --example bridge_probe
 
       - name: Build optional runtime frameworks outside the desktop candidate
         shell: powershell
@@ -183,7 +183,8 @@ jobs:
             -CommandArguments @(
               "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\scripts\verify-release.ps1",
               "-PackageDir", ".\release\Loom\$env:LOOM_TAG", "-RunSmoke", "-RunOptionalPluginSmoke",
-              "-FrameworkArtifactRoot", ".\release\Loom\optional-frameworks-$env:LOOM_TAG", "-RequireCleanSource"
+              "-FrameworkArtifactRoot", ".\release\Loom\optional-frameworks-$env:LOOM_TAG", "-RequireCleanSource",
+              "-NativeBridgeProbeExecutable", (Join-Path $PWD 'target\release\examples\bridge_probe.exe')
             )
 
       - name: Assemble verified binary and corresponding source together

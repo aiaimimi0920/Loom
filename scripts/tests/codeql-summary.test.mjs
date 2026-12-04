@@ -192,12 +192,16 @@ test("oversized SARIF files are rejected before parsing", () => {
   assert.equal(report.error, "input_limit_exceeded");
 });
 
-test("workflow preserves full scanning, source coverage and private SARIF boundary", () => {
+test("workflow preserves full queries for selected languages and private SARIF boundary", () => {
   const workflow = fs.readFileSync(new URL("../../.github/workflows/codeql.yml", import.meta.url), "utf8");
   const ci = fs.readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
   for (const required of [
     'CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"', "queries: security-extended",
-    "language: javascript-typescript", "language: rust", "language: actions",
+    '["javascript-typescript","rust","actions"]',
+    "language: ${{ fromJSON(needs.scope.outputs.languages) }}",
+    'git show "$BASE_SHA:scripts/ci_workflow_scope.py"',
+    "name: CodeQL gate summary", "needs: [scope, analyze]",
+    'test "$SCOPE" = success', "'[]:skipped')", "*:success)",
     "category: /language:${{ matrix.language }}", "output: .tmp/codeql-results",
     "python3 scripts/summarize_codeql_results.py .tmp/codeql-results",
     "if: ${{ !cancelled() }}", "security-events: write",

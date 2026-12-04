@@ -2,6 +2,10 @@ name: Prepare Windows native input
 
 on:
   workflow_call:
+    inputs:
+      include-source-materials:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -20,9 +24,15 @@ jobs:
         run: |
           $root = Join-Path $env:RUNNER_TEMP 'loom-libaria2'
           ./scripts/Build-LoomLibAria2.ps1 -OutputRoot $root -Container
+      - name: Collect corresponding source materials
+        if: inputs.include-source-materials
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'loom-libaria2'
           ./scripts/Get-LoomNativeSourceMaterials.ps1 -OutputRoot "$root/toolchain-sources"
           Copy-Item -LiteralPath @('native/libaria2/Dockerfile', 'native/libaria2/SOURCE_BUILD.md', 'native/libaria2/toolchain-sources.json') -Destination $root
       - name: Transfer the checked native inputs and libaria2 source
+        if: inputs.include-source-materials
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: loom-libaria2-${{ github.sha }}
@@ -40,6 +50,18 @@ jobs:
             ${{ runner.temp }}/loom-libaria2/toolchain-sources.json
             ${{ runner.temp }}/loom-libaria2/toolchain-sources/
           compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+      - name: Transfer the checked native runtime inputs
+        if: ${{ !inputs.include-source-materials }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: loom-libaria2-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/loom-libaria2/loom_aria2.dll
+            ${{ runner.temp }}/loom-libaria2/COPYING
+            ${{ runner.temp }}/loom-libaria2/build-receipt.json
           if-no-files-found: error
           overwrite: true
           retention-days: 7

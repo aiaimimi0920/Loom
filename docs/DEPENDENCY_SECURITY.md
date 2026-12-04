@@ -19,10 +19,14 @@ Loom combines controls that cover different boundaries:
 - Branch and pull request scans publish the validated SARIF to Code Scanning
   with `security-events: write`. Release scans retain JSON and SARIF as workflow
   evidence without assigning the release scan to the caller's branch analysis.
-- CodeQL runs extended security queries against Rust, JavaScript/TypeScript, and
-  GitHub Actions sources on pull requests, `main`, a weekly schedule, and manual
-  dispatch. It uses supported no-build extraction so the scan is independent of
-  packaging and still publishes language-specific Code Scanning results.
+- CodeQL uses extended queries and no-build extraction for Rust,
+  JavaScript/TypeScript, and GitHub Actions. `main`, weekly and manual runs
+  always analyze all three. PRs run full queries for the selected languages;
+  shared, workflow and unknown inputs select all three. Only known prose may
+  select none. `CodeQL gate summary` requires successful scope classification
+  and every selected analysis. Scanned languages keep their SARIF categories.
+- The dependency policy contract and report guards run before OSV in the same
+  job. Any preflight failure still fails `Scan committed dependency locks`.
 - `security/dependency-security-policy.json` pins both the reusable workflow and
   underlying scanner Action commits, local Windows binary URL and SHA-256, scan
   inventory, and exception lifetime.
