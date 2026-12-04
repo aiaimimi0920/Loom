@@ -1,14 +1,24 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+  closeSync, cpSync, existsSync, fstatSync, futimesSync, mkdirSync, mkdtempSync,
+  openSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { ensureDevelopmentDependencies } from "../build-release/desktop-deps.mjs";
 
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), "loom-devdeps-"));
-  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const repo = realpathSync(fileURLToPath(new URL("../..", import.meta.url)));
+  const scratch = join(repo, ".tmp");
+  mkdirSync(scratch, { recursive: true });
+  assert.equal(realpathSync(scratch), scratch);
+  const root = mkdtempSync(join(scratch, "loom-devdeps-"));
+  t.after(() => {
+    assert.equal(realpathSync(root), root);
+    rmSync(root, { force: true, recursive: true });
+  });
   const desktop = join(root, "desktop");
   const ui = join(root, "ui");
   const modules = join(desktop, "node_modules");
@@ -46,9 +56,14 @@ test("receipt binds lock and manifest contents, config, installed lock, toolchai
   writeFileSync(f.lock, '{"lockfileVersion":3}');
   assert.equal(f.run(), "installed");
   assert.equal(f.run(), "reused");
-  const original = statSync(f.lock);
-  writeFileSync(f.lock, '{"lockfileVersion":2}');
-  utimesSync(f.lock, original.atime, original.mtime);
+  const fd = openSync(f.lock, "r+");
+  try {
+    const original = fstatSync(fd);
+    writeFileSync(fd, '{"lockfileVersion":2}');
+    futimesSync(fd, original.atime, original.mtime);
+  } finally {
+    closeSync(fd);
+  }
   assert.equal(f.run(), "installed", "same time and length do not identify a lockfile");
   const chunk = join("dist", "chunks", "colors.js");
   writeFileSync(join(f.ui, chunk), "pink");
@@ -80,6 +95,22 @@ test("a failed ci, stale file-package cache or mid-install input change cannot c
   assert.equal(existsSync(f.receipt), false);
   f.run();
   assert.throws(() => f.run({ npmVersion: "new", install() { writeFileSync(f.lock, "{ }"); } }), /did not produce matching/);
+  assert.equal(existsSync(f.receipt), false);
+});
+
+test("a symlink cannot stand in for a desktop dependency input", (t) => {
+  const f = fixture(t);
+  const other = join(f.root, "other-lock.json");
+  writeFileSync(other, "{}");
+  try {
+    symlinkSync(other, f.lock, "file");
+  } catch (error) {
+    if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+    t.skip("creating file symlinks requires Windows Developer Mode or elevated privileges");
+    return;
+  }
+  assert.throws(f.run, /Expected a plain file|ELOOP/);
+  assert.equal(f.installs(), 0);
   assert.equal(existsSync(f.receipt), false);
 });
 

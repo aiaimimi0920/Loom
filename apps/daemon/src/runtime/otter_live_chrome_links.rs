@@ -3,15 +3,13 @@
 #[cfg(all(not(test), target_os = "windows"))]
 mod win32_otter_chrome_links {
     use super::win32_otter_live_capture::{
-        is_dwm_cloaked, window_dpi, BitBlt, BitmapInfo, BitmapInfoHeader, CreateCompatibleDC,
-        CreateDIBSection, DibBitmap, EnumState, GetDC, GetWindow, GetWindowDisplayAffinity,
+        is_dwm_cloaked, window_dpi, EnumState, GetWindow, GetWindowDisplayAffinity,
         GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, Hwnd, IsIconic,
-        IsWindowVisible, MemDc, PrintWindow, ScreenDc, SelectObject, BI_RGB, DIB_RGB_COLORS,
-        GWL_EXSTYLE, GW_HWNDPREV, PW_RENDERFULLCONTENT, SRCCOPY, WS_EX_TRANSPARENT,
+        IsWindowVisible, GWL_EXSTYLE, GW_HWNDPREV, WS_EX_TRANSPARENT,
     };
+    use super::win32_otter_live_dib::DibCapture;
     use super::*;
-    use std::ffi::c_void;
-    use std::mem::{size_of, zeroed};
+    use std::mem::zeroed;
     use windows_sys::Win32::Foundation::RECT;
 
     const MAX_WIRE_DIM: u32 = 8192;
@@ -78,76 +76,25 @@ mod win32_otter_chrome_links {
         if GetWindowDisplayAffinity(hwnd, &mut affinity) != 0 && affinity != 0 {
             return None;
         }
-        let screen_dc = ScreenDc(GetDC(std::ptr::null_mut()));
-        if screen_dc.0.is_null() {
+        let mut dib = DibCapture::new(width, height)?;
+        if dib.print_window(hwnd) {
+            if let Some(pixels) = dib.pixels().filter(|pixels| {
+                pixels
+                    .chunks_exact(4)
+                    .any(|px| is_otter_wire_bgra_on_black(px[0], px[1], px[2]))
+            }) {
+                return Some((width, height, pixels.to_vec(), false));
+            }
+        }
+        if !dib.copy_screen(rect.left, rect.top) {
             return None;
         }
-        let mem_dc = MemDc(CreateCompatibleDC(screen_dc.0));
-        if mem_dc.0.is_null() {
-            return None;
-        }
-        let bmi = BitmapInfo {
-            bmi_header: BitmapInfoHeader {
-                bi_size: size_of::<BitmapInfoHeader>() as u32,
-                bi_width: width as i32,
-                bi_height: -(height as i32),
-                bi_planes: 1,
-                bi_bit_count: 32,
-                bi_compression: BI_RGB,
-                bi_size_image: 0,
-                bi_x_pels_per_meter: 0,
-                bi_y_pels_per_meter: 0,
-                bi_clr_used: 0,
-                bi_clr_important: 0,
-            },
-            bmi_colors: [0],
-        };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let dib = DibBitmap(CreateDIBSection(
-            screen_dc.0,
-            &bmi,
-            DIB_RGB_COLORS,
-            &mut bits,
-            std::ptr::null_mut(),
-            0,
-        ));
-        if dib.0.is_null() || bits.is_null() {
-            return None;
-        }
-        let byte_len = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
-        let prev = SelectObject(mem_dc.0, dib.0);
-
-        let pw_ok = PrintWindow(hwnd, mem_dc.0, PW_RENDERFULLCONTENT) != 0 && {
-            let raw = std::slice::from_raw_parts(bits as *const u8, byte_len);
-            raw.chunks_exact(4)
-                .any(|px| is_otter_wire_bgra_on_black(px[0], px[1], px[2]))
-        };
-        if pw_ok {
-            let buf = std::slice::from_raw_parts(bits as *const u8, byte_len).to_vec();
-            let _ = SelectObject(mem_dc.0, prev);
-            return Some((width, height, buf, false));
-        }
-
-        std::ptr::write_bytes(bits as *mut u8, 0, byte_len);
-        let blt_ok = BitBlt(
-            mem_dc.0,
-            0,
-            0,
-            width as i32,
-            height as i32,
-            screen_dc.0,
-            rect.left,
-            rect.top,
-            SRCCOPY,
-        ) != 0
-            && {
-                let raw = std::slice::from_raw_parts(bits as *const u8, byte_len);
-                raw.chunks_exact(4)
-                    .any(|px| is_otter_cyan_bgra_on_screen(px[0], px[1], px[2]))
-            };
-        let out = blt_ok.then(|| std::slice::from_raw_parts(bits as *const u8, byte_len).to_vec());
-        let _ = SelectObject(mem_dc.0, prev);
-        out.map(|buf| (width, height, buf, true))
+        let pixels = dib.pixels().filter(|pixels| {
+            pixels
+                .chunks_exact(4)
+                .any(|px| is_otter_cyan_bgra_on_screen(px[0], px[1], px[2]))
+        })?;
+        Some((width, height, pixels.to_vec(), true))
     }
 
     fn resolve_pin_side_ports(
@@ -172,11 +119,9 @@ mod win32_otter_chrome_links {
                 strip.bottom >= pin_rect.top - normal_diam
                     && strip.top <= pin_rect.bottom + normal_diam
                     && if is_input {
-                        (strip.right - (expected_edge_x + normal_diam / 2)).abs()
-                            <= normal_diam + 6
+                        (strip.right - (expected_edge_x + normal_diam / 2)).abs() <= normal_diam + 6
                     } else {
-                        (strip.left - (expected_edge_x - normal_diam / 2)).abs()
-                            <= normal_diam + 6
+                        (strip.left - (expected_edge_x - normal_diam / 2)).abs() <= normal_diam + 6
                     }
             })
             .min_by_key(|strip| {
@@ -227,7 +172,12 @@ mod win32_otter_chrome_links {
     }
 
     pub(super) fn analyze(state: &EnumState) -> LiveChromeAnalysis {
-        let strips: Vec<ChromeRect> = state.port_strips.iter().copied().map(to_chrome_rect).collect();
+        let strips: Vec<ChromeRect> = state
+            .port_strips
+            .iter()
+            .copied()
+            .map(to_chrome_rect)
+            .collect();
         let any_strips = !strips.is_empty();
         let mut pins = Vec::with_capacity(state.visible.len());
         let mut port_counts = HashMap::with_capacity(state.visible.len());
@@ -240,7 +190,11 @@ mod win32_otter_chrome_links {
             let (outputs, has_out) = resolve_pin_side_ports(pin_rect, dpi, &strips, false);
             if any_strips {
                 let in_count = if has_in { Some(inputs.len()) } else { Some(0) };
-                let out_count = if has_out { Some(outputs.len()) } else { Some(0) };
+                let out_count = if has_out {
+                    Some(outputs.len())
+                } else {
+                    Some(0)
+                };
                 port_counts.insert(window_id, (in_count, out_count));
             }
             pins.push(ChromePinPorts {

@@ -285,6 +285,9 @@ include!("runtime/capability_extension_responses.rs");
 include!("runtime/otter_bridge_server.rs");
 include!("runtime/local_capability_manifest.rs");
 include!("runtime/otter_bridge_websocket.rs");
+#[cfg(target_os = "windows")]
+#[path = "runtime/otter_live_dib.rs"]
+mod win32_otter_live_dib;
 include!("runtime/otter_live_window_capture.rs");
 include!("runtime/otter_live_chrome_curves.rs");
 include!("runtime/otter_live_chrome_links.rs");

@@ -4,6 +4,33 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+const canvas = '[data-testid="otter-canvas-thumbnail"]';
+
+export function waitForDecodedPreviews(client, waitFor, fixture) {
+  // Only the fixed DOM read crosses CDP. Compare the local fixture in Node, never in the page.
+  return waitFor(client, `(() => {
+    if (document.hidden) return null;
+    return Array.from(document.querySelectorAll('${canvas} [data-node-id]'), node => {
+      const img = node.querySelector("img");
+      return [node.dataset.nodeId, {
+        hasImage: Boolean(img),
+        complete: Boolean(img?.complete),
+        width: img?.naturalWidth,
+        height: img?.naturalHeight,
+        failed: node.textContent.includes("HD fixture failed"),
+      }];
+    });
+  })()`, 60000, (snapshot) => {
+    if (!snapshot) return false;
+    const nodes = new Map(snapshot);
+    return fixture.every(({ id, width, height, failed }) => {
+      const node = nodes.get(id);
+      return failed ? node?.failed && !node.hasImage :
+        node?.complete && node.width === width && node.height === height;
+    });
+  });
+}
+
 export async function measurePreviewCycles(client, waitFor, mode) {
   assert.ok(["Baseline", "Verify"].includes(mode));
   const fixture = JSON.parse(await fs.readFile("hd-images.json", "utf8"));
@@ -11,7 +38,6 @@ export async function measurePreviewCycles(client, waitFor, mode) {
   const sessionDir = path.resolve("appdata/com.yamiyu.hook");
   const phases = [];
   const mark = (name, data = {}) => phases.push({ name, time: Date.now(), ...data });
-  const canvas = '[data-testid="otter-canvas-thumbnail"]';
   const previewReads = () => client.evaluate(`performance.getEntriesByType("resource").filter(e =>
     e.name.startsWith("http://ipc.localhost/read_otter_canvas_preview") ||
     e.name.startsWith("https://ipc.localhost/read_otter_canvas_preview")).length`);
@@ -33,15 +59,7 @@ export async function measurePreviewCycles(client, waitFor, mode) {
     } else {
       await click('[data-testid="nav-otter-bridge"]');
     }
-    await waitFor(client, `(${function decoded(fixture) {
-      if (document.hidden) return false;
-      return fixture.every(({ id, width, height, failed }) => {
-        const node = document.querySelector(`[data-node-id="${id}"]`);
-        const img = node?.querySelector("img");
-        return failed ? !img && node?.textContent.includes("HD fixture failed") :
-          img?.complete && img.naturalWidth === width && img.naturalHeight === height;
-      });
-    }})(${JSON.stringify(fixture)})`, 60000);
+    await waitForDecodedPreviews(client, waitFor, fixture);
     const schemes = await client.evaluate(`Array.from(document.querySelectorAll('${canvas} img'), img =>
       img.matches('[src^="blob:"]') ? "blob" : img.matches('[src^="data:"]') ? "data" : "other")`);
     assert.equal(schemes.length, fixture.filter(x => !x.failed).length);
