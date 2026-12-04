@@ -4,14 +4,14 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
+$repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "../.."))
 function Assert-True {
     param([bool]$Condition, [string]$Message)
     if (-not $Condition) { throw $Message }
 }
 function Read-RepoText {
     param([string]$RelativePath)
-    $path = Join-Path $repoRoot $RelativePath
+    $path = Join-Path $repoRoot $RelativePath.Replace('\', '/')
     Assert-True (Test-Path -LiteralPath $path -PathType Leaf) "Missing dependency security file: $RelativePath"
     return [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
 }

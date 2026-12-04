@@ -247,5 +247,12 @@ test('optional plugin sources are pinned test inputs, not desktop build inputs',
     for (const flag of ['-RunSmoke', '-RunOptionalPluginSmoke', '-RequireCleanSource', '-FrameworkArtifactRoot']) {
       assert.ok(verifier.body.includes(`"${flag}"`), `missing verifier option ${flag}: ${file}`);
     }
+    assert.match(verifier.body, /"-NativeBridgeProbeExecutable", \(Join-Path \$PWD 'target\\release\\examples\\bridge_probe\.exe'\)/);
+    if (file === 'build-windows.yml') {
+      assert.match(verifier.body, /if \(\$env:EXTENDED_SMOKE -eq 'true'\) \{\r?\n\s+\$arguments \+= @\("-RunOptionalPluginSmoke"/);
+      assert.match(body, /name: Build optional runtime framework fixtures[^\r\n]*\r?\n\s+if: needs\.change-scope\.outputs\.extended == 'true'/);
+    } else {
+      assert.doesNotMatch(verifier.body, /EXTENDED_SMOKE/);
+    }
   }
 });

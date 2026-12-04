@@ -4,7 +4,8 @@ param(
     [switch]$RunSmoke,
     [switch]$RunOptionalPluginSmoke,
     [string]$FrameworkArtifactRoot = "",
-    [switch]$RequireCleanSource
+    [switch]$RequireCleanSource,
+    [string]$NativeBridgeProbeExecutable = ""
 )
 
 Set-StrictMode -Version Latest
@@ -254,13 +255,17 @@ if ($RunSmoke) {
     $pluginBoundarySmokePath = Join-Path $repoRoot "scripts\Invoke-LoomPluginBoundarySmoke.ps1"
     Assert-True -Condition (Test-Path -LiteralPath $pluginBoundarySmokePath -PathType Leaf) -Message "Missing plugin boundary smoke script: $pluginBoundarySmokePath"
     $pluginBoundaryEvidenceRoot = Join-Path $repoRoot "target\runtime-smoke\plugin-boundary"
-    $pluginBoundarySmokeResult = Invoke-CapturedPowerShell -Arguments @(
+    $probeArguments = @(
         "-NoProfile",
         "-ExecutionPolicy", "Bypass",
         "-File", $pluginBoundarySmokePath,
         "-DaemonExecutable", (Join-Path $packageFullPath "runtime\loom-daemon.exe"),
         "-EvidenceRoot", $pluginBoundaryEvidenceRoot
     )
+    if ($NativeBridgeProbeExecutable) {
+        $probeArguments += @("-NativeBridgeProbeExecutable", $NativeBridgeProbeExecutable)
+    }
+    $pluginBoundarySmokeResult = Invoke-CapturedPowerShell -Arguments $probeArguments
     $pluginBoundarySmokeOutput = @($pluginBoundarySmokeResult.output)
     if ([int]$pluginBoundarySmokeResult.exitCode -ne 0) {
         throw "Plugin Art boundary smoke failed: $($pluginBoundarySmokeOutput -join [Environment]::NewLine)"

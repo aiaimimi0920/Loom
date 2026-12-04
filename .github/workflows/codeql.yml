@@ -19,8 +19,34 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    name: Select CodeQL languages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      languages: ${{ steps.select.outputs.languages }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             git show "$BASE_SHA:scripts/ci_workflow_scope.py" > "$RUNNER_TEMP/loom-codeql-scope.py"; then
+            python3 "$RUNNER_TEMP/loom-codeql-scope.py" codeql
+          else
+            echo 'languages=["javascript-typescript","rust","actions"]' >> "$GITHUB_OUTPUT"
+          fi
+
   analyze:
     name: Analyze ${{ matrix.language }}
+    needs: scope
+    if: needs.scope.outputs.languages != '[]'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -32,13 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: javascript-typescript
-            build-mode: none
-          - language: rust
-            build-mode: none
-          - language: actions
-            build-mode: none
+        language: ${{ fromJSON(needs.scope.outputs.languages) }}
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -49,7 +69,7 @@ jobs:
         uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
         with:
           languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
+          build-mode: none
           queries: security-extended
 
       - name: Analyze
@@ -61,3 +81,26 @@ jobs:
       - name: Report bounded CodeQL finding inventory
         if: ${{ !cancelled() }}
         run: python3 scripts/summarize_codeql_results.py .tmp/codeql-results
+
+  gate:
+    name: CodeQL gate summary
+    needs: [scope, analyze]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all selected analyses to complete
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          LANGUAGES: ${{ needs.scope.outputs.languages }}
+          ANALYZE: ${{ needs.analyze.result }}
+        run: |
+          set -eu
+          test "$SCOPE" = success
+          case "$LANGUAGES:$ANALYZE" in
+            '[]:skipped') ;;
+            '[]:'*|:*) exit 1 ;;
+            *:success) ;;
+            *) exit 1 ;;
+          esac
+          printf 'CodeQL languages: %s (%s)\n' "$LANGUAGES" "$ANALYZE" >> "$GITHUB_STEP_SUMMARY"

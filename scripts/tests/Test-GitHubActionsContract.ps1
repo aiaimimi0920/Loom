@@ -68,19 +68,17 @@ Assert-Workflow -Name "ci.yml" -RequiredText @(
     'python3 scripts/ci_test_tier.py',
     'python3 scripts/ci_previous_failures.py',
     'cargo fmt --all -- --check',
-    'cargo check --locked --workspace --all-targets',
+    'cargo check --locked --workspace --lib --bins',
     '.\scripts\Invoke-CiCommand.ps1',
-    '-CommandArguments @("nextest", "run", "--locked", "--workspace", "--config-file", ".config/nextest.toml", "--profile", "ci", "--no-tests=fail")',
+    '-CommandArguments @("nextest", "run", "--locked", "--workspace", "--all-targets", "--config-file", ".config/nextest.toml", "--profile", "ci", "--no-tests=fail")',
     'cargo test --doc --locked --workspace -- --test-threads=1',
     'npm ci --no-audit --no-fund',
     'npm run typecheck',
     'npm run build',
-    'cargo check --locked --all-targets --manifest-path .\apps\desktop\src-tauri\Cargo.toml',
     'cargo fmt --manifest-path .\apps\desktop\src-tauri\Cargo.toml -- --check',
-    'cargo nextest run --locked --manifest-path .\apps\desktop\src-tauri\Cargo.toml --config-file .config/nextest.toml --profile ci',
+    'cargo nextest run --locked --all-targets --manifest-path .\apps\desktop\src-tauri\Cargo.toml --config-file .config/nextest.toml --profile ci',
     'cargo fmt --manifest-path .\framework-packages\runtime-host\Cargo.toml -- --check',
-    'cargo check --locked --all-targets --manifest-path .\framework-packages\runtime-host\Cargo.toml',
-    'cargo nextest run --locked --manifest-path .\framework-packages\runtime-host\Cargo.toml --config-file .config/nextest.toml --profile ci',
+    'cargo nextest run --locked --all-targets --manifest-path .\framework-packages\runtime-host\Cargo.toml --config-file .config/nextest.toml --profile ci',
     '.\scripts\tests\Test-StandaloneLayout.ps1',
     '.\scripts\tests\Test-StandaloneReleaseContract.ps1',
     '.\scripts\tests\Test-FrameworkArtStoreOtterSmokeModules.ps1',
@@ -123,11 +121,11 @@ $validationBlock = $ciRaw.Substring($validationIndex, $dependencyIndex - $valida
 Assert-True -Condition $validationBlock.Contains('        shell: powershell') -Message "Integrity tamper contract validation step must use PowerShell."
 Assert-True -Condition ([regex]::IsMatch(
     $validationBlock,
-    '(?m)^          powershell -NoProfile -ExecutionPolicy Bypass -File \.\\scripts\\tests\\Test-DevelopmentManualContract\.ps1\r?$'
+    '(?m)^          & \.\\scripts\\tests\\Test-DevelopmentManualContract\.ps1\r?$'
 )) -Message "Development manual contract must execute in the pre-generated-output PowerShell step."
 Assert-True -Condition ([regex]::IsMatch(
     $validationBlock,
-    '(?m)^          powershell -NoProfile -ExecutionPolicy Bypass -File \.\\scripts\\tests\\Test-DependencySecurityContract\.ps1\r?$'
+    '(?m)^          & \.\\scripts\\tests\\Test-DependencySecurityContract\.ps1\r?$'
 )) -Message "Dependency security contract must execute in the pre-generated-output PowerShell step."
 
 Assert-Workflow -Name "dependency-security.yml" -RequiredText @(
@@ -151,6 +149,8 @@ Assert-Workflow -Name "dependency-security.yml" -RequiredText @(
     '--lockfile=/github/workspace/framework-packages/runtime-host/Cargo.lock',
     '--lockfile=/github/workspace/apps/desktop/package-lock.json',
     'wait-for-processing: true',
+    'name: Scan committed dependency locks',
+    'run: ./scripts/tests/Test-DependencySecurityContract.ps1',
     'default: true'
 )
 
@@ -168,9 +168,11 @@ Assert-Workflow -Name "codeql.yml" -RequiredText @(
     'runs-on: ubuntu-latest',
     'actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09',
     'persist-credentials: false',
-    'language: javascript-typescript',
-    'language: rust',
-    'language: actions',
+    '["javascript-typescript","rust","actions"]',
+    'language: ${{ fromJSON(needs.scope.outputs.languages) }}',
+    'name: CodeQL gate summary',
+    'needs: [scope, analyze]',
+    'CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"',
     'build-mode: none',
     'github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea',
     'queries: security-extended',

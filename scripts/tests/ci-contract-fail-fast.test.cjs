@@ -12,6 +12,7 @@ function unguardedNativeCommands(workflow) {
   for (let index = 0; index < lines.length; index += 1) {
     const command = lines[index].trim();
     if (!command.startsWith('powershell -NoProfile ')
+      && !command.startsWith('& .\\scripts\\tests\\')
       && !command.startsWith('.\\target\\debug\\loom-plugin.exe keygen ')) {
       continue;
     }
