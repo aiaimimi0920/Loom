@@ -63,7 +63,7 @@ export function OtterWatermarkSettings() {
         <div className="settings-watermark__fields">
           {number("size", draft.size, 8, 96, v => change("size", v))}
           {number("opacity", draft.opacity, 5, 80, v => change("opacity", v))}
-          <label>{key("color")}<input type="color" value={`#${draft.rgb.toString(16).padStart(6, "0")}`} onChange={e => change("rgb", parseInt(e.target.value.slice(1), 16))} /></label>
+          <label>{key("color")}<Input type="color" value={`#${draft.rgb.toString(16).padStart(6, "0")}`} onChange={e => change("rgb", parseInt(e.target.value.slice(1), 16))} /></label>
           {draft.position === 0 && <>
             {number("angle", draft.angle, -45, 45, v => change("angle", v))}
             {number("stepX", draft.step[0], 48, 1000000, v => change("step", [v, draft.step[1]]))}

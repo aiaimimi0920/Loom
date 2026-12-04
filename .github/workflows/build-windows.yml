@@ -7,6 +7,13 @@ on:
   pull_request:
     paths:
       - ".github/workflows/build-windows.yml"
+      - ".github/actions/checkout-plugin-fixtures/**"
+      - "native/libaria2/**"
+      - "security/libaria2-runtime.json"
+      - "scripts/Build-LoomLibAria2.ps1"
+      - "scripts/Get-LoomNativeSourceMaterials.ps1"
+      - "scripts/Install-LoomLibAria2.ps1"
+      - "scripts/build-release.ps1"
       - "scripts/build-release/**"
       - "scripts/verify-release/**"
       - "scripts/Build-Loom*Packages.ps1"
@@ -46,7 +53,7 @@ jobs:
       tier: ${{ steps.tier.outputs.tier }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -57,10 +64,48 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
         run: python3 scripts/ci_test_tier.py --force-full "false"
 
-  build:
-    name: Build and verify Windows candidate
+  native-input:
+    name: Rebuild and verify pinned Windows libaria2
     needs: change-scope
     if: github.event_name == 'workflow_dispatch' || needs.change-scope.outputs.tier != 'skip'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build with the pinned toolchain and require the approved DLL digest
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'loom-libaria2'
+          ./scripts/Build-LoomLibAria2.ps1 -OutputRoot $root -Container
+          ./scripts/Get-LoomNativeSourceMaterials.ps1 -OutputRoot "$root/toolchain-sources"
+          Copy-Item -LiteralPath @('native/libaria2/Dockerfile', 'native/libaria2/SOURCE_BUILD.md', 'native/libaria2/toolchain-sources.json') -Destination $root
+      - name: Transfer the checked native inputs and libaria2 source to the candidate runner
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: loom-libaria2-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/loom-libaria2/loom_aria2.dll
+            ${{ runner.temp }}/loom-libaria2/COPYING
+            ${{ runner.temp }}/loom-libaria2/build-receipt.json
+            ${{ runner.temp }}/loom-libaria2/aria2-1.37.0.tar.xz
+            ${{ runner.temp }}/loom-libaria2/bridge.cpp
+            ${{ runner.temp }}/loom-libaria2/build.sh
+            ${{ runner.temp }}/loom-libaria2/link.map
+            ${{ runner.temp }}/loom-libaria2/compiler.txt
+            ${{ runner.temp }}/loom-libaria2/Dockerfile
+            ${{ runner.temp }}/loom-libaria2/SOURCE_BUILD.md
+            ${{ runner.temp }}/loom-libaria2/toolchain-sources.json
+            ${{ runner.temp }}/loom-libaria2/toolchain-sources/
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  build:
+    name: Build and verify Windows candidate
+    needs: native-input
     runs-on: windows-latest
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
@@ -70,14 +115,14 @@ jobs:
         working-directory: Project/Loom
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           path: Project/Loom
           persist-credentials: false
 
       - name: Checkout Neuro UI source
         id: neuro-ui-source
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: aiaimimi0920/NeuroDesign
           ref: 02420e8d129cf952c6bee3cda96ab7ebc95c2d67
@@ -86,7 +131,7 @@ jobs:
 
       - name: Setup Node.js
         id: node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22.22.2"
           cache: npm
@@ -140,6 +185,12 @@ jobs:
         working-directory: nas_home/NeuroDesign
         run: node scripts/build.mjs --library --theme neuro
 
+      - name: Download checked native inputs from this workflow run
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: loom-libaria2-${{ github.sha }}
+          path: Project/Loom/.tmp/libaria2-ci
+
       - name: Build standalone Loom release
         shell: powershell
         env:
@@ -153,7 +204,8 @@ jobs:
             -Executable "powershell" `
             -CommandArguments @(
               "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\scripts\build-release.ps1",
-              "-VersionId", $env:LOOM_VERSION, "-OutputRoot", ".\release\Loom", "-RequireCleanSource"
+              "-VersionId", $env:LOOM_VERSION, "-OutputRoot", ".\release\Loom", "-RequireCleanSource",
+              "-LibAria2BuildRoot", ".\.tmp\libaria2-ci"
             )
 
       - name: Checkout optional plugin smoke fixtures
@@ -193,16 +245,21 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Upload Windows candidate
-        uses: actions/upload-artifact@v6
+      - name: Retain Windows candidate verification evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: loom-windows-x64-${{ github.sha }}
-          path: Project/Loom/release/Loom/${{ env.LOOM_VERSION }}
+          name: loom-windows-verification-${{ github.sha }}
+          path: |
+            Project/Loom/release/Loom/${{ env.LOOM_VERSION }}/manifest.json
+            Project/Loom/release/Loom/${{ env.LOOM_VERSION }}/checksums.sha256
+            Project/Loom/release/Loom/${{ env.LOOM_VERSION }}/provenance/build-provenance.json
           if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
   build-windows-gate:
     name: Windows candidate gate summary
-    needs: [change-scope, build]
+    needs: [change-scope, native-input, build]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -212,12 +269,15 @@ jobs:
           SCOPE: ${{ needs.change-scope.result }}
           TIER: ${{ needs.change-scope.outputs.tier }}
           EVENT: ${{ github.event_name }}
+          NATIVE_INPUT: ${{ needs.native-input.result }}
           BUILD: ${{ needs.build.result }}
         run: |
           test "$SCOPE" = "success"
           if [ "$EVENT" != "workflow_dispatch" ] && [ "$TIER" = "skip" ]; then
+            test "$NATIVE_INPUT" = "skipped"
             test "$BUILD" = "skipped"
             echo "Documentation-only push; skipped Windows candidate build." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          test "$NATIVE_INPUT" = "success"
           test "$BUILD" = "success"

@@ -16,16 +16,47 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
 
 jobs:
+  release-ref:
+    name: Resolve release tag to an immutable commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      commit: ${{ steps.resolve.outputs.commit }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Validate release ref before scanning or obtaining write permissions
+        id: resolve
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          REQUESTED_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        with:
+          script: |
+            const { resolveReleaseTag } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release-publication.cjs`);
+            const tag = process.env.REQUESTED_TAG;
+            if (context.eventName === 'workflow_dispatch' && context.ref !== `refs/heads/${process.env.DEFAULT_BRANCH}`) {
+              throw new Error('Dispatch Release Tag from the default branch.');
+            }
+            const commit = await resolveReleaseTag({
+              github, ...context.repo, tag,
+              eventSha: context.eventName === 'push' ? context.payload.after : context.sha,
+            });
+            core.setOutput('tag', tag);
+            core.setOutput('commit', commit);
+
   dependency-security:
     name: Verify release dependency security
+    needs: release-ref
     uses: ./.github/workflows/dependency-security.yml
     with:
-      checkout-ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+      checkout-ref: ${{ needs.release-ref.outputs.commit }}
     permissions:
       actions: read
       contents: read
@@ -33,23 +64,28 @@ jobs:
 
   release:
     name: Build and publish Loom release
-    needs: dependency-security
+    needs: [release-ref, dependency-security]
     runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
+      LOOM_TAG: ${{ needs.release-ref.outputs.tag }}
     defaults:
       run:
         working-directory: Project/Loom
     steps:
       - name: Checkout release ref
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ needs.release-ref.outputs.commit }}
           path: Project/Loom
           persist-credentials: false
 
       - name: Checkout Neuro UI source
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: aiaimimi0920/NeuroDesign
           ref: 02420e8d129cf952c6bee3cda96ab7ebc95c2d67
@@ -57,7 +93,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22.22.2"
           cache: npm
@@ -79,21 +115,6 @@ jobs:
             Project/Loom -> target
             Project/Loom/apps/desktop/src-tauri -> target
             Project/Loom/framework-packages/runtime-host -> target
-
-      - name: Resolve and validate release tag
-        shell: powershell
-        env:
-          REQUESTED_TAG: ${{ inputs.tag }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") { $env:REQUESTED_TAG } else { $env:GITHUB_REF_NAME }
-          if ([string]::IsNullOrWhiteSpace($tag)) {
-            throw "Release tag is required."
-          }
-          if ($tag -notmatch '^V\d+\.\d+\.\d+$') {
-            throw "Release tag must match Vx.x.x. Received: $tag"
-          }
-          "LOOM_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Check release publication state
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -166,12 +187,12 @@ jobs:
           if-no-files-found: error
 
       - name: Attest release build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: Project/Loom/release/Loom/${{ env.LOOM_TAG }}/packages/*.zip
 
       - name: Attest release SBOM
-        uses: actions/attest-sbom@v2
+        uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
         with:
           subject-path: Project/Loom/release/Loom/${{ env.LOOM_TAG }}/packages/Loom-${{ env.LOOM_TAG }}-windows-x64.zip
           sbom-path: Project/Loom/release/Loom/${{ env.LOOM_TAG }}/sbom/Loom-${{ env.LOOM_TAG }}.cdx.json
@@ -199,6 +220,7 @@ jobs:
           LOOM_PACKAGE_DIRECTORY: Project/Loom/release/Loom/${{ env.LOOM_TAG }}
           LOOM_RELEASE_ID: ${{ steps.draft-release.outputs.id }}
           LOOM_TAG: ${{ env.LOOM_TAG }}
+          LOOM_SOURCE_COMMIT: ${{ needs.release-ref.outputs.commit }}
         with:
           script: |
             const publication = require(`${process.env.GITHUB_WORKSPACE}/Project/Loom/.github/scripts/release-publication.cjs`);
@@ -208,6 +230,7 @@ jobs:
               repo: context.repo.repo,
               releaseId: process.env.LOOM_RELEASE_ID,
               tag: process.env.LOOM_TAG,
+              sourceCommit: process.env.LOOM_SOURCE_COMMIT,
               packageDirectory: process.env.LOOM_PACKAGE_DIRECTORY,
             });
 

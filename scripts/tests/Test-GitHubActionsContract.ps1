@@ -51,12 +51,13 @@ Assert-Workflow -Name "ci.yml" -RequiredText @(
     'Verify Linux managed-process isolation prerequisites',
     'profile loom-ci-bwrap /usr/bin/bwrap flags=(unconfined)',
     'test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1',
-    'actions/checkout@v5',
+    'actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09',
     'fetch-depth: 0',
-    'actions/setup-node@v6',
-    'actions/setup-python@v7',
-    'actions/upload-artifact@v6',
+    'actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38',
+    'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0',
+    'actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f',
     'node-version: "22.22.2"',
+    'scripts/tests/codeql-summary.test.mjs',
     'node --test .\scripts\tests\effective-code-lines.test.mjs',
     'node --test .\scripts\tests\dependabot-triage.test.cjs .\scripts\tests\github-release-automation.test.cjs',
     'node .\scripts\effective-code-lines.mjs --mode ratchet --json artifacts/effective-code-lines.json',
@@ -142,7 +143,8 @@ Assert-Workflow -Name "dependency-security.yml" -RequiredText @(
     'contents: read',
     'security-events: write',
     'ghcr.io/google/osv-scanner@sha256:8108ae94eadea5a02c9bec6e646909d5b790b44bd62d7f5b7f0b1d6d0ffc7734',
-    'ref: ${{ inputs.checkout-ref || github.ref }}',
+    'ref: ${{ inputs.checkout-ref || github.sha }}',
+    'inputs.checkout-ref == '''' && steps.report.outputs.report_valid == ''true''',
     '--config=/github/workspace/security/osv-scanner.toml',
     '--lockfile=/github/workspace/Cargo.lock',
     '--lockfile=/github/workspace/apps/desktop/src-tauri/Cargo.lock',
@@ -185,9 +187,9 @@ Assert-Workflow -Name "build-windows.yml" -RequiredText @(
     'permissions:',
     'contents: read',
     'runs-on: windows-latest',
-    'actions/checkout@v5',
+    'actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09',
     'persist-credentials: false',
-    'actions/setup-node@v6',
+    'actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38',
     'node-version: "22.22.2"',
     'dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b',
     'Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6',
@@ -197,7 +199,10 @@ Assert-Workflow -Name "build-windows.yml" -RequiredText @(
     '.\scripts\build-release.ps1',
     '.\scripts\verify-release.ps1',
     '-RunSmoke',
-    'actions/upload-artifact@v6',
+    'actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f',
+    'needs: [change-scope, native-input, build]',
+    '-LibAria2BuildRoot',
+    'Get-LoomNativeSourceMaterials.ps1',
     'if-no-files-found: error'
 )
 
@@ -212,15 +217,16 @@ Assert-Workflow -Name "release-tag.yml" -RequiredText @(
     'id-token: write',
     'attestations: write',
     'uses: ./.github/workflows/dependency-security.yml',
-    'checkout-ref: ${{ github.event_name == ''workflow_dispatch'' && inputs.tag || github.ref }}',
-    'needs: dependency-security',
+    'checkout-ref: ${{ needs.release-ref.outputs.commit }}',
+    'needs: [release-ref, dependency-security]',
+    'ref: ${{ needs.release-ref.outputs.commit }}',
     'security-events: write',
-    'actions/checkout@v5',
+    'actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09',
     'persist-credentials: false',
-    'actions/setup-node@v6',
+    'actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38',
     'node-version: "22.22.2"',
     'dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b',
-    "'^V\d+\.\d+\.\d+$'",
+    'resolveReleaseTag',
     '.\scripts\Invoke-CiCommand.ps1',
     'Tagged Loom build failed',
     'Tagged Loom verification failed',
@@ -228,8 +234,8 @@ Assert-Workflow -Name "release-tag.yml" -RequiredText @(
     '.\scripts\verify-release.ps1',
     '-RunSmoke',
     '-RequireCleanSource',
-    'actions/attest-build-provenance@v2',
-    'actions/attest-sbom@v2',
+    'actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be',
+    'actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b',
     'softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64',
     'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3',
     'Check release publication state',
@@ -300,13 +306,13 @@ Assert-Workflow -Name "docker.yml" -RequiredText @(
     'contents: read',
     'security-events: write',
     'runs-on: ubuntu-latest',
-    'actions/checkout@v5',
+    'actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09',
     'docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069',
     'docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc',
     '.github/workflows/docker.yml',
     'apps/**',
     'crates/**',
-    'protocol/schemas/**',
+    'protocol/**',
     'prefix="$RUNNER_TEMP/loom-npm"',
     'npm install --global --prefix "$prefix" "npm@$NPM_VERSION"',
     'test "$("$prefix/bin/npm" --version)" = "$NPM_VERSION"',
@@ -317,7 +323,7 @@ Assert-Workflow -Name "docker.yml" -RequiredText @(
     'format: sarif',
     'output: trivy-results.sarif',
     'limit-severities-for-sarif: true',
-    'github/codeql-action/upload-sarif@v4',
+    'github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea',
     "if: always() && steps.trivy.outcome != 'skipped'",
     "if: always() && steps.trivy.outcome == 'failure'"
 )
@@ -333,5 +339,18 @@ foreach ($requiredIgnore in @('.tmp/', '**/target/', '**/node_modules/', '**/dis
 
 & node --test (Join-Path $PSScriptRoot "neuro-ui-ci-layout.test.cjs")
 Assert-True -Condition ($LASTEXITCODE -eq 0) -Message "Pinned Neuro UI checkout and workflow path contract failed."
+
+foreach ($file in Get-ChildItem -LiteralPath @($workflowRoot, (Join-Path $repoRoot '.github/actions')) -Recurse -File -Include '*.yml', '*.yaml') {
+    $raw = Get-Content -Raw -Encoding UTF8 -LiteralPath $file.FullName
+    foreach ($match in [regex]::Matches($raw, '(?m)^\s*(?:-\s*)?uses:\s+["'']?([^\s"''#]+)')) {
+        $action = $match.Groups[1].Value
+        if ($action.StartsWith('./')) { continue }
+        Assert-True ($action -cmatch '^(?:[^@]+@[0-9a-f]{40}|docker://[^@]+@sha256:[0-9a-f]{64})$') "External action is not pinned in $($file.Name): $action"
+        if ($action.StartsWith('actions/checkout@')) {
+            $step = $raw.Substring($match.Index + $match.Length) -split '(?m)^\s*-\s+', 2
+            Assert-True ($step[0] -cmatch '(?m)^\s*persist-credentials:\s+false\s*$') "Checkout persists credentials in $($file.Name)."
+        }
+    }
+}
 
 Write-Output "Loom GitHub Actions contract passed."

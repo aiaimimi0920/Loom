@@ -194,14 +194,16 @@ test("oversized SARIF files are rejected before parsing", () => {
 
 test("workflow preserves full scanning, source coverage and private SARIF boundary", () => {
   const workflow = fs.readFileSync(new URL("../../.github/workflows/codeql.yml", import.meta.url), "utf8");
+  const ci = fs.readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
   for (const required of [
     'CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"', "queries: security-extended",
     "language: javascript-typescript", "language: rust", "language: actions",
     "category: /language:${{ matrix.language }}", "output: .tmp/codeql-results",
-    "node --test scripts/tests/codeql-summary.test.mjs",
     "python3 scripts/summarize_codeql_results.py .tmp/codeql-results",
     "if: ${{ !cancelled() }}", "security-events: write",
   ]) assert.ok(workflow.includes(required), `missing workflow contract: ${required}`);
   assert.ok(!workflow.includes("upload-artifact"));
   assert.ok(!workflow.includes("continue-on-error"));
+  assert.ok(!workflow.includes("codeql-summary.test.mjs"), "matrix must not repeat the contract test");
+  assert.match(ci, /^          node --test scripts\/tests\/codeql-summary\.test\.mjs$/m);
 });

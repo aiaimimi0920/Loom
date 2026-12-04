@@ -122,7 +122,13 @@ function validateLayout(source, jobName, manifest, lock) {
       `${loom}/target/runtime-smoke/latest/mcp-smoke-diagnostic.json`,
       `${loom}/target/runtime-smoke/plugin-boundary/plugin-boundary-diagnostic.json`,
     ]);
-    assert.equal(scalar(step('Upload Windows candidate'), 'path', 10), `${loom}/release/Loom/\${{ env.LOOM_VERSION }}`);
+    const packageRoot = `${loom}/release/Loom/\${{ env.LOOM_VERSION }}`;
+    assert.deepEqual(blockList(step('Retain Windows candidate verification evidence'), 'path'), [
+      `${packageRoot}/manifest.json`,
+      `${packageRoot}/checksums.sha256`,
+      `${packageRoot}/provenance/build-provenance.json`,
+    ]);
+    assert.equal(scalar(step('Download checked native inputs from this workflow run'), 'path', 10), `${loom}/.tmp/libaria2-ci`);
   } else if (jobName === 'compile') {
     for (const name of ['Install desktop dependencies', 'Compile desktop executable without bundling']) {
       assert.equal(scalar(step(name), 'working-directory', 8), `${loom}/apps/desktop`);

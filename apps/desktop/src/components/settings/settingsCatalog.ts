@@ -54,7 +54,7 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsCatalogEntry[] = [
   { id: "otter-language", app: "hook", category: "general", titleKey: "settings.general.languageTitle", keywords: ["otter", "language", "device"] },
   { id: "otter-theme", app: "hook", category: "general", titleKey: "settings.general.themeTitle", keywords: ["otter", "theme", "appearance"] },
   { id: "otter-dnd", app: "hook", category: "general", titleKey: "settings.otterGeneral.fullscreenDndTitle", keywords: ["otter", "fullscreen", "dnd", "games"] },
-  { id: "otter-watermark", app: "hook", category: "general", titleKey: "settings.watermark.title", keywords: ["watermark", "export", "template", "水印", "导出"] },
+  { id: "otter-watermark", app: "hook", category: "general", titleKey: "settings.watermark.title", keywords: ["watermark", "export", "template"] },
   { id: "otter-shortcuts", app: "hook", category: "shortcuts", titleKey: "settings.sections.shortcuts", keywords: ["otter", "shortcut", "hotkey", "capture"] },
   { id: "otter-cache", app: "hook", category: "cache", titleKey: "settings.cache.temporaryLabel", keywords: ["otter", "cache", "recycle", "temp"] },
   { id: "otter-proxy", app: "hook", category: "network", titleKey: "settings.network.proxyModeTitle", keywords: ["otter", "proxy", "network"] },

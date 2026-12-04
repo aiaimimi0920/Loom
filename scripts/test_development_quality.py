@@ -120,6 +120,25 @@ class ClassificationTests(unittest.TestCase):
             self.assertEqual(self.invoke(root, code), 1)
             self.assertEqual(json.loads((root / "evidence/result.json").read_text())["status"], "findings")
 
+    def test_loom_ratchet_blocks_new_violations_but_not_historical_debt(self):
+        hard = "x.rs: 530 lines requires a current 501-700 exception"
+        for violations, scanner_exit, expected in [([], 0, 0), ([hard], 1, 1)]:
+            with self.subTest(violations=violations), tempfile.TemporaryDirectory() as root:
+                root = Path(root)
+                report_path = root / "lines.json"
+                report = dict(schemaVersion=1, mode="ratchet", summary={"scanned": 8},
+                              warnings=["existing debt"], violations=violations)
+                code = ("from pathlib import Path; import sys; "
+                        f"Path({str(report_path)!r}).write_text({json.dumps(report)!r}, encoding='utf-8'); "
+                        f"sys.exit({scanner_exit})")
+                args = argparse.Namespace(kind="loom-lines", output=str(root / "evidence"),
+                                          report=str(report_path), timeout=10,
+                                          command=[sys.executable, "-c", code])
+                with patch.dict(os.environ, {"QUALITY_STRICT": "false"}):
+                    self.assertEqual(quality.run(args), expected)
+                evidence = json.loads((root / "evidence/result.json").read_text())
+                self.assertEqual(evidence["findings"], 1 + len(violations))
+
     def test_timeout_retains_partial_logs(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)

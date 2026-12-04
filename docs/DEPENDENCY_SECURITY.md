@@ -16,8 +16,9 @@ Loom combines controls that cover different boundaries:
   prompt and are not hidden by those version-update limits.
 - OSV-Scanner 2.5.1 scans the exact committed lockfiles on pull requests,
   pushes to `main`, a weekly schedule, manual dispatch, and tag publication.
-- GitHub receives a SARIF artifact and publishes the results to the repository
-  Code Scanning dashboard with the required `security-events: write` permission.
+- Branch and pull request scans publish the validated SARIF to Code Scanning
+  with `security-events: write`. Release scans retain JSON and SARIF as workflow
+  evidence without assigning the release scan to the caller's branch analysis.
 - CodeQL runs extended security queries against Rust, JavaScript/TypeScript, and
   GitHub Actions sources on pull requests, `main`, a weekly schedule, and manual
   dispatch. It uses supported no-build extraction so the scan is independent of
@@ -33,9 +34,9 @@ Loom combines controls that cover different boundaries:
   v0.36.0 Action as a separate image/runtime-layer gate. It uploads SARIF before
   enforcing the result and fails for fixed critical or high-severity findings.
 
-The tag workflow scans the exact tag or manually requested ref before any
-release job can run. A successful scan of another branch or an earlier commit
-does not authorize publication.
+The tag workflow resolves the tag once and scans the same immutable commit
+that it checks out for packaging. A successful scan of another branch or an
+earlier commit does not authorize publication.
 
 ## 2. Machine-authoritative inventory
 

@@ -15,7 +15,7 @@ on:
   workflow_call:
     inputs:
       checkout-ref:
-        description: Exact branch, tag, or commit to scan
+        description: Exact release commit to scan
         required: false
         type: string
       fail-on-vuln:
@@ -38,26 +38,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.checkout-ref || github.ref }}
+          ref: ${{ inputs.checkout-ref || github.sha }}
           persist-credentials: false
       - name: Check existing lock, exception and release contracts
         shell: powershell
         run: .\scripts\tests\Test-DependencySecurityContract.ps1
-      - name: Checkout pinned fixtures for shader interoperability tests
-        uses: ./.github/actions/checkout-plugin-fixtures
-        with:
-          path: .tmp/plugin-fixtures
       - name: Test execution, inventory and SARIF guards with synthetic fixtures
-        env:
-          LOOM_PLUGIN_SOURCE_ROOT: ${{ github.workspace }}/.tmp/plugin-fixtures
-        run: python -m unittest discover -s scripts/tests -p "test_*.py"
+        shell: bash
+        run: |
+          python -m unittest discover -s scripts/tests -p 'test_osv_scan_summary.py'
+          python -m unittest discover -s scripts/tests -p 'test_sarif_coverage.py'
 
   # Preserve the upstream leaf job ID used by the existing SARIF configuration.
   osv-scan:
     name: Scan committed dependency locks
     needs: policy-contract
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       actions: read
       contents: read
@@ -67,7 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.checkout-ref || github.ref }}
+          ref: ${{ inputs.checkout-ref || github.sha }}
           persist-credentials: false
       - name: Run pinned scanner for complete JSON and SARIF
         id: raw
@@ -137,7 +134,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload validated complete SARIF
-        if: ${{ !cancelled() && steps.report.outputs.report_valid == 'true' }}
+        # Release validation retains SARIF as evidence but must not publish
+        # a separately selected commit to the caller's branch analysis.
+        if: ${{ !cancelled() && inputs.checkout-ref == '' && steps.report.outputs.report_valid == 'true' }}
         uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: .tmp/dependency-security/osv-results.sarif

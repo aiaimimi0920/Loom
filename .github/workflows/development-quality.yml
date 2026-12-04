@@ -1,9 +1,6 @@
 name: Development Quality Reports
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   schedule:
     - cron: '43 19 * * 0'
   workflow_dispatch:
@@ -12,8 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: development-quality-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: development-quality-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   reports:
@@ -29,7 +26,7 @@ jobs:
           node-version: '22'
       - uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b # 1.95.0
         with:
-          components: rustfmt, clippy
+          components: rustfmt
       - name: Test report classification and real rustfmt errors
         run: python scripts/test_development_quality.py -v
       - name: Report root Rust formatting

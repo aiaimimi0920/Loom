@@ -7,6 +7,29 @@ const test = require("node:test");
 
 const publication = require("../../.github/scripts/release-publication.cjs");
 const recovery = require("../../.github/scripts/release-recovery.cjs");
+const sourceCommit = "a".repeat(40);
+const tagObject = "b".repeat(40);
+
+function gitRef(sha = sourceCommit, type = "commit") {
+  return {
+    getRef: async ({ ref }) => {
+      assert.equal(ref, "tags/V1.2.3");
+      return { data: { ref: `refs/${ref}`, object: { sha, type } } };
+    },
+    getTag: async ({ tag_sha }) => {
+      assert.equal(tag_sha, tagObject);
+      return { data: { object: { sha: sourceCommit, type: "commit" } } };
+    },
+  };
+}
+
+test("release resolution binds both lightweight and annotated tags to the workflow event", async () => {
+  for (const [object, type] of [[sourceCommit, "commit"], [tagObject, "tag"]]) {
+    const args = { github: { rest: { git: gitRef(object, type) } }, tag: "V1.2.3" };
+    assert.equal(await publication.resolveReleaseTag({ ...args, eventSha: object }), sourceCommit);
+    await assert.rejects(publication.resolveReleaseTag({ ...args, eventSha: "c".repeat(40) }), /differs from the workflow event/);
+  }
+});
 
 test("automatic release trigger accepts only canonical numeric version tags", () => {
   const workflow = fs.readFileSync(path.join(__dirname, "../../.github/workflows/release-tag.yml"), "utf8");
@@ -79,6 +102,7 @@ test("release asset contract rejects missing, extra, size, and digest drift", as
   await assert.rejects(publication.compareAssets(expected, [...actual, { name: "extra.bin", size: 1 }]), /unexpected=/);
   await assert.rejects(publication.compareAssets(expected, actual.map((item, index) => index ? item : { ...item, size: item.size + 1 })), /size mismatch/);
   await assert.rejects(publication.compareAssets(expected, actual.map((item, index) => index ? item : { ...item, digest: "sha256:bad" })), /digest mismatch/);
+  await assert.rejects(publication.compareAssets(expected, actual.map((item, index) => index ? item : { ...item, digest: undefined })), /digest missing/);
   fs.unlinkSync(expected.at(-1).path);
   assert.throws(() => publication.collectExpectedAssets(root, "V1.2.3"), /Expected release asset is missing/);
   fs.rmSync(root, { recursive: true, force: true });
@@ -102,14 +126,22 @@ test("verified draft publishes only after exact asset comparison", async () => {
   const expected = publication.collectExpectedAssets(root, "V1.2.3");
   let published = false;
   const github = {
-    paginate: async () => expected.map((item, id) => ({ id, name: item.name, size: item.bytes })),
-    rest: { repos: {
+    paginate: async () => expected.map((item, id) => ({
+      id, name: item.name, size: item.bytes,
+      digest: `sha256:${crypto.createHash("sha256").update(fs.readFileSync(item.path)).digest("hex")}`,
+    })),
+    rest: { git: gitRef(), repos: {
       getRelease: async () => ({ data: { draft: true, tag_name: "V1.2.3" } }),
       listReleaseAssets() {},
       updateRelease: async ({ draft }) => { published = draft === false; },
     } },
   };
-  await publication.publishVerifiedDraft({ github, owner: "owner", repo: "repo", releaseId: "42", tag: "V1.2.3", packageDirectory: root });
+  const args = { github, owner: "owner", repo: "repo", releaseId: "42", tag: "V1.2.3", sourceCommit, packageDirectory: root };
+  github.rest.git = gitRef("c".repeat(40));
+  await assert.rejects(publication.publishVerifiedDraft(args), /tag moved/);
+  assert.equal(published, false);
+  github.rest.git = gitRef();
+  await publication.publishVerifiedDraft(args);
   assert.equal(published, true);
   fs.rmSync(root, { recursive: true, force: true });
 });

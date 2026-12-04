@@ -98,9 +98,9 @@ function Get-LoomCatalog {
                 -LogName "build-01.log"
             $desktopDepsCommand
             New-CommandSpec -Executable "cmd.exe" `
-                -Arguments @("/d", "/c", "npm run tauri build -- --no-bundle") `
+                -Arguments @("/d", "/c", "npm run tauri build -- --no-bundle -- --locked") `
                 -WorkingDirectory $desktopDir `
-                -Display "npm run tauri build -- --no-bundle" `
+                -Display "npm run tauri build -- --no-bundle -- --locked" `
                 -LogName "build-03.log"
         )
     }

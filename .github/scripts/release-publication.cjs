@@ -3,9 +3,30 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 function assertTag(tag) {
-  if (!/^V\d+\.\d+\.\d+$/.test(tag)) {
+  if (typeof tag !== "string" || !/^V\d+\.\d+\.\d+$/.test(tag) || tag !== tag.trim()) {
     throw new Error(`Release tag must match Vx.y.z: ${tag}`);
   }
+}
+
+async function resolveReleaseTag({ github, owner, repo, tag, eventSha }) {
+  assertTag(tag);
+  const { data: ref } = await github.rest.git.getRef({ owner, repo, ref: `tags/${tag}` });
+  if (ref.ref !== `refs/tags/${tag}`) throw new Error("Release ref is not the requested tag.");
+  let object = ref.object;
+  const tagSha = object?.sha;
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (typeof object?.sha !== "string" || !/^[0-9a-f]{40}$/.test(object.sha)) break;
+    if (object.type === "commit") {
+      if (eventSha !== undefined && eventSha !== tagSha && eventSha !== object.sha) {
+        throw new Error("Release tag differs from the workflow event commit.");
+      }
+      return object.sha;
+    }
+    if (object.type !== "tag") break;
+    const { data } = await github.rest.git.getTag({ owner, repo, tag_sha: object.sha });
+    object = data.object;
+  }
+  throw new Error("Release tag must resolve to a commit.");
 }
 
 function fileRecord(filePath) {
@@ -66,12 +87,9 @@ async function compareAssets(expected, actual) {
     if (Number(asset.size) !== record.bytes) {
       throw new Error(`GitHub draft asset size mismatch: ${record.name}`);
     }
-    if (asset.digest) {
-      const sha256 = await sha256File(record.path);
-      if (asset.digest !== `sha256:${sha256}`) {
-        throw new Error(`GitHub draft asset digest mismatch: ${record.name}`);
-      }
-    }
+    const sha256 = await sha256File(record.path);
+    if (!asset.digest) throw new Error(`GitHub draft asset digest missing: ${record.name}`);
+    if (asset.digest !== `sha256:${sha256}`) throw new Error(`GitHub draft asset digest mismatch: ${record.name}`);
   }
 }
 
@@ -85,7 +103,7 @@ async function assertReleaseAbsent({ github, owner, repo, tag }) {
   }
 }
 
-async function publishVerifiedDraft({ github, owner, repo, releaseId, tag, packageDirectory }) {
+async function publishVerifiedDraft({ github, owner, repo, releaseId, tag, sourceCommit, packageDirectory }) {
   assertTag(tag);
   const id = Number(releaseId);
   if (!Number.isSafeInteger(id) || id <= 0) {
@@ -102,6 +120,9 @@ async function publishVerifiedDraft({ github, owner, repo, releaseId, tag, packa
     per_page: 100,
   });
   await compareAssets(collectExpectedAssets(packageDirectory, tag), actual);
+  if (await resolveReleaseTag({ github, owner, repo, tag }) !== sourceCommit) {
+    throw new Error("Release tag moved after dependency scan and build.");
+  }
   return github.rest.repos.updateRelease({
     owner,
     repo,
@@ -126,4 +147,5 @@ module.exports = {
   compareAssets,
   deleteFailedDraft,
   publishVerifiedDraft,
+  resolveReleaseTag,
 };
