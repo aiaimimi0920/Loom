@@ -1,7 +1,9 @@
 import { createRoot } from "react-dom/client";
+import { mockIPC } from "@tauri-apps/api/mocks";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
-import { SettingsCategoryTabs, SettingsNavigationProvider } from "../src/components/settings/SettingsNavigation";
+import { SettingsAppSwitcher, SettingsNavigationProvider, SettingsSubheaderBar } from "../src/components/settings/SettingsNavigation";
 import { SettingsPanel } from "../src/components/settings/SettingsPanel";
+import { setLanguage } from "../src/i18n/index";
 import { setNativeDisplayVisible } from "../src/services/displayPolling";
 import { DEFAULT_LOOM_SETTINGS, type LoomSettings, type LoomSnapshot } from "../src/services/loomApi";
 
@@ -40,7 +42,7 @@ function render(baseUrl: string, connectionState: LoomSnapshot["connectionState"
   const snapshot: LoomSnapshot = { baseUrl, connectionState, tools: [], capabilities: [], workflows: [],
     pythonArts: [], mcpServers: [], hookBridge: null, error: null, health: null, status: null, checkedAt: "",
     settings: { root: "", tea: "", hook: "", talk: "" } };
-  root.render(<LoomUiProvider><SettingsNavigationProvider><SettingsCategoryTabs/><SettingsPanel snapshot={snapshot}/></SettingsNavigationProvider></LoomUiProvider>);
+  root.render(<LoomUiProvider><SettingsNavigationProvider><SettingsAppSwitcher/><SettingsSubheaderBar/><SettingsPanel snapshot={snapshot}/></SettingsNavigationProvider></LoomUiProvider>);
 }
 const tray = () => document.querySelector<HTMLInputElement>('[data-setting-id="loom-tray"] input');
 const retry = () => document.querySelector<HTMLButtonElement>('[role="alert"] button');
@@ -97,6 +99,30 @@ async function run() {
   tray()!.click();
   await pause(450);
   requireThat(!tray()?.checked && writes.length === 2, "offline change was persisted remotely");
+
+  // The watermark form is desktop-only and only renders after a successful native read.
+  mockIPC(command => {
+    if (command !== "read_otter_watermark") throw Error(`Unexpected IPC: ${command}`);
+    return {
+      revision: null,
+      mark: { enabled: false, pattern: "Otter", position: 4, angle: -30, step: [240, 144], size: 32, rgb: 0xffffff, opacity: 65 },
+    };
+  });
+  Reflect.set(globalThis, "isTauri", true);
+  tab("Otter")!.click();
+  const watermark = () => document.querySelector<HTMLElement>('[data-setting-id="otter-watermark"]');
+  await until(() => !!watermark()?.querySelector('input[type="color"]'), "Otter desktop watermark form did not render");
+  const expectedTokens = ["{date}", "{time}", "{timestamp}", "{width}", "{height}", "{sourceApp}"].join(" ");
+  const hint = () => watermark()?.querySelector("small")?.textContent ?? "";
+  const tokens = () => (hint().match(/\{[^}]+\}/g) ?? []).join(" ");
+  requireThat(tokens() === expectedTokens, "English watermark help lost its literal variables");
+  const englishHint = hint();
+  setLanguage("zh-Hans");
+  await until(() => !!hint() && hint() !== englishHint, "Chinese watermark help did not render");
+  requireThat(tokens() === expectedTokens, "Chinese watermark help lost its literal variables");
+  tab("Loom")!.click();
+  await until(() => !!tray()?.getClientRects().length, "Loom settings did not recover after visiting Otter");
 }
+window.addEventListener("error", event => finish(String(event.error ?? event.message)));
 run().then(() => finish("PASS"), e => finish(String(e)));
 function finish(result: string) { void network("/result", { method: "POST", body: result }); }
