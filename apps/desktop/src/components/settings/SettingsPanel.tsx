@@ -54,20 +54,13 @@ export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
     onUpdateGlobalGeneral: updateOtterGeneralDraft,
   });
 
-  // Sync any edited shortcutPolicy-backed action to the targeted Otter device(s) as well.
-  const prevShortcutsRef = draft.shortcuts;
-  useEffect(() => {
+  // Only an explicit edit may send a policy request. Hydration, polling and target changes are reads.
+  const applyOtterShortcut = (sourceId: string, keys: string) => {
     if (!online || !settingsReady || activeSettingsApp !== "hook") return;
-    for (const item of OTTER_UNIFIED_SHORTCUTS) {
-      if (!item.sourceId || !item.policyAction) continue;
-      const entry = prevShortcutsRef[item.sourceId];
-      if (!entry) continue;
-      const defaultJoined = item.keys.join(" / ");
-      if (entry.keys.trim() !== defaultJoined) {
-        void otterTargetState.syncPolicyActionChord(item.policyAction, parseChordFromKeyString(entry.keys));
-      }
-    }
-  }, [activeSettingsApp, online, settingsReady, otterTargetState.syncPolicyActionChord, prevShortcutsRef]);
+    const action = OTTER_UNIFIED_SHORTCUTS.find((item) => item.sourceId === sourceId && item.policyAction)?.policyAction;
+    const chord = parseChordFromKeyString(keys);
+    if (action && chord) void otterTargetState.syncPolicyActionChord(action, chord);
+  };
 
   const locked = connectionSwitching || !settingsReady;
   const navigationLocked = connectionSwitching || (!settingsReady && settingsLoadError === null);
@@ -173,7 +166,7 @@ export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
           </fieldset>
         </TabPanel>
       </section>
-      <ShortcutEditDialog controller={controller} />
+      <ShortcutEditDialog controller={controller} onApplied={applyOtterShortcut} />
       <QuickBindingDialog controller={controller} />
     </>
   );

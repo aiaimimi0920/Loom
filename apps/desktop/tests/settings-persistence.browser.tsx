@@ -1,11 +1,13 @@
 import { createRoot } from "react-dom/client";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
+import { appToastSubscribers, type AppToastEntry } from "../src/components/feedback/AppFeedback";
 import { SettingsAppSwitcher, SettingsNavigationProvider, SettingsSubheaderBar } from "../src/components/settings/SettingsNavigation";
 import { SettingsPanel } from "../src/components/settings/SettingsPanel";
 import { setLanguage } from "../src/i18n/index";
 import { setNativeDisplayVisible } from "../src/services/displayPolling";
 import { DEFAULT_LOOM_SETTINGS, type LoomSettings, type LoomSnapshot } from "../src/services/loomApi";
+import type { Policy } from "../src/services/loomApi/shortcutPolicy";
 
 const network = window.fetch.bind(window);
 const stored = structuredClone(DEFAULT_LOOM_SETTINGS);
@@ -17,11 +19,40 @@ stored.hook_cache.recycle_bin_max_entries = 23;
 const writes: Array<{ url: string; settings: LoomSettings }> = [];
 let mode: "ok" | "unavailable" | "incomplete" = "ok";
 let reads = 0, paths = 0, shortcutReads = 0;
+const policyWrites: Array<{ url: string; policy: Policy }> = [];
+const toasts: AppToastEntry[] = [];
+appToastSubscribers.add((toast) => toasts.push(toast));
+let acceptLocaleRequest = false, rejectPolicyRequest = false, localeRequests = 0;
+const shortcutDevices = ["a", "b"].map((id) => ({
+  id, name: `Otter ${id}`, kind: "computer", address: `otter://${id}`,
+  approval: "approved", createdAt: 1,
+  locale: { active: true, receiverGeneration: `fixture-${id}`, revision: 1, language: "en",
+    supportedLanguages: ["en", "zh-Hans"], reportedAt: 1, request: null },
+  shortcuts: {
+    protocol: "neuro.otter.shortcuts.v1", active: true, receiverGeneration: `fixture-${id}`,
+    revision: 1, policy: { bindings: [], fullscreen: { enabled: true, scope: "games_only" } },
+    enabled: true, suppressed: false, registered: Array(6).fill(true), request: null,
+  },
+}));
 const reply = (value: unknown, status = 200) => Response.json(value, { status });
 window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes("/v1/")) return network(input, init);
   if (url.endsWith("/v1/runtime/app-paths")) { ++paths; return reply({}, 503); }
+  if (url === "/c/v1/devices") return reply({ devices: shortcutDevices, pending: [], connectedClients: 2 });
+  if (url === "/c/v1/devices/b/locale-requests") {
+    ++localeRequests;
+    if (!acceptLocaleRequest) return reply({}, 409);
+    return reply({ locale: { ...shortcutDevices[1].locale,
+      request: { ...JSON.parse(String(init?.body)), status: "pending", validForMs: 15000, expiresAt: 15001 } } }, 202);
+  }
+  if (url.startsWith("/c/v1/devices/") && url.endsWith("/shortcut-requests")) {
+    const body = JSON.parse(String(init?.body));
+    policyWrites.push({ url, policy: body.policy });
+    return rejectPolicyRequest
+      ? reply({ requestId: body.requestId, status: "conflict" })
+      : reply({ requestId: body.requestId, status: "pending" }, 202);
+  }
   if (url.endsWith("/v1/settings/shortcuts")) { ++shortcutReads; return reply({ shortcuts: Object.values(stored.shortcuts) }); }
   if (url.endsWith("/v1/settings")) {
     if (init?.method === "PUT") {
@@ -99,6 +130,65 @@ async function run() {
   tray()!.click();
   await pause(450);
   requireThat(!tray()?.checked && writes.length === 2, "offline change was persisted remotely");
+
+  stored.shortcuts = { ...DEFAULT_LOOM_SETTINGS.shortcuts, capture: { ...DEFAULT_LOOM_SETTINGS.shortcuts.capture, keys: "Ctrl+F9" } };
+  render("/c");
+  await until(() => !!tray()?.matches(":enabled"), "shortcut test could not load settings");
+  tab("Otter")!.click();
+  const targets = () => document.querySelector<HTMLSelectElement>(".settings-otter-target-select");
+  await until(() => targets()?.options.length === 3, "shortcut device list did not load");
+  tab("Shortcuts")!.click();
+  targets()!.value = "b";
+  targets()!.dispatchEvent(new Event("change", { bubbles: true }));
+  await pause(250);
+  requireThat(policyWrites.length === 0, "opening or retargeting Settings submitted a saved shortcut to Otter");
+  const editCapture = () => document.querySelector<HTMLButtonElement>(".otter-shortcut-cell button");
+  await until(() => !!editCapture(), "capture shortcut editor did not appear");
+  editCapture()!.click();
+  const capture = () => document.querySelector<HTMLButtonElement>('[role="dialog"] .shortcut-capture-field');
+  await until(() => !!capture(), "shortcut editor did not open");
+  capture()!.dispatchEvent(new KeyboardEvent("keydown", { key: "F8", ctrlKey: true, bubbles: true, cancelable: true }));
+  const apply = () => document.querySelector<HTMLButtonElement>('[role="dialog"] .shortcut-edit-dialog__footer button:last-child');
+  await until(() => !!apply()?.matches(":enabled"), "valid shortcut could not be applied");
+  apply()!.click();
+  await until(() => policyWrites.length > 0, "explicit shortcut edit did not reach Otter");
+  await pause(300);
+  const submitted = policyWrites[0];
+  requireThat(policyWrites.length === 1 && submitted.url === "/c/v1/devices/b/shortcut-requests"
+    && submitted.policy.bindings.some(({ action, chord }) => action === "capture.region" && chord?.key === 119 && chord.modifiers === 2),
+    "explicit shortcut edit did not submit exactly one request to the selected device");
+  tab("General")!.click();
+  const displayLanguage = () => document.querySelector<HTMLSelectElement>('[data-setting-id="otter-language"] select');
+  await until(() => !!displayLanguage()?.matches(":enabled"), "Otter language selector did not load");
+  toasts.length = 0;
+  const requestLanguage = () => {
+    displayLanguage()!.value = "zh-Hans";
+    displayLanguage()!.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  requestLanguage();
+  await until(() => toasts.length > 0, "rejected language change had no feedback");
+  requireThat(localeRequests === 1 && toasts[0].level === "warning" && displayLanguage()?.value === "en",
+    "rejected language change appeared to be applied");
+  acceptLocaleRequest = true;
+  toasts.length = 0;
+  requestLanguage();
+  await until(() => toasts.length > 0, "queued language change had no feedback");
+  requireThat(localeRequests === 2 && toasts[0].level === "info" && !toasts[0].text.includes("Applied")
+    && displayLanguage()?.value === "en", "queued language change appeared to be applied");
+  rejectPolicyRequest = true;
+  toasts.length = 0;
+  const dnd = document.querySelector<HTMLSelectElement>('[data-setting-id="otter-dnd"] select')!;
+  dnd.value = "off";
+  dnd.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(() => toasts.length > 0, "conflicting fullscreen policy had no feedback");
+  requireThat(policyWrites.length === 2 && toasts[0].level === "warning" && dnd.value === "games",
+    "conflicting fullscreen policy appeared to be applied");
+  targets()!.value = "all";
+  targets()!.dispatchEvent(new Event("change", { bubbles: true }));
+  tab("Loom")!.click();
+  tab("General")!.click();
+  render("/b", "offline");
+  await until(() => !!tray()?.matches(":enabled"), "settings did not reset after the shortcut fixture");
 
   // The watermark form is desktop-only and only renders after a successful native read.
   mockIPC(command => {

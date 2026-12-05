@@ -1,10 +1,10 @@
 // Synchronizes Otter target-device selection ("all" or per-device) with language, general preferences, full-screen DND, and device shortcut policies.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { parsePersistedDisplayLanguage, uiFormat, uiText } from "../../i18n/index.ts";
+import { parsePersistedDisplayLanguage, uiText } from "../../i18n/index.ts";
 import { listManagedDevices } from "../../services/loomApi/otter.ts";
 import { listOtterLocaleDevices, requestOtterLocale } from "../../services/loomApi/otterLocale.ts";
 import type { LoomManagedDevice } from "../../services/loomApi/otterTypes.ts";
-import { parseView, validPolicy, type Action, type Policy, type View } from "../../services/loomApi/shortcutPolicy.ts";
+import { parseView, validPolicy, validReceipt, type Action, type Policy, type View } from "../../services/loomApi/shortcutPolicy.ts";
 import { postJson } from "../../services/loomApi/transport.ts";
 import { selectCanonicalOtterLocaleDevices } from "../../services/managedDeviceGroups.ts";
 import { randomId } from "../../services/randomId.ts";
@@ -27,7 +27,16 @@ interface LocalDeviceGeneralOverride {
   theme?: string;
   closeToTray?: boolean;
   dnd?: FullscreenDndMode;
-  language?: string;
+}
+
+function notifyRequests(results: readonly PromiseSettledResult<boolean>[]) {
+  const confirmed = results.filter((result) => result.status === "fulfilled" && result.value).length;
+  pushAppToast({
+    level: confirmed > 0 && confirmed === results.length ? "info" : "warning",
+    text: uiText(confirmed === 0 ? "settings.otterTarget.requestUnconfirmedToast"
+      : confirmed < results.length ? "settings.otterTarget.requestPartialToast"
+      : "settings.otterTarget.requestSubmittedToast"),
+  });
 }
 
 function readLocalOverrides(): Record<string, LocalDeviceGeneralOverride> {
@@ -153,15 +162,6 @@ export function useOtterTargetSettings({
   const primaryTarget = targetDevices[0] ?? devices[0];
   const deviceOverride = otterTarget !== "all" ? overrides[otterTarget] : overrides.__all__;
 
-  const notifyApplied = useCallback(() => {
-    if (otterTarget === "all") {
-      pushAppToast({ level: "info", text: uiText("settings.otterTarget.appliedAllToast") });
-      return;
-    }
-    const name = devices.find((d) => d.id === otterTarget)?.name ?? otterTarget;
-    pushAppToast({ level: "info", text: uiFormat("settings.otterTarget.appliedDeviceToast", { device: name }) });
-  }, [devices, otterTarget]);
-
   const saveOverridePatch = useCallback(
     (patch: LocalDeviceGeneralOverride) => {
       setOverrides((current) => {
@@ -182,7 +182,7 @@ export function useOtterTargetSettings({
   );
 
   const currentLanguage = parsePersistedDisplayLanguage(
-    primaryTarget?.localeDevice?.locale?.language ?? deviceOverride?.language ?? fallbackLanguage,
+    primaryTarget?.localeDevice?.locale?.language ?? fallbackLanguage,
   );
   const currentTheme = deviceOverride?.theme ?? hookTheme;
   const currentCloseToTray = deviceOverride?.closeToTray ?? hookCloseToTray;
@@ -192,31 +192,39 @@ export function useOtterTargetSettings({
 
   const changeLanguage = async (nextLang: string) => {
     const normalized = parsePersistedDisplayLanguage(nextLang);
-    saveOverridePatch({ language: normalized });
     if (!online || targetDevices.length === 0) {
-      notifyApplied();
+      notifyRequests([]);
       return;
     }
+    const version = epoch.current;
     setBusy(true);
     try {
-      await Promise.allSettled(
+      const results = await Promise.allSettled(
         targetDevices.map(async (dev) => {
           const locale = dev.localeDevice?.locale;
-          if (!locale?.active) return;
+          if (!locale?.active) return false;
           const wireLang =
             locale.supportedLanguages.find((candidate) => parsePersistedDisplayLanguage(candidate) === normalized) ??
             normalized;
-          if (wireLang === locale.language || !locale.supportedLanguages.includes(wireLang)) return;
-          await requestOtterLocale(baseUrl, dev.id, {
+          if (wireLang === locale.language) return true;
+          if (!locale.supportedLanguages.includes(wireLang)) return false;
+          const request = {
             requestId: randomId(),
             receiverGeneration: locale.receiverGeneration,
             expectedRevision: locale.revision,
             language: wireLang,
-          });
+          };
+          const { request: receipt } = await requestOtterLocale(baseUrl, dev.id, request);
+          return receipt?.requestId === request.requestId
+            && receipt.receiverGeneration === request.receiverGeneration
+            && receipt.expectedRevision === request.expectedRevision
+            && receipt.language === request.language
+            && (receipt.status === "pending" || receipt.status === "applied");
         }),
       );
+      if (version !== epoch.current) return;
       await refreshDevices();
-      notifyApplied();
+      if (version === epoch.current) notifyRequests(results);
     } finally {
       setBusy(false);
     }
@@ -227,7 +235,7 @@ export function useOtterTargetSettings({
     if (otterTarget === "all" || devices.length <= 1) {
       onUpdateGlobalGeneral({ theme });
     }
-    notifyApplied();
+    pushAppToast({ level: "info", text: uiText("settings.otterTarget.localPreferenceToast") });
   };
 
   const changeCloseToTray = (closeToTray: boolean) => {
@@ -235,38 +243,42 @@ export function useOtterTargetSettings({
     if (otterTarget === "all" || devices.length <= 1) {
       onUpdateGlobalGeneral({ closeToTray });
     }
-    notifyApplied();
+    pushAppToast({ level: "info", text: uiText("settings.otterTarget.localPreferenceToast") });
   };
 
   const dispatchShortcutPolicyMutation = useCallback(
     async (mutate: (policy: Policy) => Policy) => {
-      if (!online || targetDevices.length === 0) return;
-      await Promise.allSettled(
+      if (!online || targetDevices.length === 0) return [];
+      const results = await Promise.allSettled(
         targetDevices.map(async (dev) => {
           const view = dev.shortcutView;
-          if (!view?.active) return;
+          if (!view?.active) return false;
           const nextPolicy = mutate(view.policy);
-          if (!validPolicy(nextPolicy)) return;
-          await postJson<unknown>(baseUrl, `/v1/devices/${encodeURIComponent(dev.id)}/shortcut-requests`, {
-            requestId: randomId(),
+          if (!validPolicy(nextPolicy)) return false;
+          const requestId = randomId();
+          const receipt = await postJson<unknown>(baseUrl, `/v1/devices/${encodeURIComponent(dev.id)}/shortcut-requests`, {
+            requestId,
             receiverGeneration: view.receiverGeneration,
             expectedRevision: view.revision,
             policy: nextPolicy,
           });
+          return validReceipt(receipt) && receipt.requestId === requestId
+            && (receipt.status === "pending" || receipt.status === "applied");
         }),
       );
       await refreshDevices();
+      return results;
     },
     [baseUrl, online, refreshDevices, targetDevices],
   );
 
   const changeFullscreenDnd = async (mode: FullscreenDndMode) => {
-    saveOverridePatch({ dnd: mode });
-    await dispatchShortcutPolicyMutation((policy) => ({
+    const version = epoch.current;
+    const results = await dispatchShortcutPolicyMutation((policy) => ({
       ...policy,
       fullscreen: fullscreenPolicyFromDndMode(mode),
     }));
-    notifyApplied();
+    if (version === epoch.current) notifyRequests(results);
   };
 
   const syncPolicyActionChord = useCallback(

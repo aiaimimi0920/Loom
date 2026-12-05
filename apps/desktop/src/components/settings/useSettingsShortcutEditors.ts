@@ -162,6 +162,7 @@ export function useSettingsShortcutEditors({
       level: "info",
       text: tf("settings.shortcuts.shortcutUpdatedToast", { label: shortcutEditor.item.label }),
     });
+    return { sourceId: shortcutEditor.item.sourceId, keys };
   };
 
   const openQuickBindingEditor = (binding?: LoomSettings["quick_bindings"][number]) => {

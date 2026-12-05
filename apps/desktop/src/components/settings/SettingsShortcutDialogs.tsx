@@ -18,7 +18,13 @@ function captureEscape(event: KeyboardEvent) {
     event.preventDefault();
 }
 
-export function ShortcutEditDialog({ controller }: { controller: Controller }) {
+export function ShortcutEditDialog({
+  controller,
+  onApplied,
+}: {
+  controller: Controller;
+  onApplied: (sourceId: string, keys: string) => void;
+}) {
   const { t } = useUiText();
   const { shortcutEditor, setShortcutEditor, shortcutEditorConflict, applyShortcutEditor, handleShortcutCapture } =
     controller;
@@ -77,7 +83,10 @@ export function ShortcutEditDialog({ controller }: { controller: Controller }) {
               compact
               variant="primary"
               disabled={!shortcutEditor.keys.some((keys) => keys.trim()) || Boolean(shortcutEditorConflict)}
-              onClick={applyShortcutEditor}
+              onClick={() => {
+                const applied = applyShortcutEditor();
+                if (applied) onApplied(applied.sourceId, applied.keys);
+              }}
             >
               {t("settings.shortcuts.apply")}
             </Button>
