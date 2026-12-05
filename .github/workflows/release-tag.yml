@@ -1,4 +1,5 @@
 name: Release Tag
+run-name: ${{ (github.event_name == 'push' || inputs.tag != '') && 'Publish Loom release' || 'Validate Loom release inputs (no publication)' }}
 
 on:
   push:

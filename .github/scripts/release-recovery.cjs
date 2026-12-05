@@ -91,6 +91,12 @@ async function closeRecoveredIssue(github, owner, repo, title, run) {
 
 async function run({ github, context, core }) {
   const eventRun = context.payload.workflow_run;
+  // Also guard invocations from an older recovery workflow checking out this script.
+  if (eventRun.event !== "push" &&
+      !(eventRun.event === "workflow_dispatch" && eventRun.display_title === "Publish Loom release")) {
+    core.info(`No publication recovery for Release Tag run ${eventRun.id}.`);
+    return;
+  }
   const { owner, repo } = context.repo;
   const title = `[release-recovery] run ${eventRun.id}`;
   if (eventRun.conclusion === "success") {

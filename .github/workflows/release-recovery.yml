@@ -7,10 +7,7 @@ on:
     types:
       - completed
 
-permissions:
-  actions: write
-  contents: read
-  issues: write
+permissions: {}
 
 concurrency:
   group: release-recovery-${{ github.event.workflow_run.id }}
@@ -19,7 +16,17 @@ concurrency:
 jobs:
   recover:
     name: Diagnose and recover release run
+    # The upstream workflow's tag-only push is always a publication attempt.
+    # Manual runs must explicitly identify publication before getting write permissions.
+    if: >-
+      github.event.workflow_run.event == 'push' ||
+      (github.event.workflow_run.event == 'workflow_dispatch' &&
+       github.event.workflow_run.display_title == 'Publish Loom release')
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      issues: write
     steps:
       # workflow_run has a write-capable token, so execute automation only from the trusted default branch.
       - name: Checkout trusted recovery code

@@ -190,3 +190,36 @@ test("release recovery retries only the first transient-boundary failure", () =>
   assert.equal(recovery.retryDecision({ conclusion: "failure", run_attempt: 1 }, buildJobs).retry, false);
   assert.equal(recovery.retryDecision({ conclusion: "timed_out", run_attempt: 1 }, jobs).retry, false);
 });
+
+test("release validation never opens or closes incidents and never reruns a job", async () => {
+  for (const conclusion of ["success", "failure", "cancelled"]) {
+    for (const display_title of ["Validate Loom release inputs (no publication)", "Release Tag"]) {
+      await recovery.run({
+        github: new Proxy({}, { get: (_, member) => assert.fail(`unexpected GitHub API access: ${String(member)}`) }),
+        context: {
+          repo: { owner: "fixture", repo: "fixture" },
+          payload: { workflow_run: { id: 17, event: "workflow_dispatch", display_title, conclusion } },
+        },
+        core: { info: () => {} },
+      });
+    }
+  }
+});
+
+test("tag pushes and explicit manual publication retain release incident handling", async () => {
+  for (const event of ["push", "workflow_dispatch"]) {
+    let queries = 0;
+    await recovery.run({
+      github: {
+        paginate: async () => { queries += 1; return []; },
+        rest: { issues: { listForRepo() {} } },
+      },
+      context: {
+        repo: { owner: "fixture", repo: "fixture" },
+        payload: { workflow_run: { id: 17, event, display_title: "Publish Loom release", conclusion: "success" } },
+      },
+      core: { info: () => {} },
+    });
+    assert.equal(queries, 1, event);
+  }
+});

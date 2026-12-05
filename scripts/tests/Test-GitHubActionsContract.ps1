@@ -230,6 +230,7 @@ Assert-Workflow -Name "windows-native-input.yml" -RequiredText @(
 
 Assert-Workflow -Name "release-tag.yml" -RequiredText @(
     'name: Release Tag',
+    'run-name: ${{ (github.event_name == ''push'' || inputs.tag != '''') && ''Publish Loom release'' || ''Validate Loom release inputs (no publication)'' }}',
     "tags:",
     "- 'V[0-9]+.[0-9]+.[0-9]+'",
     'workflow_dispatch:',
@@ -306,6 +307,10 @@ Assert-Workflow -Name "release-recovery.yml" -RequiredText @(
     'workflow_run:',
     '- Release Tag',
     '- completed',
+    'permissions: {}',
+    'github.event.workflow_run.event == ''push'' ||',
+    'github.event.workflow_run.event == ''workflow_dispatch'' &&',
+    'github.event.workflow_run.display_title == ''Publish Loom release''',
     'actions: write',
     'contents: read',
     'issues: write',
