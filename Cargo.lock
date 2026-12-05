@@ -1908,6 +1908,7 @@ dependencies = [
  "fs2",
  "image",
  "jsonwebtoken",
+ "libc",
  "loom_capability_runtime",
  "loom_configuration",
  "loom_core",

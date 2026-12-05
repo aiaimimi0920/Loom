@@ -1,4 +1,4 @@
-// Renders manifest-declared capability settings inside a compact modal dialog instead of an inline card accordion.
+// Renders manifest-declared capability settings and optional AI model binding inside a compact modal dialog.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Dialog, EmptyState, Field, Input, Notice, Select, Switch } from "@neuro/ui";
 import { uiText, useUiText } from "../../../i18n/index.ts";
@@ -9,7 +9,9 @@ import {
   type CapabilitySettingField,
   type CapabilitySettingsSnapshot,
 } from "../../../services/loomApi";
+import type { CapabilityModelBinding, ModelPackageGroups } from "../../../services/loomApi/aiModels";
 import { pushAppToast } from "../../feedback/AppFeedback";
+import { CapabilityModelSelector } from "./CapabilityModelSelector";
 
 const fieldDefault = (field: CapabilitySettingField): unknown => {
   if (field.payload.default !== undefined) return field.payload.default;
@@ -79,12 +81,22 @@ export function CapabilitySettingsEditor({
   plugin,
   baseUrl,
   disabled,
+  usesAi = false,
+  modelBinding,
+  modelGroups,
+  onChangeModel,
+  onConfigureAi,
   onClose,
   onRollback,
 }: {
   plugin: CapabilityPluginRecord | null;
   baseUrl: string;
   disabled: boolean;
+  usesAi?: boolean;
+  modelBinding?: CapabilityModelBinding | null;
+  modelGroups?: ModelPackageGroups;
+  onChangeModel?: (next: CapabilityModelBinding | null) => void;
+  onConfigureAi?: () => void;
   onClose: () => void;
   onRollback?: (plugin: CapabilityPluginRecord) => void;
 }) {
@@ -188,9 +200,21 @@ export function CapabilitySettingsEditor({
       }}
     >
       <div className="capability-plugin-settings__body">
+        {usesAi && modelGroups && onChangeModel ? (
+          <Field label={t("settings.ai.capability.modelLabel")}>
+            <CapabilityModelSelector
+              ariaLabel={`${plugin.name} ${t("settings.ai.capability.modelLabel")}`}
+              binding={modelBinding}
+              groups={modelGroups}
+              disabled={disabled || saving}
+              onChange={onChangeModel}
+              onConfigureAi={onConfigureAi}
+            />
+          </Field>
+        ) : null}
         {loading ? <Notice>{t("settings.capabilities.pluginSettings.loading")}</Notice> : null}
         {error ? <Notice tone="danger">{error}</Notice> : null}
-        {!loading && snapshot && editableFields.length === 0 ? (
+        {!loading && snapshot && editableFields.length === 0 && !usesAi ? (
           <EmptyState title={t("settings.capabilities.pluginSettings.empty")} compact />
         ) : null}
         {editableFields.map((field) => (

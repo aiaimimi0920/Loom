@@ -43,24 +43,19 @@ Implemented in [loom-plugin/capability/text-translation](https://github.com/aiai
 
 ### Broker modes and configuration
 
-Configure `LOOM_TRANSLATION_MODE` in `loom-daemon`:
-
-- `gateway`: sends `POST /v1/chat/completions` to the configured Global AI Gateway (`LOOM_GATEWAY_*`). `/v1/ai/*` is Loom's own management API, not this upstream path.
-- `local`: routes strictly to an IP-loopback OpenAI-compatible `/v1/chat/completions` endpoint; failures fail closed without sending OCR text to Gateway (`local` is the strict offline/privacy mode).
-- `auto`: validates a configured local origin and model before routing. Invalid configuration stops the request without uploading text. If no local service is configured, or the valid local call fails (up to 35 s), Gateway may be called once (up to 25 s). `auto` is not an offline privacy boundary.
-
-When `LOOM_TRANSLATION_MODE` is unset, Loom uses `auto` if `LOOM_LOCAL_TRANSLATION_BASE_URL` is configured and `gateway` otherwise. Explicit `local` or `gateway` choices in Otter override the daemon default, whereas Otter's default `auto` defers to the daemon's configured mode.
-
-```powershell
-$env:LOOM_TRANSLATION_MODE = "auto"
-$env:LOOM_LOCAL_TRANSLATION_BASE_URL = "http://127.0.0.1:11434"
-$env:LOOM_LOCAL_TRANSLATION_MODEL = "translation-local"
-# Optional daemon-held bearer token (never passed to the plugin process):
-$env:LOOM_LOCAL_TRANSLATION_TOKEN = "<optional-local-token>"
-```
+Open Loom **Settings → AI models** to select a default managed GGUF, external
+IP-loopback model, or network Gateway, or bind a specific model package directly
+on any `model-broker.v1` capability card in **Settings → Capabilities**. The
+host binds the verified `pluginId` at capability spawn so per-capability model
+selections apply without a package change, plugin self-assertion, or daemon
+restart. Explicit `local` or `gateway` choices in Otter still override the
+daemon default; Otter's default `auto` follows it, and global `local` mode
+never sends capability traffic to a network Gateway. See
+[Loom model routing](GATEWAY_INTEGRATION.md) for the legacy environment fallback
+and model installation.
 
 ### Local endpoint and paragraph grouping invariants
 
-- **Strict loopback origin**: `LOOM_LOCAL_TRANSLATION_BASE_URL` accepts only `http://` or `https://` literal IP loopback origins without paths, query strings, fragments, credentials, or system proxies. Local-only requests allow up to 60 s per paragraph within a shared 65 s command deadline.
+- **Strict loopback origin**: the external local backend accepts only `http://` or `https://` literal IP loopback origins without paths, query strings, fragments, credentials, or system proxies. Local-only requests allow up to 60 s per paragraph within a shared 65 s command deadline.
 - **Paragraph grouping & structured schema**: compatible OCR fragments are grouped into visual lines and paragraphs by font scale, sampled foreground/background colors, alignment, line spacing, list boundaries, and intervening regions (keeping columns, headings, timestamps, and stacked UI controls separate). Each paragraph issues one `response_format.json_schema` broker call keyed to its first source block ID; schemas with `$ref`, regexes, combinators, or missing/empty items are rejected without overwriting the original OCR attachment.
 - **Attachment preservation**: output `textBlocks` emit translated paragraphs whose union geometry, `sourceBlockIndices`, `originalText`, source dimensions, and attachment digest/revision map cleanly back to `ocr-text.v1`, rendered inside each paragraph box (`1.2em` line height, font size capped by original line typography). Translation model runtimes are installed independently rather than bundled into the base Loom installer.

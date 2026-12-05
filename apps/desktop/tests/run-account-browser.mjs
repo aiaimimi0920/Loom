@@ -16,8 +16,9 @@ const entry = new Map([
   ["settings", "./tests/settings-persistence.browser.tsx"],
   ["managed-settings", "./tests/managed-settings.browser.tsx"],
   ["frameworks", "./tests/framework-install.browser.tsx"],
+  ["ai-models", "./tests/ai-models.browser.tsx"],
 ]).get(suite);
-if (!entry) throw new Error("Expected browser suite: account, canvas, settings, managed-settings or frameworks");
+if (!entry) throw new Error("Expected browser suite: account, canvas, settings, managed-settings, frameworks or ai-models");
 const candidates = [process.env.CHROME_BIN, process.env.ProgramFiles && join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe"),
   process.env["ProgramFiles(x86)"] && join(process.env["ProgramFiles(x86)"], "Microsoft/Edge/Application/msedge.exe")].filter(Boolean);
 let executable;
@@ -36,7 +37,8 @@ try {
   } });
   await builder.build();
   if (suite === "managed-settings") daemon = await startSettingsDaemon(desktop, stage);
-  const result = Promise.withResolvers();
+  let resolveResult, rejectResult;
+  const result = { promise: new Promise((yes, no) => { resolveResult = yes; rejectResult = no; }), resolve: (v) => resolveResult(v), reject: (e) => rejectResult(e) };
   server = createServer(async (req, res) => {
     try {
       if (req.url === "/result" && req.method === "POST") {

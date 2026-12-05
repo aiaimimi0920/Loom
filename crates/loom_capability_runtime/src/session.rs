@@ -22,12 +22,14 @@ static REQUEST_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 pub(super) fn start_runtime(
     package: &CapabilityRuntimePackage,
+    provider: Option<std::sync::Arc<dyn crate::ModelCompletionProvider>>,
 ) -> HostResult<(RuntimeProcess, CapabilityContributions)> {
-    start_runtime_controlled(package, None)
+    start_runtime_controlled(package, provider, None)
 }
 
 fn start_runtime_controlled(
     package: &CapabilityRuntimePackage,
+    provider: Option<std::sync::Arc<dyn crate::ModelCompletionProvider>>,
     control: Option<&std::sync::Arc<crate::InvocationControl>>,
 ) -> HostResult<(RuntimeProcess, CapabilityContributions)> {
     if let Some(control) = control {
@@ -76,7 +78,12 @@ fn start_runtime_controlled(
         .permissions
         .iter()
         .any(|permission| permission == "loom.network.brokered")
-        .then(crate::model_broker::ModelBroker::start)
+        .then(|| {
+            crate::model_broker::ModelBroker::start_for_plugin(
+                Some(package.manifest.qualified_id()),
+                provider,
+            )
+        })
         .transpose()?;
     if let Some(broker) = &broker {
         broker.configure(&mut spec);
@@ -126,15 +133,16 @@ pub(super) fn ensure_process_controlled(
             "runtime restart backoff is active".to_owned(),
         ));
     }
-    let (process, contributions) = match start_runtime_controlled(&active.package, control) {
-        Ok(started) => started,
-        Err(error) => {
-            if !matches!(error, CapabilityHostError::Cancelled) {
-                record_failure(active);
+    let (process, contributions) =
+        match start_runtime_controlled(&active.package, active.model_provider.clone(), control) {
+            Ok(started) => started,
+            Err(error) => {
+                if !matches!(error, CapabilityHostError::Cancelled) {
+                    record_failure(active);
+                }
+                return Err(error);
             }
-            return Err(error);
-        }
-    };
+        };
     // Defence in depth: `effective_contributions` already checked this, but a
     // rejection here must still arm the restart backoff. Without it a runtime
     // that keeps announcing an over-broad contribution set is respawned (and

@@ -72,15 +72,24 @@ fn is_private_lan_ip(ip: IpAddr) -> bool {
 }
 
 pub(crate) fn parse_validated_origin(raw: &str) -> GatewayResult<(Url, GatewayOriginKind)> {
+    let raw = raw.trim();
     let base_url =
-        Url::parse(raw.trim()).map_err(|error| GatewayError::InvalidBaseUrl(error.to_string()))?;
+        Url::parse(raw).map_err(|error| GatewayError::InvalidBaseUrl(error.to_string()))?;
     if !matches!(base_url.scheme(), "http" | "https") {
         return Err(GatewayError::UnsupportedScheme);
     }
     if !base_url.username().is_empty() || base_url.password().is_some() {
         return Err(GatewayError::CredentialsInUrl);
     }
-    if base_url.path() != "" && base_url.path() != "/" {
+    let raw_authority = raw.split_once("://").map_or("", |(_, tail)| tail);
+    if raw_authority.is_empty()
+        || raw_authority.contains(['\\', '@', '\t', '\n', '\r'])
+        || raw_authority
+            .strip_suffix('/')
+            .unwrap_or(raw_authority)
+            .contains('/')
+        || base_url.path() != "/"
+    {
         return Err(GatewayError::InvalidBaseUrl(
             "base URL must be an origin without a path".to_owned(),
         ));

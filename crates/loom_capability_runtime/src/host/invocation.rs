@@ -121,6 +121,7 @@ impl CapabilityRuntimeHost {
         // released across the blocking call. The package is pinned to the one
         // the input was validated against.
         let package = Arc::clone(&active.package);
+        let model_provider = active.model_provider.clone();
         let on_demand = package
             .manifest
             .entrypoints
@@ -150,7 +151,14 @@ impl CapabilityRuntimeHost {
         // runtime reaped out from under a request that had only just started.
         active.last_used = Instant::now();
         drop(active);
+        let model_scope = InvocationModelScope::begin(
+            model_provider,
+            plugin_id.clone(),
+            &invocation.command_id,
+            &invocation.input,
+        );
         let response = process.call_controlled(message, timeout, control.cloned());
+        drop(model_scope);
         lock(&self.inflight)?.remove(&invocation.request_id);
         // Drop the last request sender before failed runtime teardown joins its writer thread.
         drop(process);
@@ -269,5 +277,35 @@ impl CapabilityRuntimeHost {
             process.terminate();
         }
         Ok(())
+    }
+}
+
+struct InvocationModelScope {
+    provider: Option<Arc<dyn crate::ModelCompletionProvider>>,
+    plugin_id: String,
+}
+
+impl InvocationModelScope {
+    fn begin(
+        provider: Option<Arc<dyn crate::ModelCompletionProvider>>,
+        plugin_id: String,
+        command_id: &str,
+        input: &Value,
+    ) -> Self {
+        if let Some(ref p) = provider {
+            p.begin_invocation(&plugin_id, command_id, input);
+        }
+        Self {
+            provider,
+            plugin_id,
+        }
+    }
+}
+
+impl Drop for InvocationModelScope {
+    fn drop(&mut self) {
+        if let Some(ref p) = self.provider {
+            p.end_invocation(&self.plugin_id);
+        }
     }
 }

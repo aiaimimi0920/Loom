@@ -204,7 +204,8 @@ impl LoomDaemon {
             .context("start Surface action executor")?,
         );
         surface_actions.recover_pending();
-        let capability_runtime = build_capability_runtime(&control_plane_root)?;
+        let capability_runtime =
+            build_capability_runtime_with_ai(&control_plane_root, Arc::clone(&ai_gateway))?;
         let capability_dispatch = Arc::new(CapabilityDispatchRegistry::with_core_commands(
             Arc::clone(&capability_runtime),
         ));
@@ -384,6 +385,9 @@ impl LoomDaemon {
                     ));
                 }
                 maintenance_runtime.local_art_tasks.prune();
+                if let Some(models) = maintenance_runtime.ai_gateway.model_center() {
+                    models.maintenance();
+                }
             })?;
         let mut interrupted = None;
         let serve_result: Result<()> = 'serve: loop {
@@ -481,6 +485,9 @@ impl LoomDaemon {
         // out, and a queued client may be one that never finishes sending.
         read_draining.store(true, Ordering::SeqCst);
         self.runtime.shutting_down.store(true, Ordering::Release);
+        if let Some(models) = self.runtime.ai_gateway.model_center() {
+            models.shutdown();
+        }
         let shutdown_result = executor
             .as_mut()
             .map(BoundedRequestExecutor::shutdown)

@@ -1,12 +1,27 @@
 // Capability runtime bootstrap and verified registry-to-process package resolution.
 type SharedCapabilityRuntime = Arc<CapabilityRuntimeHost>;
 
+#[cfg(all(test, any(not(feature = "scoped-tests"), feature = "test-cloud")))]
 fn build_capability_runtime(control_plane_root: &Path) -> Result<SharedCapabilityRuntime> {
-    let registry = loom_tool_registry::capability::CapabilityPluginRegistry::new(control_plane_root);
+    build_capability_runtime_with_ai(
+        control_plane_root,
+        build_ai_gateway(AiGatewayConfig::Unconfigured, Some(control_plane_root))?,
+    )
+}
+
+fn build_capability_runtime_with_ai(
+    control_plane_root: &Path,
+    ai_gateway: SharedAiGateway,
+) -> Result<SharedCapabilityRuntime> {
+    let registry =
+        loom_tool_registry::capability::CapabilityPluginRegistry::new(control_plane_root);
     registry
         .recover_capability_lifecycle()
         .context("recover Capability Plugin lifecycle")?;
-    let host = Arc::new(CapabilityRuntimeHost::new(RuntimeHostLimits::default()));
+    let host = Arc::new(
+        CapabilityRuntimeHost::new(RuntimeHostLimits::default())
+            .with_model_completion_provider(Arc::new(ai_models::BrokerProvider(ai_gateway))),
+    );
     for record in registry.list().context("list Capability Plugins")? {
         if !record.enabled_intent
             || record.status != loom_tool_registry::capability::CapabilityLifecycleStatus::Active
@@ -27,8 +42,8 @@ fn build_capability_runtime(control_plane_root: &Path) -> Result<SharedCapabilit
             registry.mark_faulted(&record.qualified_id)?;
             continue;
         };
-        let activation = runtime_package(&registry, &record.qualified_id, digest)
-            .and_then(|package| {
+        let activation =
+            runtime_package(&registry, &record.qualified_id, digest).and_then(|package| {
                 host.activate(package).map_err(|error| {
                     loom_tool_registry::capability::CapabilityInstallError::InvalidState(
                         error.to_string(),
@@ -56,9 +71,8 @@ fn runtime_package(
     loom_tool_registry::capability::CapabilityInstallError,
 > {
     let verified = registry.verify_installed_version(qualified_id, digest)?;
-    let grant_store = loom_tool_registry::capability::CapabilityGrantStore::new(
-        registry.control_plane_root(),
-    );
+    let grant_store =
+        loom_tool_registry::capability::CapabilityGrantStore::new(registry.control_plane_root());
     let granted_permissions = grant_store
         .list()?
         .into_iter()

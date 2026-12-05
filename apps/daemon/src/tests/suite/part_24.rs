@@ -6,6 +6,13 @@ fn daemon_rejects_unconfigured_ai_gateway_chat_cleanly() {
     let (shutdown_tx, shutdown_rx) = mpsc::channel();
     let server = thread::spawn(move || daemon.serve_until(shutdown_rx).expect("serve daemon"));
 
+    let configured = http_request(
+        address.port(),
+        "PUT",
+        "/v1/ai/routing",
+        Some(r#"{"mode":"gateway","local":{"source":"managed","model":null},"idleSeconds":300}"#),
+    );
+    assert!(configured.starts_with("HTTP/1.1 200 OK"));
     let response = http_request(
         address.port(),
         "POST",
@@ -18,6 +25,42 @@ fn daemon_rejects_unconfigured_ai_gateway_chat_cleanly() {
 
     shutdown_tx.send(()).expect("shutdown");
     server.join().expect("server thread");
+}
+
+#[test]
+fn daemon_model_management_requires_admin_and_persists_routing() {
+    let daemon = LoomDaemon::bind(DaemonConfig::localhost(0)).expect("bind daemon");
+    let port = daemon.local_addr().unwrap().port();
+    let (shutdown_tx, shutdown_rx) = mpsc::channel();
+    let server = thread::spawn(move || daemon.serve_until(shutdown_rx).expect("serve daemon"));
+    let routing = r#"{"mode":"local","local":{"source":"managed","model":null},"idleSeconds":300}"#;
+    for (method, path, body) in [
+        ("GET", "/v1/ai/routing", None),
+        ("PUT", "/v1/ai/routing", Some(routing)),
+        ("POST", "/v1/ai/local-models/download", Some("{}")),
+        ("POST", "/v1/ai/local-models/cancel", Some("{}")),
+        ("POST", "/v1/ai/local-models/delete", Some("{}")),
+        ("POST", "/v1/ai/runtime/stop", Some("{}")),
+        ("POST", "/v1/ai/test", Some(r#"{"mode":"local"}"#)),
+    ] {
+        assert!(http_request_without_auth(port, method, path, body).starts_with("HTTP/1.1 401"));
+    }
+    let saved = http_request(port, "PUT", "/v1/ai/routing", Some(routing));
+    assert!(saved.starts_with("HTTP/1.1 200"));
+    assert_eq!(response_json_body(&saved)["settings"]["mode"], "local");
+    let status = response_json_body(&http_request(port, "GET", "/v1/ai/status", None));
+    assert_eq!(status["routing"]["mode"], "local");
+    assert_eq!(status["routing"]["persisted"], true);
+    assert_eq!(status["routing"]["runtime"]["state"], "stopped");
+    assert!(status["routing"].get("models").is_none());
+    let test = http_request(port, "POST", "/v1/ai/test", Some(r#"{"mode":"local"}"#));
+    assert!(test.starts_with("HTTP/1.1 503"));
+    assert_eq!(
+        response_json_body(&test)["error"]["code"],
+        "ai_model_unavailable"
+    );
+    shutdown_tx.send(()).unwrap();
+    server.join().unwrap();
 }
 
 #[test]
@@ -40,7 +83,10 @@ fn daemon_accepts_root_contract_local_capability_invoke_fixture() {
     let invoke = response_json_body(&response);
     assert_eq!(invoke["requestId"], "loom-request-1");
     assert_eq!(invoke["status"], "succeeded");
-    assert_eq!(invoke["output"]["run"]["capability"], "loom.runtime.probe.v1");
+    assert_eq!(
+        invoke["output"]["run"]["capability"],
+        "loom.runtime.probe.v1"
+    );
     assert_eq!(invoke["output"]["run"]["input"]["label"], "release smoke");
     assert_eq!(
         invoke["output"]["run"]["input"]["constraints"][0],
@@ -106,7 +152,10 @@ fn daemon_returns_structured_errors_for_invalid_invoke_goal_and_missing_route() 
     );
     assert!(missing_goal.starts_with("HTTP/1.1 400 Bad Request"));
     let missing_goal_body = response_json_body(&missing_goal);
-    assert_eq!(missing_goal_body["requestId"], "loom-request-missing-prompt");
+    assert_eq!(
+        missing_goal_body["requestId"],
+        "loom-request-missing-prompt"
+    );
     assert_eq!(missing_goal_body["status"], "failed");
     assert_eq!(missing_goal_body["error"]["code"], "invalid_input");
     assert!(missing_goal_body["error"]["message"]

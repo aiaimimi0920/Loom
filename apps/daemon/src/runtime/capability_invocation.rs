@@ -50,10 +50,10 @@ fn invoke_ai_chat(
         }
     }
 
-    match ai_gateway.chat_completion(chat_payload) {
-        Ok(outcome) => {
+    match ai_models::chat(ai_gateway.as_ref(), chat_payload, None) {
+        Ok((outcome, source)) => {
             let gateway_meta = json!({
-                "source": "gateway",
+                "source": source,
                 "model": outcome.model,
                 "requestId": outcome.request_id,
             });
@@ -108,21 +108,29 @@ fn invoke_ai_chat(
                     "ai_gateway_not_configured",
                     "AI Gateway is not configured",
                 ),
-                AiGatewayRelayError::InvalidRequest(_) => (
-                    400,
-                    "invalid_input",
-                    "AI Gateway rejected the chat input",
-                ),
+                AiGatewayRelayError::InvalidRequest(_) => {
+                    (400, "invalid_input", "AI Gateway rejected the chat input")
+                }
+                AiGatewayRelayError::Local(ai_models::ModelError::Unavailable(message)) => {
+                    (503, "ai_model_unavailable", *message)
+                }
                 _ => (502, "ai_gateway_failed", "AI Gateway chat relay failed"),
             };
             let gateway_meta = json!({
                 "source": status_snapshot.mode,
                 "model": status_snapshot.model,
             });
+            let diagnostic = match &error {
+                AiGatewayRelayError::Upstream(loom_gateway::GatewayError::HttpStatus {
+                    status,
+                    ..
+                }) => format!("AI Gateway returned HTTP {status}"),
+                _ => public_message.to_owned(),
+            };
             let run_error = json!({
                 "code": code,
                 "message": public_message,
-                "diagnostic": truncate_diagnostic(error.to_string(), 512),
+                "diagnostic": diagnostic,
             });
             run["status"] = json!("failed");
             run["gateway"] = gateway_meta.clone();

@@ -32,6 +32,37 @@ pub(super) async fn get_loom_daemon_json(base_url: String, path: String) -> Resu
 }
 
 #[tauri::command]
+pub(super) async fn open_loom_models_folder() -> Result<(), String> {
+    run_blocking_command(|| {
+        let _guard = DAEMON_START_LOCK
+            .lock()
+            .map_err(|_| "Loom connection is unavailable")?;
+        if connection_store().load_profile()?.mode != loom_local_data::ConnectionMode::Local {
+            return Err("The models folder belongs to the Loom server.".into());
+        }
+        let root = desktop_control_plane_root();
+        fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        let path = root.join("models");
+        match fs::create_dir(&path) {
+            Ok(()) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (),
+            Err(error) => return Err(error.to_string()),
+        }
+        let meta = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
+        let canonical = path.canonicalize().map_err(|error| error.to_string())?;
+        if !meta.is_dir()
+            || file_io::metadata_is_windows_reparse(&meta)
+            || meta.file_type().is_symlink()
+            || !canonical.starts_with(root.canonicalize().map_err(|error| error.to_string())?)
+        {
+            return Err("Refusing to open an unsafe models folder.".into());
+        }
+        diagnostics::open_local_path(&path, false)
+    })
+    .await
+}
+
+#[tauri::command]
 pub(super) async fn put_loom_daemon_json(
     base_url: String,
     path: String,

@@ -196,9 +196,15 @@
 .settings-connection-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  padding: 10px 16px;
+  gap: 10px 12px;
+  padding: 10px 16px 12px;
   border-bottom: 1px solid var(--loom-theme-line);
+  background: color-mix(in srgb, var(--loom-theme-bg) 28%, var(--loom-theme-panel));
+}
+
+.settings-connection-fields .n-field-label {
+  font-size: 0.72rem;
+  color: var(--loom-theme-muted);
 }
 
 .settings-connection-token-row {

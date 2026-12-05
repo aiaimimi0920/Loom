@@ -2,10 +2,12 @@
 
 import { enSettingsCapabilities } from "./settingsCapabilities.ts";
 import { enSettingsCloud } from "./settingsCloud.ts";
+import { enSettingsAi } from "./settingsAi.ts";
 
 export const enSettings = {
   ...enSettingsCapabilities,
   ...enSettingsCloud,
+  ...enSettingsAi,
   "settings.builtin.title": "Global Shortcuts",
   "settings.builtin.action": "Action to bind",
   "settings.builtin.suppress": "Release capture shortcuts in full screen",
@@ -180,10 +182,17 @@ export const enSettings = {
   "settings.otterTarget.appliedDeviceToast": "Applied to { $device }",
   "settings.otterGeneral.fullscreenDndTitle": "Full-screen Do Not Disturb",
   "settings.watermark.title": "Export watermark · this PC",
-  "settings.watermark.scope": "Default for Otter Native exports on this PC only. Other devices are not changed.",
+  "settings.watermark.scope": "Default for Otter exports on this PC only",
   "settings.watermark.enabled": "Apply by default",
-  "settings.watermark.pattern": "Watermark text",
-  "settings.watermark.tokens": "Variables: {date}, {time}, {timestamp}, {width}, {height}, {sourceApp}. The source app is not available on all exports.",
+  "settings.watermark.pattern": "Template & placement",
+  "settings.watermark.styleLabel": "Appearance",
+  "settings.watermark.tileSpacingLabel": "Tile layout",
+  "settings.watermark.sizeShort": "Size",
+  "settings.watermark.opacityShort": "Opacity%",
+  "settings.watermark.angleShort": "Angle°",
+  "settings.watermark.stepXShort": "X gap",
+  "settings.watermark.stepYShort": "Y gap",
+  "settings.watermark.tokens": "Variables: {date}, {time}, {timestamp}, {width}, {height}, {sourceApp}",
   "settings.watermark.position": "Placement",
   "settings.watermark.tile": "Tile",
   "settings.watermark.topLeft": "Top left",
@@ -197,9 +206,9 @@ export const enSettings = {
   "settings.watermark.angle": "Angle (°)",
   "settings.watermark.stepX": "X spacing (px)",
   "settings.watermark.stepY": "Y spacing (px)",
-  "settings.watermark.save": "Save default",
+  "settings.watermark.save": "Save",
   "settings.watermark.reload": "Reload",
-  "settings.watermark.saved": "Saved on this PC.",
+  "settings.watermark.saved": "Saved watermark defaults",
   "settings.otterGeneral.dndOff": "Off",
   "settings.shortcuts.cat.all": "All",
   "settings.shortcuts.cat.capture": "Capture",

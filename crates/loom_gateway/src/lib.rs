@@ -221,6 +221,15 @@ impl GatewayClient {
 
     /// Forward an OpenAI-compatible non-streaming JSON chat payload to `/v1/chat/completions`.
     pub fn chat_completion(&self, payload: &Value) -> GatewayResult<(Value, Option<String>)> {
+        self.chat_completion_with_limit(payload, None)
+    }
+
+    /// Apply a caller's smaller end-to-end budget to this request only.
+    pub fn chat_completion_with_limit(
+        &self,
+        payload: &Value,
+        limit: Option<Duration>,
+    ) -> GatewayResult<(Value, Option<String>)> {
         let mut object = payload.as_object().cloned().ok_or_else(|| {
             GatewayError::MalformedResponse("chat request must be an object".into())
         })?;
@@ -231,6 +240,9 @@ impl GatewayClient {
             .json(&Value::Object(object));
         if let Some(token) = self.auth_token.as_deref() {
             builder = builder.bearer_auth(token);
+        }
+        if let Some(limit) = limit {
+            builder = builder.timeout(limit);
         }
         let (body, request_id) = send_bounded(builder)?;
         let parsed: Value = serde_json::from_slice(&body)

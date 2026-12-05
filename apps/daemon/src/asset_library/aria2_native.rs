@@ -13,13 +13,13 @@ use std::{
 };
 
 #[derive(Default)]
-pub(super) struct State {
-    pub(super) control: AtomicU8,
-    pub(super) total: AtomicU64,
-    pub(super) completed: AtomicU64,
-    pub(super) speed: AtomicU64,
+pub(crate) struct State {
+    pub(crate) control: AtomicU8,
+    pub(crate) total: AtomicU64,
+    pub(crate) completed: AtomicU64,
+    pub(crate) speed: AtomicU64,
 }
-pub(super) struct Task {
+pub(crate) struct Task {
     state: Arc<State>,
     result: mpsc::Receiver<i32>,
     settled: bool,
@@ -32,7 +32,6 @@ impl Drop for Task {
     }
 }
 impl Task {
-    #[cfg(any(not(windows), test))]
     pub(super) fn from_parts(state: Arc<State>, result: mpsc::Receiver<i32>) -> Self {
         Self {
             state,
@@ -48,8 +47,11 @@ impl Task {
             self.state.speed.load(Ordering::Acquire),
         )
     }
-    pub fn wait(mut self) -> Result<()> {
-        let result = self.result.recv_timeout(Duration::from_secs(90));
+    pub fn wait(self) -> Result<()> {
+        self.wait_timeout(Duration::from_secs(90))
+    }
+    pub(crate) fn wait_timeout(mut self, timeout: Duration) -> Result<()> {
+        let result = self.result.recv_timeout(timeout);
         self.settled = result.is_ok();
         match result {
             Ok(0) => Ok(()),
@@ -102,12 +104,14 @@ mod windows {
         url: String,
         directory: PathBuf,
         expected: u64,
+        timeout: Duration,
         state: Arc<State>,
         result: mpsc::Sender<i32>,
     }
     struct Context {
         state: Arc<State>,
         expected: u64,
+        timeout: Duration,
         started: Instant,
     }
     struct Worker {
@@ -125,17 +129,26 @@ mod windows {
     ) -> i32 {
         // `context` remains owned on the worker thread stack until the synchronous FFI call returns; the callback never stores this pointer.
         let context = unsafe { &*(pointer as *const Context) };
+        let control = context.state.control.load(Ordering::Acquire);
         context.state.total.store(total, Ordering::Release);
         context.state.completed.store(completed, Ordering::Release);
-        context.state.speed.store(speed, Ordering::Release);
+        context
+            .state
+            .speed
+            .store(if control == 2 { 0 } else { speed }, Ordering::Release);
+        let max_bytes = if context.expected == 0 {
+            32 * 1024 * 1024 * 1024
+        } else {
+            context.expected
+        };
         if STOPPING.load(Ordering::Acquire)
-            || context.started.elapsed() > Duration::from_secs(75)
-            || total > context.expected
-            || completed > context.expected
+            || (control != 2 && context.started.elapsed() > context.timeout)
+            || total > max_bytes
+            || completed > max_bytes
         {
             return 1;
         }
-        context.state.control.load(Ordering::Acquire) as i32
+        control as i32
     }
 
     fn library_path() -> std::result::Result<PathBuf, ()> {
@@ -143,14 +156,23 @@ mod windows {
         if let Some(path) = std::env::var_os("LOOM_TEST_LIBARIA2") {
             return Ok(path.into());
         }
-        Ok(std::env::current_exe()
+        let primary = std::env::current_exe()
             .map_err(|_| ())?
             .parent()
             .ok_or(())?
-            .join("download-engine/loom_aria2.dll"))
+            .join("download-engine/loom_aria2.dll");
+        #[cfg(all(debug_assertions, not(test)))]
+        if !primary.is_file() {
+            let staged = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../.tmp/download-engine/loom_aria2.dll");
+            if let Ok(canonical) = fs::canonicalize(&staged) {
+                return Ok(canonical);
+            }
+        }
+        Ok(primary)
     }
 
-    fn load() -> std::result::Result<Engine, ()> {
+    fn verified_library_file() -> std::result::Result<(PathBuf, fs::File), ()> {
         let path = library_path()?;
         if !path.is_absolute() {
             return Err(());
@@ -178,6 +200,15 @@ mod windows {
         if pin["librarySha256"].as_str() != Some(format!("{:x}", Sha256::digest(&bytes)).as_str()) {
             return Err(());
         }
+        Ok((path, file))
+    }
+
+    pub(super) fn available() -> bool {
+        verified_library_file().is_ok()
+    }
+
+    fn load() -> std::result::Result<Engine, ()> {
+        let (path, file) = verified_library_file()?;
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         // Load only from an absolute DLL path; resolve dependencies solely from System32 without searching PATH or the current working directory.
         let module = Module(unsafe {
@@ -219,6 +250,7 @@ mod windows {
         let mut context = Context {
             state: job.state.clone(),
             expected: job.expected,
+            timeout: job.timeout,
             started: Instant::now(),
         };
         let result = unsafe {
@@ -236,6 +268,7 @@ mod windows {
         url: String,
         directory: PathBuf,
         expected: u64,
+        timeout: Duration,
         state: Arc<State>,
     ) -> Result<Task> {
         if STOPPING.load(Ordering::Acquire) {
@@ -280,6 +313,7 @@ mod windows {
                 url,
                 directory,
                 expected,
+                timeout,
                 state: state.clone(),
                 result,
             })
@@ -300,10 +334,20 @@ mod windows {
     }
 }
 
+pub(crate) fn native_available() -> bool {
+    #[cfg(windows)]
+    {
+        windows::available()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 pub(super) fn shutdown() {
     #[cfg(windows)]
     windows::shutdown();
-    #[cfg(not(windows))]
     super::aria2_portable::shutdown();
 }
 
@@ -317,12 +361,22 @@ pub(super) fn start_controlled(
     expected: u64,
     state: Arc<State>,
 ) -> Result<Task> {
+    start_with_timeout(url, directory, expected, Duration::from_secs(75), state)
+}
+
+pub(crate) fn start_with_timeout(
+    url: String,
+    directory: PathBuf,
+    expected: u64,
+    timeout: Duration,
+    state: Arc<State>,
+) -> Result<Task> {
     #[cfg(windows)]
     {
-        windows::start(url, directory, expected, state)
+        windows::start(url, directory, expected, timeout, state)
     }
     #[cfg(not(windows))]
     {
-        super::aria2_portable::start(url, directory, expected, state)
+        super::aria2_portable::start_with_timeout(url, directory, expected, timeout, state)
     }
 }

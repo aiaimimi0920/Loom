@@ -69,7 +69,10 @@ fn daemon_invokes_runtime_probe_and_serves_run_and_events() {
 
     assert_eq!(invoke["requestId"], "loom-request-1");
     assert_eq!(invoke["status"], "succeeded");
-    assert_eq!(invoke["output"]["run"]["capability"], "loom.runtime.probe.v1");
+    assert_eq!(
+        invoke["output"]["run"]["capability"],
+        "loom.runtime.probe.v1"
+    );
     assert_eq!(
         invoke["output"]["run"]["input"]["label"],
         "Verify Loom capability API tests"
@@ -180,7 +183,7 @@ fn daemon_records_failed_ai_gateway_chat_with_run_evidence() {
         serde_json::json!({
             "error": {
                 "code": "gateway_unavailable",
-                "message": format!("fixture Gateway is unavailable {}", "x".repeat(700))
+                "message": format!("fixture Gateway echoed failure-secret {}", "x".repeat(700))
             }
         })
         .to_string(),
@@ -231,7 +234,7 @@ fn daemon_records_failed_ai_gateway_chat_with_run_evidence() {
     let diagnostic = stored_run["error"]["diagnostic"]
         .as_str()
         .expect("failed run diagnostic");
-    assert!(diagnostic.len() <= 512, "diagnostic={diagnostic}");
+    assert_eq!(diagnostic, "AI Gateway returned HTTP 503");
     assert!(!diagnostic.contains("must not become diagnostic"));
     assert!(!stored_run.to_string().contains("failure-secret"));
     let events = http_json_get(address.port(), &format!("/v1/runs/{run_id}/events"));

@@ -4,6 +4,7 @@ import { AboutPanel } from "./AboutPanel";
 import { ConnectionModeSettingsPanel } from "./ConnectionModeSettingsPanel";
 import { McpShareSettingsPanel } from "./McpShareSettingsPanel";
 import { CapabilityExtensionsPanel } from "./capabilities/CapabilityExtensionsPanel";
+import { AiModelSettingsPanel } from "./ai/AiModelSettingsPanel";
 import {
   ArtStoreSettingsPanel,
   GeneralSettingsPanel,
@@ -77,7 +78,15 @@ export function LoomSettingsSections({
   if (activeCategory === "capabilities") {
     return (
       <div className="settings-category-panel" id="capabilities" data-setting-id="loom-capabilities" tabIndex={-1}>
-        <CapabilityExtensionsPanel baseUrl={baseUrl} online={online} />
+        <CapabilityExtensionsPanel baseUrl={baseUrl} online={online} onConfigureAi={() => controller.toggleSettingsSection("ai")} />
+      </div>
+    );
+  }
+
+  if (activeCategory === "ai") {
+    return (
+      <div className="settings-category-panel" id="ai" data-setting-id="loom-ai-models" tabIndex={-1}>
+        <AiModelSettingsPanel key={baseUrl} baseUrl={baseUrl} online={online} />
       </div>
     );
   }

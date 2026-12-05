@@ -113,6 +113,7 @@ pub fn run() {
             commands::put_loom_daemon_json,
             commands::delete_loom_daemon_json,
             commands::post_loom_daemon_json,
+            commands::open_loom_models_folder,
             account_login::open_loom_account_login,
             account_login::open_loom_naccount_login,
             account_login::open_loom_naccount_center,

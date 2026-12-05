@@ -1,8 +1,86 @@
-.settings-watermark { border-block-start: 1px solid var(--loom-theme-line); padding: 12px 16px; }
-.settings-watermark p, .settings-watermark small { color: var(--loom-theme-muted); margin: 4px 0 12px; }
-.settings-watermark p[role="alert"] { color: var(--loom-theme-danger); overflow-wrap: anywhere; }
-.settings-watermark fieldset { display: grid; gap: 8px; padding: 0; border: 0; min-width: 0; }
-.settings-watermark label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.settings-watermark label > :last-child { max-width: 65%; }
-.settings-watermark__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px 16px; }
-.settings-watermark__actions { display: flex; align-items: center; gap: 8px; margin-block-start: 12px; }
+/* Compact row-aligned Otter export watermark settings matching Loom Settings sheets. */
+
+.settings-watermark {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-top: 1px solid var(--loom-theme-line);
+}
+
+.settings-watermark__form {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-watermark__details {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: color-mix(in srgb, var(--loom-theme-bg) 28%, var(--loom-theme-panel));
+}
+
+.settings-watermark__details[hidden] {
+  display: none;
+}
+
+.settings-watermark__form > .settings-network-row:last-child,
+.settings-watermark__details > .settings-network-row:last-child {
+  border-bottom: 0;
+}
+
+.settings-watermark .settings-network-row__label small {
+  color: var(--loom-theme-muted);
+  font-family: var(--n-mono);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.settings-watermark__inline-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  justify-self: end;
+  gap: 8px;
+}
+
+.neuro-root .settings-workspace input.n-input.settings-watermark__pattern-input {
+  width: 196px;
+  max-width: 100%;
+}
+
+.neuro-root .settings-workspace select.n-input.settings-watermark__placement-select {
+  width: 116px;
+  min-width: 116px;
+}
+
+.settings-watermark__mini-field,
+.settings-watermark__color-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--loom-theme-muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.neuro-root .settings-workspace .settings-watermark__mini-field input.n-input {
+  width: 66px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.neuro-root .settings-workspace .settings-watermark__color-field input.n-input[type="color"] {
+  width: 32px;
+  min-width: 32px;
+  height: 26px;
+  min-height: 26px;
+  padding: 2px;
+  border-radius: 4px;
+  cursor: pointer;
+}

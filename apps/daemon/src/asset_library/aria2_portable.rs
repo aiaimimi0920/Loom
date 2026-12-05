@@ -15,6 +15,7 @@ struct Job {
     url: String,
     directory: PathBuf,
     expected: u64,
+    timeout: Duration,
     state: Arc<State>,
     result: mpsc::Sender<i32>,
 }
@@ -31,7 +32,15 @@ fn execute_portable(client: &reqwest::blocking::Client, job: &Job) -> i32 {
     if STOPPING.load(Ordering::Acquire) || job.state.control.load(Ordering::Acquire) == 1 {
         return 1;
     }
-    job.state.total.store(job.expected, Ordering::Release);
+    let max_bytes = if job.expected == 0 {
+        32 * 1024 * 1024 * 1024
+    } else {
+        job.expected
+    };
+    let mut target_total = job.expected;
+    if target_total > 0 {
+        job.state.total.store(target_total, Ordering::Release);
+    }
     let started = Instant::now();
     let target_path = job.directory.join("payload.zip");
     let mut file = match fs::OpenOptions::new()
@@ -44,13 +53,13 @@ fn execute_portable(client: &reqwest::blocking::Client, job: &Job) -> i32 {
         Err(_) => return -2,
     };
     let mut completed = 0_u64;
-    let mut chunk = [0_u8; 32 * 1024];
+    let mut chunk = [0_u8; 64 * 1024];
 
-    while completed < job.expected {
-        if STOPPING.load(Ordering::Acquire)
-            || started.elapsed() > Duration::from_secs(75)
-            || job.state.control.load(Ordering::Acquire) == 1
-        {
+    loop {
+        if target_total > 0 && completed >= target_total {
+            break;
+        }
+        if STOPPING.load(Ordering::Acquire) || job.state.control.load(Ordering::Acquire) == 1 {
             return 1;
         }
         if job.state.control.load(Ordering::Acquire) == 2 {
@@ -58,8 +67,11 @@ fn execute_portable(client: &reqwest::blocking::Client, job: &Job) -> i32 {
             std::thread::sleep(Duration::from_millis(50));
             continue;
         }
+        if started.elapsed() > job.timeout {
+            return 1;
+        }
 
-        let mut request = client.get(&job.url).timeout(Duration::from_secs(30));
+        let mut request = client.get(&job.url).timeout(job.timeout);
         if completed > 0 {
             request = request.header("Range", format!("bytes={completed}-"));
         }
@@ -76,12 +88,22 @@ fn execute_portable(client: &reqwest::blocking::Client, job: &Job) -> i32 {
         } else if !matches!(status, 200 | 206) {
             return -5;
         }
+        if target_total == 0 {
+            if let Some(len) = response.content_length().filter(|len| *len > 0) {
+                if len > max_bytes {
+                    return 1;
+                }
+                target_total = len;
+                job.state.total.store(target_total, Ordering::Release);
+            }
+        }
 
         let window_start = Instant::now();
         let mut window_bytes = 0_u64;
+        let mut eof = false;
         loop {
             if STOPPING.load(Ordering::Acquire)
-                || started.elapsed() > Duration::from_secs(75)
+                || started.elapsed() > job.timeout
                 || job.state.control.load(Ordering::Acquire) == 1
             {
                 return 1;
@@ -90,12 +112,15 @@ fn execute_portable(client: &reqwest::blocking::Client, job: &Job) -> i32 {
                 break;
             }
             let count = match response.read(&mut chunk) {
-                Ok(0) => break,
+                Ok(0) => {
+                    eof = true;
+                    break;
+                }
                 Ok(count) => count,
                 Err(_) => return -6,
             };
             completed = completed.saturating_add(count as u64);
-            if completed > job.expected {
+            if completed > max_bytes || (target_total > 0 && completed > target_total) {
                 return 1;
             }
             if file.write_all(&chunk[..count]).is_err() {
@@ -107,17 +132,31 @@ fn execute_portable(client: &reqwest::blocking::Client, job: &Job) -> i32 {
             job.state.completed.store(completed, Ordering::Release);
             job.state.speed.store(speed, Ordering::Release);
         }
+        if eof && target_total == 0 {
+            break;
+        }
     }
-    if completed != job.expected || file.sync_all().is_err() {
+    if (target_total > 0 && completed != target_total) || file.sync_all().is_err() {
         return -8;
     }
     0
 }
 
+#[allow(dead_code)]
 pub(super) fn start(
     url: String,
     directory: PathBuf,
     expected: u64,
+    state: Arc<State>,
+) -> Result<Task> {
+    start_with_timeout(url, directory, expected, Duration::from_secs(75), state)
+}
+
+pub(crate) fn start_with_timeout(
+    url: String,
+    directory: PathBuf,
+    expected: u64,
+    timeout: Duration,
     state: Arc<State>,
 ) -> Result<Task> {
     if STOPPING.load(Ordering::Acquire) {
@@ -162,6 +201,7 @@ pub(super) fn start(
             url,
             directory,
             expected,
+            timeout,
             state: state.clone(),
             result,
         })

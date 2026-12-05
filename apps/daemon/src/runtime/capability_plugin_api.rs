@@ -226,7 +226,12 @@ fn list_capability_plugins(control_plane_root: &Path) -> Result<(u16, String)> {
     let registry = capability_registry(control_plane_root)?;
     capability_response(registry.list().map(|plugins| {
         let disk_bytes = capability_plugin_disk_bytes(&registry, &plugins);
-        json!({ "plugins": plugins, "diskBytesByPlugin": disk_bytes })
+        let features = plugins.iter()
+            .filter_map(|record| registry.installed_required_features(record).ok()
+                .filter(|features| !features.is_empty())
+                .map(|features| (record.qualified_id.as_str(), features)))
+            .collect::<BTreeMap<_, _>>();
+        json!({ "plugins": plugins, "diskBytesByPlugin": disk_bytes, "requiredFeaturesByPlugin": features })
     }))
 }
 

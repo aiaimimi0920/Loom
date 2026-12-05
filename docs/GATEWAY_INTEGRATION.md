@@ -1,8 +1,8 @@
 # Loom Gateway Integration
 
-Loom calls an external OpenAI-compatible AI Gateway (such as Neuro Gateway) through
-the `loom_gateway` crate and exposes a centralized AI relay bus so managed apps,
-Capability Plugins, Arts, and paired LAN devices can share one configured AI origin.
+Loom's AI model center routes requests from `/v1/ai/*`, `ai.chat.v1`, and
+`model-broker.v1` to a managed GGUF model, an external IP-loopback service,
+or an OpenAI-compatible network Gateway such as Neuro Gateway.
 
 Gateway remains the owner of hosted-provider routing, credential selection and
 refresh, model/provider implementation, browser-worker execution, request auditing,
@@ -12,10 +12,32 @@ scheduling.
 
 ## Configuration
 
-AI Gateway relay can be configured either via environment variables on startup or
-dynamically at runtime via `PUT /v1/ai/config` (persisted in
-`<control-plane-root>/settings/ai-gateway.json` with the bearer token isolated in
-Loom's `CredentialStore` under `loom.ai_gateway/bearer_token`).
+Use **Settings → AI models** or the administrator routes below. Changes apply
+without restarting Loom. Routing is stored in
+`<control-plane-root>/settings/ai-model-routing.json`; Gateway settings are
+stored in `settings/ai-gateway.json`. Loom stores the network bearer token as
+`bearer-token` in CredentialStore's `neuro.official/ai-gateway` scope. The token
+does not appear in status responses, the routing file, or package environments.
+
+| Default route | Behavior |
+| --- | --- |
+| `local` | Use only the selected GGUF or external IP-loopback backend. Failure does not send anything to the network Gateway. |
+| `gateway` | Use only the network Gateway. Saving this mode stops the managed local process. |
+| `auto` | Try configured local inference first, with one network Gateway fallback on failure. With no available managed model/runtime or configured external endpoint, go directly to the configured Gateway. |
+
+Broker requests with explicit `providerMode: "local"` or `"gateway"` override
+the default; `"auto"` and omitted values follow it. The default applies when a
+request is admitted; changing it does not recall uploads already admitted. An
+in-flight `auto` request cannot newly fall back across a switch to `local`,
+even if the operator switches back before the local attempt finishes.
+Local-only cold start and inference share a budget of up to 60 seconds. In
+`auto`, the local attempt uses up to 35 seconds and the fallback up to 25.
+
+Before persistent routing is saved, the existing `LOOM_TRANSLATION_MODE` and
+`LOOM_LOCAL_TRANSLATION_*` settings remain startup fallbacks. Without an explicit
+legacy mode, Loom defaults to `auto` if a legacy local origin is provided and
+to `gateway` otherwise. Before a Gateway configuration is saved, the following
+environment variables remain fallbacks:
 
 | Environment variable | Meaning |
 | --- | --- |
@@ -23,6 +45,47 @@ Loom's `CredentialStore` under `loom.ai_gateway/bearer_token`).
 | `LOOM_GATEWAY_BASE_URL` | Gateway origin (`http://` or `https://`). Defaults to `http://127.0.0.1:4200` when `LOOM_GATEWAY_MODEL` is set. |
 | `LOOM_GATEWAY_TOKEN` | Optional bearer token sent only in the outbound HTTP `Authorization` header. |
 | `LOOM_GATEWAY_TIMEOUT_SECS` | Blocking request timeout, default 60 seconds, bounded to 1 through 300. |
+
+### Managed model files and runtime
+
+- Copy a trusted `.gguf` to `<control-plane-root>/models/` and refresh the
+  model list. On a default Windows install this is
+  `%APPDATA%\Loom\control-plane\models\`. Manually copied models are checked
+  for safe names, plain files and the `GGUF` magic, not for authenticity.
+- Recommended downloads pin the source, size and SHA-256 across the built-in
+  multi-family GGUF catalog and stream through Loom's outbound-policy loopback
+  relay (`libaria2` on Windows when `loom_aria2.dll` is verified, falling back
+  to Loom's Range engine). Custom downloads accept a public HTTPS `.gguf` URL
+  and an optional expected SHA-256. Without a publisher digest Loom checks
+  transfer integrity, not authenticity. Pause (`POST /v1/ai/local-models/pause`)
+  suspends the active transfer in place and preserves resumable `.part` data;
+  cancel discards it. A completed model becomes visible only after verification,
+  without overwriting an existing file.
+- Loom checks `runtimes/llama-server/` in its control-plane directory first,
+  then the installed daemon directory and its `runtime/` subdirectory, then
+  an absolute `LOOM_LLAMA_SERVER` path. One-click runtime installation is
+  available for Windows x64; on Linux, supply a trusted runtime manually.
+- The runtime starts only for an inference request. It listens on loopback,
+  uses a launch-specific token, and exits on a managed model change, manual
+  stop, daemon exit, or an idle interval (300 seconds by default). For an
+  external loopback server, readiness means configured, not probed, and Loom
+  does not start or stop that server.
+
+On Windows x64, `apps/daemon/test-support/ai_model_acceptance.mjs` verifies
+downloads and the real daemon/model lifecycle in a disposable directory. Pass
+the daemon executable and the temporary parent directory; optionally pass a
+prior successful acceptance stage to reuse the verified downloads. To exercise
+an installed, unmodified signed translation package, point
+`LOOM_ACCEPTANCE_SIGNED_SOURCE` at its existing control plane,
+`LOOM_ACCEPTANCE_MODEL_STAGE` at the acceptance stage's `control` directory,
+and `LOOM_ACCEPTANCE_TEMP` at a disposable parent directory, then run:
+
+```powershell
+cargo nextest run --locked -p loom-daemon --no-default-features --features runtime-defaults,scoped-tests --config-file .config/nextest.toml --run-ignored ignored-only -E 'test(=ai_models::tests::signed_package::original_signed_package_uses_local_and_gateway_without_reactivation)'
+```
+
+The test copies the existing package and its matching grant into isolation.
+It uses real GGUF inference and a loopback Gateway fixture, not a live upstream.
 
 ### Origin security rules
 
@@ -56,6 +119,29 @@ GET  /v1/ai/models
 POST /v1/ai/chat/completions
 ```
 
+Administrator-only model management:
+
+```http
+GET  /v1/ai/routing
+PUT  /v1/ai/routing
+PUT  /v1/ai/capability-model
+GET  /v1/ai/gateway-models
+POST /v1/ai/local-models/download
+POST /v1/ai/local-models/pause
+POST /v1/ai/local-models/cancel
+POST /v1/ai/local-models/delete
+POST /v1/ai/runtime/stop
+POST /v1/ai/test
+```
+
+`PUT /v1/ai/capability-model` binds an individual capability (`pluginId`) to a
+specific managed `.gguf`, external loopback model, or Gateway model (or clears
+the binding to follow the global default); in `local` default-route mode, a
+Gateway binding never overrides offline isolation. `GET /v1/ai/gateway-models`
+fetches `/v1/models` from the configured Gateway so operators can sync its model
+list. `GET /v1/ai/status` preserves the Gateway fields and adds a routing summary;
+inventory and download state are exposed only by the management routes.
+
 It also exposes unified capability invocation with durable run evidence:
 
 ```http
@@ -63,10 +149,9 @@ POST /v1/invoke
 ```
 
 - `ai.chat.v1`: forwards `{ "messages": [...], "model": "...", "temperature": ... }`
-  to the configured Gateway `/v1/chat/completions` endpoint and records durable
-  `run_started` -> `capability_completed` / `capability_failed` evidence. When no
-  Gateway is configured, returns HTTP `503` with `ai_gateway_not_configured` (never
-  faking AI responses).
+  using the same model routing and records durable `run_started` →
+  `capability_completed` / `capability_failed` evidence. An unavailable route
+  returns HTTP `503`, without a synthetic completion.
 - `loom.runtime.probe.v1`: deterministic local hub capability used to verify
   `/v1/invoke`, concurrent worker scheduling, and `SqliteRunEvidenceStore`
   transitions without requiring an external Gateway.

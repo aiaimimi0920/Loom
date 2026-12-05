@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-pub(super) struct Relay {
+pub(crate) struct Relay {
     pub url: String,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -28,6 +28,13 @@ impl Drop for Relay {
     }
 }
 
+#[derive(Clone, Copy)]
+struct RelayConfig {
+    require_zip: bool,
+    max_workers: usize,
+    timeout: Duration,
+}
+
 impl Relay {
     pub fn start(
         client: reqwest::blocking::Client,
@@ -35,6 +42,47 @@ impl Relay {
         token: String,
         ticket: String,
         size: u64,
+    ) -> Result<Self> {
+        Self::start_with_config(
+            client,
+            remote,
+            token,
+            ticket,
+            size,
+            RelayConfig {
+                require_zip: true,
+                max_workers: 4,
+                timeout: Duration::from_secs(30),
+            },
+        )
+    }
+
+    pub(crate) fn start_model_stream(
+        client: reqwest::blocking::Client,
+        remote: String,
+        max_bytes: u64,
+    ) -> Result<Self> {
+        Self::start_with_config(
+            client,
+            remote,
+            String::new(),
+            String::new(),
+            max_bytes,
+            RelayConfig {
+                require_zip: false,
+                max_workers: 8,
+                timeout: Duration::from_secs(4 * 3600),
+            },
+        )
+    }
+
+    fn start_with_config(
+        client: reqwest::blocking::Client,
+        remote: String,
+        token: String,
+        ticket: String,
+        size: u64,
+        config: RelayConfig,
     ) -> Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")
             .map_err(|_| error(503, "asset_library_engine_start_failed"))?;
@@ -63,7 +111,7 @@ impl Relay {
                     }
                 }
                 match listener.accept() {
-                    Ok((stream, _)) if workers.len() < 4 => {
+                    Ok((stream, _)) if workers.len() < config.max_workers => {
                         let (client, remote, token, ticket, path) = (
                             client.clone(),
                             remote.clone(),
@@ -72,7 +120,9 @@ impl Relay {
                             path.clone(),
                         );
                         workers.push(thread::spawn(move || {
-                            let _ = forward(stream, client, &remote, &token, &ticket, &path, size);
+                            let _ = forward(
+                                stream, client, &remote, &token, &ticket, &path, size, config,
+                            );
                         }));
                     }
                     Ok((mut stream, _)) => {
@@ -106,11 +156,16 @@ fn forward(
     ticket: &str,
     path: &str,
     size: u64,
+    config: RelayConfig,
 ) -> std::io::Result<()> {
     // Windows `accept` inherits nonblocking mode from the listener; relay worker threads require blocking I/O with timeouts.
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+    stream.set_write_timeout(Some(if config.require_zip {
+        Duration::from_secs(2)
+    } else {
+        Duration::from_secs(30)
+    }))?;
     let mut bytes = Vec::new();
     let deadline = std::time::Instant::now();
     while !bytes.ends_with(b"\r\n\r\n") && bytes.len() < 8192 {
@@ -139,7 +194,8 @@ fn forward(
             },
             remote,
         )
-        .timeout(Duration::from_secs(30));
+        .header("accept-encoding", "identity")
+        .timeout(config.timeout);
     if !token.is_empty() {
         request = request.bearer_auth(token);
     }
@@ -168,9 +224,21 @@ fn forward(
     }
     if response
         .headers()
-        .get("content-type")
+        .get("content-encoding")
         .and_then(|v| v.to_str().ok())
-        != Some("application/zip")
+        .is_some_and(|v| !v.eq_ignore_ascii_case("identity"))
+    {
+        return stream.write_all(
+            b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+    }
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok());
+    if (config.require_zip && content_type != Some("application/zip"))
+        || (!config.require_zip
+            && content_type.is_some_and(|ct| ct.to_ascii_lowercase().starts_with("text/html")))
     {
         return stream.write_all(
             b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
