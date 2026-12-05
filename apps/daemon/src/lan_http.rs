@@ -46,6 +46,7 @@ fn allowed(method: &str, path: &str) -> bool {
             | "/v1/otter/connections/disconnect"
             | "/v1/otter/locale-report"
             | "/v1/otter/shortcut-report"
+            | "/v1/otter/watermark-report"
             | "/v1/device-sessions/challenges"
             | "/v1/device-sessions"
             | "/v1/devices/requests",
@@ -135,7 +136,9 @@ fn otter_sync_canvas(path: &str) -> bool {
 }
 
 fn body_limit(path: &str) -> usize {
-    if path == "/v1/otter/locale-report" {
+    if path == "/v1/otter/watermark-report" {
+        crate::otter_watermark::MAX_BODY
+    } else if path == "/v1/otter/locale-report" {
         8 * 1024
     } else if path == "/v1/projection-peer/pair-request" {
         16 * 1024

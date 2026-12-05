@@ -7,7 +7,7 @@ const source = (name: string) => readFileSync(new URL(`../components/settings/${
 test("Otter language uses a device-scoped owner while Loom keeps its existing language setting", () => {
   const sections = source("SettingsPanels.tsx");
   assert.match(sections, /appName === "loom" && \(/);
-  assert.match(source("SettingsPanel.tsx"), /<OtterGeneralSettingsPanel targetState=\{otterTargetState\}/);
+  assert.match(source("SettingsPanel.tsx"), /<OtterGeneralSettingsPanel targetState=\{otterTargetState\} baseUrl=\{snapshot.baseUrl\} online=\{online\}/);
   assert.match(source("useOtterTargetSettings.ts"), /requestOtterLocale\(/);
   assert.doesNotMatch(source("useSettingsPanelController.ts"), /patch\.language/);
   assert.match(source("LoomSettingsSections.tsx"), /patch\.language/);

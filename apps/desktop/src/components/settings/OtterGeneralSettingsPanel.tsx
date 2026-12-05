@@ -8,8 +8,12 @@ import type { FullscreenDndMode, useOtterTargetSettings } from "./useOtterTarget
 
 export function OtterGeneralSettingsPanel({
   targetState,
+  baseUrl,
+  online,
 }: {
   targetState: ReturnType<typeof useOtterTargetSettings>;
+  baseUrl: string;
+  online: boolean;
 }) {
   const { t, tf } = useUiText();
   const {
@@ -23,6 +27,9 @@ export function OtterGeneralSettingsPanel({
     changeCloseToTray,
     changeFullscreenDnd,
   } = targetState;
+  const id = targetState.otterTarget;
+  const device = targetState.devices.find((item) => item.id === id);
+  const duplicate = targetState.devices.some((item) => item.id !== id && item.name === device?.name);
 
   return (
     <section
@@ -93,7 +100,12 @@ export function OtterGeneralSettingsPanel({
           <option value="off">{t("settings.otterGeneral.dndOff")}</option>
         </Select>
       </div>
-      {targetState.otterTarget === "all" && typeof window !== "undefined" && isTauri() && <OtterWatermarkSettings />}
+      {id === "all"
+        ? typeof window !== "undefined" && isTauri() && <OtterWatermarkSettings key="local" />
+        : <OtterWatermarkSettings
+            key={JSON.stringify([baseUrl, id, online])}
+            target={{ id, name: device ? duplicate ? `${device.name} (${id})` : device.name : id, baseUrl, online }}
+          />}
     </section>
   );
 }

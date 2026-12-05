@@ -12,6 +12,14 @@ fn locale_lan_adapter_only_admits_device_report() {
     assert!(!allowed("GET", "/v1/otter/shortcut-report"));
     assert!(!allowed("POST", "/v1/devices/device-one/shortcut-requests"));
     assert_eq!(body_limit("/v1/otter/shortcut-report"), 16 * 1024);
+    assert!(allowed("POST", "/v1/otter/watermark-report"));
+    assert!(!allowed("GET", "/v1/otter/watermark-report"));
+    assert!(!allowed("GET", "/v1/devices/device-one/watermark"));
+    assert!(!allowed(
+        "POST",
+        "/v1/devices/device-one/watermark-requests"
+    ));
+    assert_eq!(body_limit("/v1/otter/watermark-report"), 8 * 1024);
 }
 
 #[test]

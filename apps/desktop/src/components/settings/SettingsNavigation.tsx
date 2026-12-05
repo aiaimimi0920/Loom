@@ -146,10 +146,8 @@ export function SettingsSubheaderBar() {
   const { t } = useUiText();
   const navigation = useSettingsNavigation();
   if (!navigation) return null;
-  const resolvedTarget =
-    navigation.otterTarget === "all" || navigation.otterDevices.some((dev) => dev.id === navigation.otterTarget)
-      ? navigation.otterTarget
-      : "all";
+  const missingTarget = navigation.otterTarget !== "all"
+    && !navigation.otterDevices.some((dev) => dev.id === navigation.otterTarget);
   return (
     <div className="settings-subheader-bar">
       <SettingsCategoryTabs />
@@ -158,11 +156,12 @@ export function SettingsSubheaderBar() {
           <Select
             className="settings-otter-target-select"
             aria-label={t("settings.otterLanguage.targetDeviceTitle")}
-            value={resolvedTarget}
+            value={navigation.otterTarget}
             disabled={navigation.locked}
             onChange={(event) => navigation.setOtterTarget(event.target.value)}
           >
             <option value="all">{t("settings.otterTarget.allDevices")}</option>
+            {missingTarget && <option value={navigation.otterTarget} disabled>{navigation.otterTarget}</option>}
             {navigation.otterDevices.map((device) => (
               <option key={device.id} value={device.id}>
                 {device.name}

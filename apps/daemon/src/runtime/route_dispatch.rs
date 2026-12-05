@@ -235,7 +235,11 @@ fn route(
             return response;
         }
     }
-    for handle in [otter_locale::handle, otter_shortcuts::handle] {
+    for handle in [
+        otter_locale::handle,
+        otter_shortcuts::handle,
+        otter_watermark::handle,
+    ] {
         if let Some(response) = handle(
             request,
             route_path,

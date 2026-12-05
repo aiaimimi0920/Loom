@@ -136,7 +136,7 @@ export function useOtterTargetSettings({
       setNavDevices?.(
         nextList.map((d) => ({
           id: d.id,
-          name: duplicateNames.has(d.name) ? `${d.name} (${d.id.slice(0, 8)})` : d.name,
+          name: duplicateNames.has(d.name) ? `${d.name} (${d.id})` : d.name,
         })),
       );
     } finally {

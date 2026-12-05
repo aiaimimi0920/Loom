@@ -24,7 +24,7 @@ const toasts: AppToastEntry[] = [];
 appToastSubscribers.add((toast) => toasts.push(toast));
 let acceptLocaleRequest = false, rejectPolicyRequest = false, localeRequests = 0;
 const shortcutDevices = ["a", "b"].map((id) => ({
-  id, name: `Otter ${id}`, kind: "computer", address: `otter://${id}`,
+  id, name: "Same Otter", kind: "computer", address: `otter://${id}`,
   approval: "approved", createdAt: 1,
   locale: { active: true, receiverGeneration: `fixture-${id}`, revision: 1, language: "en",
     supportedLanguages: ["en", "zh-Hans"], reportedAt: 1, request: null },
@@ -34,12 +34,50 @@ const shortcutDevices = ["a", "b"].map((id) => ({
     enabled: true, suppressed: false, registered: Array(6).fill(true), request: null,
   },
 }));
+const protocol = "neuro.otter.watermark.v1";
+const defaultMark = { enabled: false, pattern: "Otter", position: 4, angle: -30, step: [240, 144], size: 32, rgb: 0xffffff, opacity: 65 };
+type Mark = typeof defaultMark;
+const revisions = { a: "a".repeat(64), b: "b".repeat(64) };
+let remoteB: { requestId: string; expectedRevision: string; receiverGeneration: string; mark: Mark } | undefined;
+let acceptedWatermark = false;
+let releaseA: (() => void) | undefined;
+let releaseB: (() => void) | undefined;
+let deferA = false, deferB = false, unsupported = false;
+
+async function watermarkResponse(id: "a" | "b", init?: RequestInit) {
+  const identity = { protocol, deviceId: id, receiverGeneration: `fixture-${id}` };
+  if (init?.method === "POST") {
+    requireThat(id === "b", "watermark was submitted to the wrong device");
+    remoteB = JSON.parse(String(init.body));
+    requireThat(remoteB?.expectedRevision === revisions.b && remoteB.receiverGeneration === "fixture-b", "stale or foreign revision used");
+    return reply({ ...identity, receipt: { requestId: remoteB?.requestId, status: "pending" } }, 202);
+  }
+  if (id === "a" && deferA) {
+    deferA = false;
+    await new Promise<void>((resolve) => { releaseA = resolve; });
+  }
+  if (id === "b" && acceptedWatermark && deferB) {
+    deferB = false;
+    await new Promise<void>((resolve) => { releaseB = resolve; });
+  }
+  if (id === "a" && unsupported) return reply({ ...identity, state: "unsupported" });
+  const result = id === "b" ? remoteB : undefined;
+  const appliedRevision = "c".repeat(64);
+  const applied = !!result && acceptedWatermark;
+  return reply({
+    ...identity, state: "ready",
+    snapshot: { mark: applied ? result.mark : defaultMark, revision: applied ? appliedRevision : revisions[id] },
+    receipts: result ? [{ requestId: result.requestId, status: applied ? "applied" : "pending", appliedRevision }] : [],
+  });
+}
 const reply = (value: unknown, status = 200) => Response.json(value, { status });
 window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes("/v1/")) return network(input, init);
   if (url.endsWith("/v1/runtime/app-paths")) { ++paths; return reply({}, 503); }
   if (url === "/c/v1/devices") return reply({ devices: shortcutDevices, pending: [], connectedClients: 2 });
+  const watermarkPath = url.match(/^\/c\/v1\/devices\/([ab])\/watermark(?:-requests)?$/);
+  if (watermarkPath) return watermarkResponse(watermarkPath[1] as "a" | "b", init);
   if (url === "/c/v1/devices/b/locale-requests") {
     ++localeRequests;
     if (!acceptLocaleRequest) return reply({}, 409);
@@ -183,6 +221,59 @@ async function run() {
   await until(() => toasts.length > 0, "conflicting fullscreen policy had no feedback");
   requireThat(policyWrites.length === 2 && toasts[0].level === "warning" && dnd.value === "games",
     "conflicting fullscreen policy appeared to be applied");
+  const selectTarget = (id: string) => {
+    targets()!.value = id;
+    targets()!.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const watermark = () => document.querySelector<HTMLElement>('[data-setting-id="otter-watermark"]');
+  const watermarkSwitch = () => watermark()?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  const save = () => watermark()?.querySelector<HTMLButtonElement>('button[type="submit"]');
+  requireThat(targets()?.options[1].text !== targets()?.options[2].text, "same-name devices lack ID disambiguation");
+  deferA = true;
+  selectTarget("a");
+  await until(() => !!releaseA, "first target did not load");
+  selectTarget("b");
+  await until(() => !!watermarkSwitch()?.matches(":enabled"), "second target did not load");
+  releaseA!();
+  await pause(40);
+  watermarkSwitch()!.click();
+  await until(() => !!save()?.matches(":enabled"), "watermark save did not appear");
+  toasts.length = 0;
+  save()!.click();
+  await until(() => !!remoteB, "watermark was not submitted");
+  await pause(100);
+  requireThat(toasts.length === 0, "queued watermark was reported as applied");
+  deferB = true;
+  acceptedWatermark = true;
+  await until(() => !!releaseB, "watermark did not wait for an applied receipt");
+  selectTarget("a");
+  await until(() => !!watermarkSwitch()?.matches(":enabled"), "switch back did not load its own snapshot");
+  releaseB!();
+  await pause(100);
+  requireThat(!watermarkSwitch()?.checked && toasts.length === 0, "old applied receipt escaped its target");
+  remoteB = undefined;
+  acceptedWatermark = false;
+  selectTarget("b");
+  await until(() => !!watermarkSwitch()?.matches(":enabled"), "B did not reload its own snapshot");
+  watermarkSwitch()!.click();
+  await until(() => !!save()?.matches(":enabled"), "second watermark edit did not become savable");
+  save()!.click();
+  await until(() => !!remoteB, "second watermark edit was not submitted");
+  requireThat(toasts.length === 0, "second queued watermark was reported as applied");
+  acceptedWatermark = true;
+  await until(() => toasts.length === 1 && !!watermarkSwitch()?.matches(":enabled"),
+    "matching applied receipt never finished the selected form");
+  requireThat(toasts[0].level === "info" && !!watermarkSwitch()?.checked && !save(),
+    "matching applied receipt did not establish the saved snapshot");
+  selectTarget("a");
+  await until(() => !!watermarkSwitch()?.matches(":enabled"), "A did not reload after B was saved");
+  requireThat(!watermarkSwitch()?.checked, "the applied B snapshot leaked into A");
+  unsupported = true;
+  const reload = () => watermark()?.querySelector<HTMLButtonElement>('button[type="button"]');
+  reload()!.click();
+  await until(() => !!watermark()?.querySelector('[role="alert"]')?.textContent?.includes("has not reported watermark support"),
+    "old receiver was not reported");
+  requireThat(!watermarkSwitch()?.matches(":enabled"), "old receiver exposed editable defaults");
   targets()!.value = "all";
   targets()!.dispatchEvent(new Event("change", { bubbles: true }));
   tab("Loom")!.click();
@@ -200,7 +291,6 @@ async function run() {
   });
   Reflect.set(globalThis, "isTauri", true);
   tab("Otter")!.click();
-  const watermark = () => document.querySelector<HTMLElement>('[data-setting-id="otter-watermark"]');
   await until(() => !!watermark()?.querySelector('input[type="color"]'), "Otter desktop watermark form did not render");
   const expectedTokens = ["{date}", "{time}", "{timestamp}", "{width}", "{height}", "{sourceApp}"].join(" ");
   const hint = () => watermark()?.querySelector("small")?.textContent ?? "";

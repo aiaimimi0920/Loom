@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Input, Notice, Select, Switch } from "@neuro/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { useUiText } from "../../i18n/index.ts";
 import { pushAppToast } from "../feedback/AppFeedback";
 import { withPlacement, type Watermark as Mark } from "./otterWatermarkDraft.ts";
+import { readDeviceWatermark, saveDeviceWatermark, watermarkErrorKey, type WatermarkSnapshot as Snapshot } from "../../services/loomApi/otterWatermark.ts";
 
-type Snapshot = { mark: Mark; revision: string | null };
 const placements = ["tile", "topLeft", "topRight", "bottomLeft", "bottomRight", "bottomCenter"] as const;
 // These placeholders are syntax for Otter's export template, not values to resolve in Loom.
 const watermarkTokens = {
@@ -32,39 +32,57 @@ function marksEqual(a: Mark | null, b: Mark | null): boolean {
   );
 }
 
-/** Not a device override. The desktop bridge commits one Otter Native profile, not all approved devices. */
-export function OtterWatermarkSettings() {
+type Target = { id: string; name: string; baseUrl: string; online: boolean };
+
+export function OtterWatermarkSettings({ target }: { target?: Target }) {
   const { t, tf } = useUiText();
   const key = (part: string) => t(`settings.watermark.${part}`);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [draft, setDraft] = useState<Mark | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
-  const generation = useRef(0);
+  const operation = useRef<AbortController | null>(null);
 
-  const run = async (command: string, args?: Record<string, unknown>) => {
-    const token = ++generation.current;
+  const run = async (save?: { mark: Mark; before: Snapshot }) => {
+    operation.current?.abort();
+    const controller = new AbortController();
+    operation.current = controller;
     setBusy(true);
     setError("");
+    if (!save) {
+      setSnapshot(null);
+      setDraft(null);
+    }
     try {
-      const next = await invoke<Snapshot>(command, args);
-      if (token !== generation.current) return;
+      if (target && !target.online) {
+        setError(key("offline"));
+        return;
+      }
+      const next = target
+        ? save ? await saveDeviceWatermark(target.baseUrl, target.id, save.mark, save.before, controller.signal)
+          : await readDeviceWatermark(target.baseUrl, target.id)
+        : save ? await invoke<Snapshot>("save_otter_watermark", { mark: save.mark, revision: save.before.revision })
+          : await invoke<Snapshot>("read_otter_watermark");
+      if (controller.signal.aborted) return;
       setSnapshot(next);
       setDraft(next.mark);
-      if (command === "save_otter_watermark") {
+      if (save) {
         pushAppToast({ level: "info", text: key("saved") });
       }
     } catch (e) {
-      if (token === generation.current) setError(String(e));
+      const reason = watermarkErrorKey(e);
+      if (!controller.signal.aborted) setError(reason ? key(reason) : String(e));
     } finally {
-      if (token === generation.current) setBusy(false);
+      if (!controller.signal.aborted) setBusy(false);
     }
   };
 
-  useEffect(() => {
-    void run("read_otter_watermark");
+  // The parent keys this form by target/server. Retire the request during
+  // unmount, before a response can publish into a different selection.
+  useLayoutEffect(() => {
+    void run();
     return () => {
-      ++generation.current;
+      operation.current?.abort();
     };
   }, []);
 
@@ -109,20 +127,23 @@ export function OtterWatermarkSettings() {
         onSubmit={(e) => {
           e.preventDefault();
           if (draft && snapshot && !busy && isDirty) {
-            void run("save_otter_watermark", { mark: draft, revision: snapshot.revision });
+            void run({ mark: draft, before: snapshot });
           }
         }}
       >
         <div className="settings-network-row">
           <div className="settings-network-row__label">
-            <strong>{key("title")}</strong>
-            <span>{key("scope")}</span>
+            <strong>{key(target ? "title" : "localTitle")}</strong>
+            <span>{target ? tf("settings.watermark.deviceScope", { device: target.name }) : key("scope")}</span>
           </div>
           <div className="settings-network-row__actions">
             {isDirty ? (
               <Button compact variant="primary" type="submit" loading={busy} disabled={busy}>
                 {key("save")}
               </Button>
+            ) : null}
+            {target || error ? (
+              <Button compact type="button" disabled={busy} onClick={() => void run()}>{key("reload")}</Button>
             ) : null}
             <Switch
               aria-label={key("enabled")}

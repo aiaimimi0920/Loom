@@ -16,6 +16,9 @@ mod live_media_device_auth {
     include!("otter_connection_lease.rs");
     include!("otter_locale_http.rs");
     include!("otter_shortcut_http.rs");
+    include!("otter_watermark_http.rs");
+    #[cfg(windows)]
+    include!("otter_watermark_native_joint.rs");
     include!("device_challenge_budget.rs");
     include!("http_body_admission.rs");
     type Socket = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>;

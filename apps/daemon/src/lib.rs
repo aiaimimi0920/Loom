@@ -121,6 +121,7 @@ mod naccount;
 mod otter_canvas;
 mod otter_locale;
 mod otter_shortcuts;
+mod otter_watermark;
 mod periodic_maintenance;
 pub use listener_events::DaemonShutdown;
 use listener_events::ListenerEvents;

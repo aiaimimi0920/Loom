@@ -132,7 +132,7 @@ export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
                 controller={controller}
               />
             ) : activeCategory === "general" ? (
-              <OtterGeneralSettingsPanel targetState={otterTargetState} />
+              <OtterGeneralSettingsPanel targetState={otterTargetState} baseUrl={snapshot.baseUrl} online={online} />
             ) : activeCategory === "shortcuts" ? (
               <OtterShortcutSettings controller={controller} targetState={otterTargetState} />
             ) : activeCategory === "cache" ? (
