@@ -19,7 +19,7 @@ export type WatermarkSnapshot = {
 };
 
 class WatermarkError extends Error {
-  constructor(readonly reason: "offline" | "unsupported" | "unavailable" | "unconfirmed" | "conflict" | "rejected") {
+  constructor(readonly reason: "offline" | "unsupported" | "unavailable" | "profileUnavailable" | "unconfirmed" | "conflict" | "rejected") {
     super(reason);
   }
 }
@@ -31,7 +31,8 @@ export function watermarkErrorKey(error: unknown): string | undefined {
   if (code === "watermark_receiver_offline") return "offline";
   if (code === "watermark_revision_conflict" || code === "watermark_receiver_changed" ||
       code === "watermark_request_in_flight") return "conflict";
-  if (code === "watermark_device_unavailable" || code === "watermark_profile_unavailable") return "unavailable";
+  if (code === "watermark_device_unavailable") return "unpaired";
+  if (code === "watermark_profile_unavailable") return "profileUnavailable";
   return undefined;
 }
 
@@ -54,6 +55,7 @@ function target(value: unknown, deviceId: string): Record<string, unknown> {
 
 function readSnapshot(view: Record<string, unknown>): WatermarkSnapshot {
   if (view.state === "offline" || view.state === "unsupported") throw new WatermarkError(view.state);
+  if (view.state === "unavailable") throw new WatermarkError("profileUnavailable");
   const snapshot = object(view.snapshot);
   if (view.state !== "ready" || !snapshot || !revision(snapshot.revision) || !identifier(view.receiverGeneration)) {
     throw new WatermarkError("unavailable");

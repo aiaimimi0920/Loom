@@ -50,8 +50,14 @@ export function OtterWatermarkSettings({ baseUrl, online, target }: {
         setError(key("offline"));
         return;
       }
-      const ids = target ? [target.id] : await listWatermarkTargetIds(baseUrl);
+      const pairedIds = await listWatermarkTargetIds(baseUrl);
       controller.signal.throwIfAborted();
+      if (target && !pairedIds.includes(target.id)) {
+        if (save) setNeedsReload(true);
+        setError(key("unpaired"));
+        return;
+      }
+      const ids = target ? [target.id] : pairedIds;
       if (save && (ids.length !== devices.length || ids.some((id, i) => id !== devices[i].id))) {
         setNeedsReload(true);
         setError(key("targetsChanged"));
@@ -84,7 +90,7 @@ export function OtterWatermarkSettings({ baseUrl, online, target }: {
       }
     } catch {
       if (!controller.signal.aborted) {
-        setError(key(target ? "unavailable" : "targetListUnavailable"));
+        setError(key("targetListUnavailable"));
       }
     } finally {
       if (!controller.signal.aborted) setBusy(false);

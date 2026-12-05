@@ -17,6 +17,7 @@ export type FullscreenDndMode = "games" | "all" | "off";
 interface OtterDeviceSnapshot {
   id: string;
   name: string;
+  isLoomHost?: boolean;
   localeDevice?: LoomManagedDevice;
   shortcutView?: View;
 }
@@ -114,7 +115,7 @@ export function useOtterTargetSettings({
         for (const dev of managedRes.value.devices) {
           if (dev.approval !== "approved" || dev.enabled === false) continue;
           const view = parseView(dev.shortcuts) ?? undefined;
-          byId.set(dev.id, { id: dev.id, name: dev.name, shortcutView: view });
+          byId.set(dev.id, { id: dev.id, name: dev.name, isLoomHost: dev.isLocal, shortcutView: view });
         }
       }
       if (localeRes.status === "fulfilled") {
@@ -123,6 +124,7 @@ export function useOtterTargetSettings({
           byId.set(locDev.id, {
             id: locDev.id,
             name: existing?.name || locDev.name,
+            isLoomHost: existing?.isLoomHost,
             shortcutView: existing?.shortcutView,
             localeDevice: locDev,
           });
@@ -137,6 +139,7 @@ export function useOtterTargetSettings({
         nextList.map((d) => ({
           id: d.id,
           name: duplicateNames.has(d.name) ? `${d.name} (${d.id})` : d.name,
+          isLoomHost: d.isLoomHost,
         })),
       );
     } finally {

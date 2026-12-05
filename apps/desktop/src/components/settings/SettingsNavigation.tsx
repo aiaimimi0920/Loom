@@ -13,6 +13,7 @@ import { type SettingsAppId, type SettingsSectionId } from "./settingsModel";
 export interface OtterTargetDeviceOption {
   id: string;
   name: string;
+  isLoomHost?: boolean;
 }
 
 interface SettingsLocateTarget {
@@ -143,7 +144,7 @@ export function SettingsCategoryTabs() {
 }
 
 export function SettingsSubheaderBar() {
-  const { t } = useUiText();
+  const { t, tf } = useUiText();
   const navigation = useSettingsNavigation();
   if (!navigation) return null;
   const missingTarget = navigation.otterTarget !== "all"
@@ -164,7 +165,7 @@ export function SettingsSubheaderBar() {
             {missingTarget && <option value={navigation.otterTarget} disabled>{navigation.otterTarget}</option>}
             {navigation.otterDevices.map((device) => (
               <option key={device.id} value={device.id}>
-                {device.name}
+                {device.isLoomHost ? tf("settings.otterTarget.loomHost", { name: device.name }) : device.name}
               </option>
             ))}
           </Select>

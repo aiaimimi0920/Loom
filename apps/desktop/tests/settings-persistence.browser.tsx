@@ -46,7 +46,8 @@ const lastRequest: Partial<Record<DeviceId, Request>> = {};
 const receipts: Partial<Record<DeviceId, { requestId: string; status: string; appliedRevision?: string }>> = {};
 let releaseA: (() => void) | undefined;
 let releaseB: (() => void) | undefined;
-let deferA = false, deferB = false, hideDeviceB = false, includeIneligible = false;
+let deferA = false, deferB = false, hideDeviceB = false, includeIneligible = false, unreadableB = false;
+let localAliasWatermarkReads = 0;
 
 function settleWatermark(id: DeviceId, status: "applied" | "conflict") {
   const request = lastRequest[id]!;
@@ -79,6 +80,7 @@ async function watermarkResponse(id: DeviceId, init?: RequestInit) {
     await new Promise<void>((resolve) => { releaseB = resolve; });
   }
   if (state.offline) return reply({ ...identity, state: "offline" });
+  if (id === "b" && unreadableB) return reply({ ...identity, state: "unavailable", snapshot: null });
   return reply({
     ...identity, state: "ready", snapshot: receipts[id]?.status === "applied" ? state.snapshot : snapshot,
     receipts: receipts[id] ? [receipts[id]] : [],
@@ -90,15 +92,20 @@ window.fetch = async (input, init) => {
   if (!url.includes("/v1/")) return network(input, init);
   if (url.endsWith("/v1/runtime/app-paths")) { ++paths; return reply({}, 503); }
   if (url === "/c/v1/devices") {
-    const devices = shortcutDevices.filter(({ id }) => !hideDeviceB || id !== "b");
+    const devices: ((typeof shortcutDevices)[number] & { isLocal?: boolean })[] =
+      shortcutDevices.filter(({ id }) => !hideDeviceB || id !== "b");
     if (includeIneligible) {
-      devices.push({ ...shortcutDevices[0], id: "local", publicKey: "" });
+      devices.push({ ...shortcutDevices[0], id: "device-000-local", publicKey: "", isLocal: true });
       devices.push({ ...shortcutDevices[0], id: "disabled", enabled: false });
     }
     return reply({ devices, pending: [{ ...shortcutDevices[0], id: "pending", approval: "pending" }], connectedClients: 2 });
   }
   const watermarkPath = url.match(/^\/c\/v1\/devices\/([ab])\/watermark(?:-requests)?$/);
   if (watermarkPath) return watermarkResponse(watermarkPath[1] as "a" | "b", init);
+  if (url === "/c/v1/devices/device-000-local/watermark") {
+    ++localAliasWatermarkReads;
+    return reply({ error: { code: "watermark_device_unavailable", message: "watermark_device_unavailable" } }, 403);
+  }
   if (url === "/c/v1/devices/b/locale-requests") {
     ++localeRequests;
     if (!acceptLocaleRequest) return reply({}, 409);
@@ -193,9 +200,10 @@ async function run() {
   stored.shortcuts = { ...DEFAULT_LOOM_SETTINGS.shortcuts, capture: { ...DEFAULT_LOOM_SETTINGS.shortcuts.capture, keys: "Ctrl+F9" } };
   render("/c");
   await until(() => !!tray()?.matches(":enabled"), "shortcut test could not load settings");
+  includeIneligible = true;
   tab("Otter")!.click();
   const targets = () => document.querySelector<HTMLSelectElement>(".settings-otter-target-select");
-  await until(() => targets()?.options.length === 3, "shortcut device list did not load");
+  await until(() => targets()?.options.length === 4, "shortcut device list did not load");
   tab("Shortcuts")!.click();
   targets()!.value = "b";
   targets()!.dispatchEvent(new Event("change", { bubbles: true }));
@@ -258,6 +266,19 @@ async function run() {
     await until(() => !!save()?.matches(":enabled"), "edited watermark did not become savable");
   };
   requireThat(targets()?.options[1].text !== targets()?.options[2].text, "same-name devices lack ID disambiguation");
+  requireThat(targets()?.querySelector('option[value="device-000-local"]')?.textContent?.includes("Loom host (not Otter)") === true,
+    "the target picker did not distinguish the Loom Host from Otter devices");
+  selectTarget("device-000-local");
+  await until(() => !!alert(), "the synthetic Loom Host entry had no feedback");
+  requireThat(alert().includes("not a paired Otter device"),
+    `the synthetic Loom Host entry did not explain how to select a paired Otter: ${alert()}`);
+  requireThat(!watermarkSwitch()?.matches(":enabled") && localAliasWatermarkReads === 0,
+    "watermark sent a request for the synthetic Loom Host entry");
+  unreadableB = true;
+  selectTarget("b");
+  await until(() => alert().includes("is connected but could not read"), "an unreadable receiver profile was reported as unpaired");
+  requireThat(!watermarkSwitch()?.matches(":enabled"), "unreadable receiver profile exposed an editable default");
+  unreadableB = false;
   deferA = true;
   selectTarget("a");
   await until(() => !!releaseA, "first target did not load");
@@ -281,7 +302,6 @@ async function run() {
   await pause(100);
   requireThat(pattern()?.value === "Device A" && toasts.length === 0, "old applied receipt escaped its target");
 
-  includeIneligible = true;
   selectTarget("all");
   await until(() => !!watermarkSwitch()?.matches(":enabled"), "broadcast form did not load paired settings");
   requireThat(watermark()?.textContent?.includes("Broadcast the export watermark") === true

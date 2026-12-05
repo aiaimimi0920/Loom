@@ -10,6 +10,8 @@ per eligible paired device that needs a change, with that device's own
 snapshot and generation. Already matching devices are re-read; unreadable or
 unconfirmed devices are not reported as successes. A changed paired-device
 list requires a reload before saving. There is no local profile fallback.
+The shared settings picker labels the synthetic Loom Host separately from
+Otter devices. Selecting it does not read or write a watermark.
 
 | Route | Authorization | Contract |
 |---|---|---|
