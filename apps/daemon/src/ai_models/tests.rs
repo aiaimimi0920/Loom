@@ -428,6 +428,12 @@ fn supervisor_is_lazy_coalesces_switches_reaps_and_closes_process() {
     });
     let first = seen.recv().unwrap();
     assert_eq!(first, seen.recv().unwrap());
+    // Both threads that acquired the initial leases are gone. Reopening must
+    // keep the same child, not silently cover a thread-bound teardown by restarting it.
+    assert_eq!(
+        first,
+        start_fixture(center, &executable, &model_dir, "one.gguf")
+    );
     assert_eq!(
         broker(&BrokerProvider(gateway.clone()), None).unwrap(),
         "structured fixture"

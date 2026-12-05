@@ -25,6 +25,8 @@ PLUGIN_INPUTS = (
 CANDIDATE_INPUTS = (
     ".github/", ".config/", ".cargo/", "scripts/", "native/", "security/",
     "resources/", "apps/desktop/src-tauri/",
+    # The managed model process is part of the installed daemon's native lifecycle.
+    "apps/daemon/src/ai_models/process",
 )
 SHARED_INPUTS = {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rust-toolchain"}
 JS_SUFFIXES = {".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".jsx", ".tsx"}

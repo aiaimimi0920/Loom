@@ -31,6 +31,7 @@ class CandidateScopeTests(unittest.TestCase):
     def test_native_and_release_metadata_keep_core_smoke(self):
         self.assertEqual(candidate_scope(["native/libaria2/bridge.cpp"]), (True, False))
         self.assertEqual(candidate_scope(["docs/release-provenance.md"]), (True, False))
+        self.assertEqual(candidate_scope(["apps/daemon/src/ai_models/process.rs"]), (True, False))
 
     def test_boundary_inputs_and_ambiguity_keep_full_smoke(self):
         for paths in ([], ["Cargo.lock"], ["scripts/verify-release.ps1"], ["framework-packages/host/Cargo.toml"],

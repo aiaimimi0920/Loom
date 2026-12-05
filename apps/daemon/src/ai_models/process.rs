@@ -11,7 +11,16 @@ mod platform {
     use std::path::Path;
     use std::process::{Child, Command, Stdio};
 
-    pub(super) struct RuntimeProcess(Child);
+    pub(super) struct RuntimeProcess {
+        child: Child,
+        #[cfg(target_os = "linux")]
+        launcher: Option<LinuxLauncher>,
+    }
+
+    fn terminate(child: &mut Child) {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 
     impl RuntimeProcess {
         pub(super) fn spawn(executable: &Path, args: &[&str]) -> std::io::Result<Self> {
@@ -24,28 +33,15 @@ mod platform {
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
             #[cfg(target_os = "linux")]
-            {
-                use std::os::unix::process::CommandExt;
-                let parent = std::process::id() as libc::pid_t;
-                // SAFETY: this pre-exec hook uses only syscalls; the parent check covers
-                // termination between fork and registration of the death signal.
-                unsafe {
-                    command.pre_exec(move || {
-                        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
-                            return Err(std::io::Error::last_os_error());
-                        }
-                        if libc::getppid() != parent {
-                            return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
-                        }
-                        Ok(())
-                    });
-                }
-            }
-            Ok(Self(command.spawn()?))
+            return LinuxLauncher::spawn(command);
+            #[cfg(not(target_os = "linux"))]
+            Ok(Self {
+                child: command.spawn()?,
+            })
         }
 
         pub(super) fn alive(&mut self) -> bool {
-            matches!(self.0.try_wait(), Ok(None))
+            matches!(self.child.try_wait(), Ok(None))
         }
 
         pub(super) fn owns_port(&self, port: u16) -> bool {
@@ -68,7 +64,7 @@ mod platform {
                 return false;
             }
             let socket = format!("socket:[{inode}]");
-            std::fs::read_dir(format!("/proc/{}/fd", self.0.id())).is_ok_and(|mut entries| {
+            std::fs::read_dir(format!("/proc/{}/fd", self.child.id())).is_ok_and(|mut entries| {
                 entries.any(|entry| {
                     entry
                         .ok()
@@ -81,8 +77,73 @@ mod platform {
 
     impl Drop for RuntimeProcess {
         fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+            terminate(&mut self.child);
+            #[cfg(target_os = "linux")]
+            if let Some(launcher) = self.launcher.take() {
+                let _ = launcher.shutdown.send(());
+                let _ = launcher.thread.join();
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    struct LinuxLauncher {
+        shutdown: std::sync::mpsc::Sender<()>,
+        thread: std::thread::JoinHandle<()>,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl LinuxLauncher {
+        fn spawn(mut command: Command) -> std::io::Result<RuntimeProcess> {
+            use std::sync::mpsc::{channel, sync_channel, SendError};
+            // Linux delivers PDEATHSIG when the spawning thread exits, not just
+            // when the process exits. Give the child a parent for its whole session.
+            let (handoff, ready) = sync_channel(0);
+            let (shutdown, shutdown_rx) = channel();
+            let thread = std::thread::Builder::new()
+                .name("loom-llama-parent".into())
+                .spawn(move || {
+                    use std::os::unix::process::CommandExt;
+                    let parent = std::process::id() as libc::pid_t;
+                    // SAFETY: this pre-exec hook uses only syscalls; the parent check covers
+                    // termination between fork and registration of the death signal.
+                    unsafe {
+                        command.pre_exec(move || {
+                            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                                return Err(std::io::Error::last_os_error());
+                            }
+                            if libc::getppid() != parent {
+                                return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+                            }
+                            Ok(())
+                        });
+                    }
+                    let spawned = command.spawn();
+                    let started = spawned.is_ok();
+                    match handoff.send(spawned) {
+                        Ok(()) if started => {
+                            let _ = shutdown_rx.recv();
+                        }
+                        Err(SendError(Ok(mut child))) => terminate(&mut child),
+                        _ => (),
+                    }
+                })?;
+            let child = ready
+                .recv()
+                .map_err(|_| {
+                    std::io::Error::other("local inference launcher stopped before startup")
+                })
+                .and_then(|result| result);
+            match child {
+                Ok(child) => Ok(RuntimeProcess {
+                    child,
+                    launcher: Some(Self { shutdown, thread }),
+                }),
+                Err(error) => {
+                    let _ = thread.join();
+                    Err(error)
+                }
+            }
         }
     }
 }
