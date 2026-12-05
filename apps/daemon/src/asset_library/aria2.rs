@@ -6,7 +6,7 @@ use std::{
 };
 
 // Reclaim only the two engine files created by this task without recursively deleting anything else in the directory.
-pub(super) fn cleanup(directory: &Path) {
+pub(crate) fn cleanup(directory: &Path) {
     let Ok(metadata) = fs::symlink_metadata(directory) else {
         return;
     };

@@ -124,12 +124,13 @@
   display: none;
 }
 
-.settings-general-panel > .settings-network-row:last-child,
-.settings-network-panel > .settings-network-row:last-child,
-.settings-mcp-panel > .settings-network-row:last-child,
-.settings-art-store-panel > .settings-network-row:last-child,
+.settings-general-panel:last-child > .settings-network-row:last-child,
+.settings-network-panel:last-child > .settings-network-row:last-child,
+.settings-mcp-panel:last-child > .settings-network-row:last-child,
+.settings-art-store-panel:last-child > .settings-network-row:last-child,
 .settings-connection-fields:last-child,
 .otter-cache-group > .otter-cache-row:last-child,
+.about-panel__group > .settings-network-row:last-child,
 .about-panel__group .about-panel__rows > div:last-child {
   border-bottom: 0;
 }

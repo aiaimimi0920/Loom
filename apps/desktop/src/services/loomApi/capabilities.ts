@@ -104,6 +104,7 @@ export interface CapabilityCatalogSnapshot {
 export interface CapabilityPluginSnapshot {
   plugins: CapabilityPluginRecord[];
   diskBytesByPlugin: Record<string, number>;
+  requiredFeaturesByPlugin?: Record<string, string[]>;
 }
 
 export type CapabilitySettingFieldType = "string" | "number" | "boolean" | "enum" | "json";
@@ -149,6 +150,7 @@ export async function listCapabilityPlugins(baseUrl: string): Promise<Capability
   return {
     plugins: Array.isArray(response.plugins) ? response.plugins : [],
     diskBytesByPlugin: response.diskBytesByPlugin ?? {},
+    ...(response.requiredFeaturesByPlugin ? { requiredFeaturesByPlugin: response.requiredFeaturesByPlugin } : {}),
   };
 }
 

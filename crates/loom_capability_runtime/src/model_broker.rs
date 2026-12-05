@@ -12,7 +12,22 @@ use uuid::Uuid;
 
 const MAX_FRAME: usize = 256 * 1024;
 const MAX_RESPONSE: usize = 128 * 1024;
-const MAX_REQUESTS: usize = 128;
+const MAX_REQUESTS: usize = 65_536;
+
+/// Host-side completion seam. The capability wire contract contains no endpoint or credential.
+pub struct ModelCompletionRequest {
+    pub plugin_id: Option<String>,
+    pub system: String,
+    pub user: String,
+    pub response_schema: Option<Value>,
+    pub provider_mode: Option<String>,
+}
+
+pub trait ModelCompletionProvider: Send + Sync {
+    fn begin_invocation(&self, _plugin_id: &str, _command_id: &str, _input: &Value) {}
+    fn end_invocation(&self, _plugin_id: &str) {}
+    fn complete(&self, request: ModelCompletionRequest) -> Result<String, String>;
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,8 +49,31 @@ pub(crate) struct ModelBroker {
 }
 
 impl ModelBroker {
-    pub(crate) fn start() -> std::io::Result<Self> {
-        Self::with_mode_handler(super::model_provider::complete)
+    #[allow(dead_code)]
+    pub(crate) fn start(
+        provider: Option<std::sync::Arc<dyn ModelCompletionProvider>>,
+    ) -> std::io::Result<Self> {
+        Self::start_for_plugin(None, provider)
+    }
+
+    pub(crate) fn start_for_plugin(
+        plugin_id: Option<String>,
+        provider: Option<std::sync::Arc<dyn ModelCompletionProvider>>,
+    ) -> std::io::Result<Self> {
+        Self::with_mode_handler(
+            move |system, user, response_schema, provider_mode| match &provider {
+                Some(provider) => provider.complete(ModelCompletionRequest {
+                    plugin_id: plugin_id.clone(),
+                    system,
+                    user,
+                    response_schema,
+                    provider_mode,
+                }),
+                None => {
+                    super::model_provider::complete(system, user, response_schema, provider_mode)
+                }
+            },
+        )
     }
 
     #[cfg(test)]
@@ -317,6 +355,40 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err_text, "model broker provider mode is invalid");
+    }
+
+    #[test]
+    fn framed_requests_use_the_injected_provider_only_after_validation() {
+        struct Provider;
+        impl ModelCompletionProvider for Provider {
+            fn complete(&self, request: ModelCompletionRequest) -> Result<String, String> {
+                assert_eq!(
+                    request.plugin_id.as_deref(),
+                    Some("neuro.official/text-translation")
+                );
+                assert_eq!(request.system, "system");
+                assert_eq!(request.user, "words");
+                assert_eq!(request.provider_mode.as_deref(), Some("auto"));
+                assert_eq!(request.response_schema, Some(json!({ "type": "string" })));
+                Ok("host-provided result".to_owned())
+            }
+        }
+
+        let broker = ModelBroker::start_for_plugin(
+            Some("neuro.official/text-translation".to_owned()),
+            Some(std::sync::Arc::new(Provider)),
+        )
+        .unwrap();
+        let mut frame = json!({
+            "token": "x".repeat(64), "system": "system", "user": "words",
+            "responseSchema": { "type": "string" }, "providerMode": "auto",
+        });
+        assert!(send_request(&broker.address, &frame).is_err());
+        frame["token"] = json!(broker.token);
+        assert_eq!(
+            send_request(&broker.address, &frame).unwrap(),
+            "host-provided result"
+        );
     }
 
     #[test]

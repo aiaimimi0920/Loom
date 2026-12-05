@@ -281,8 +281,17 @@ fn dispatch_connection(
                 (job.request.method.as_str(), path),
                 (
                     "POST",
-                    "/v1/invoke/cancel" | "/v1/otter/relay/register" | "/v1/otter/relay/results"
+                    "/v1/invoke/cancel"
+                        | "/v1/otter/relay/register"
+                        | "/v1/otter/relay/results"
+                        | "/v1/ai/runtime/stop"
+                        | "/v1/ai/local-models/pause"
+                        | "/v1/ai/local-models/cancel"
                 ) | ("GET", "/v1/otter/relay/pending")
+                    | (
+                        "PUT",
+                        "/v1/ai/routing" | "/v1/ai/capability-model" | "/v1/ai/secondary-config"
+                    )
             );
             match executor.as_ref() {
                 _ if is_control => {

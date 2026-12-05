@@ -84,7 +84,7 @@ export function AccountSettingsPanel({ baseUrl, online = true }: { baseUrl: stri
           <div className="settings-network-row__label"><strong>{t("settings.cloud.account.deviceNameLabel")}</strong></div>
           <div className="settings-account-inline-control">
             <Input aria-label={t("settings.cloud.account.deviceNameLabel")} value={deviceName} maxLength={80} onChange={(event) => setDeviceName(event.target.value)} disabled={busy} />
-            <Button variant="primary" loading={busy} disabled={busy || !origin.trim() || !deviceName.trim()} onClick={() => void perform("start", { origin, deviceName })}>{t("settings.cloud.account.signIn")}</Button>
+            <Button compact variant="primary" loading={busy} disabled={busy || !origin.trim() || !deviceName.trim()} onClick={() => void perform("start", { origin, deviceName })}>{t("settings.cloud.account.signIn")}</Button>
           </div>
         </div>
         {view.remoteRevoked === false && <Notice tone="warning">{t("settings.cloud.account.remoteRevokePending")}</Notice>}

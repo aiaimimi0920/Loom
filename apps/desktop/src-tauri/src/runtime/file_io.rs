@@ -208,7 +208,7 @@ fn configure_no_follow(options: &mut OpenOptions) {
 #[cfg(not(any(unix, windows)))]
 fn configure_no_follow(_options: &mut OpenOptions) {}
 
-fn metadata_is_windows_reparse(metadata: &fs::Metadata) -> bool {
+pub(super) fn metadata_is_windows_reparse(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

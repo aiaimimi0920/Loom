@@ -10,9 +10,8 @@ use std::path::Path;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use loom_gateway::{
-    classify_gateway_origin, GatewayClient, GatewayClientConfig, GatewayError, GatewayOriginKind,
-};
+use crate::ai_models::{ModelCenter, ModelError};
+use loom_gateway::{GatewayClient, GatewayClientConfig, GatewayError, GatewayOriginKind};
 use loom_tool_registry::credentials::{
     CredentialInput, CredentialScope, CredentialStore, CredentialValueType,
 };
@@ -181,14 +180,27 @@ pub(crate) enum AiGatewayRelayError {
     Storage(String),
     #[error("AI Gateway upstream error: {0}")]
     Upstream(#[from] GatewayError),
+    #[error(transparent)]
+    Local(#[from] ModelError),
 }
 
 pub(crate) trait AiGatewayService: Send + Sync {
+    fn model_center(&self) -> Option<&ModelCenter> {
+        None
+    }
+
     fn status(&self) -> AiGatewayStatus;
     fn chat_completion(
         &self,
         request: Value,
     ) -> Result<AiChatCompletionOutcome, AiGatewayRelayError>;
+    fn chat_completion_limited(
+        &self,
+        request: Value,
+        _: Option<Duration>,
+    ) -> Result<AiChatCompletionOutcome, AiGatewayRelayError> {
+        self.chat_completion(request)
+    }
     fn list_models(&self) -> Result<Value, AiGatewayRelayError>;
     fn update_config(
         &self,
@@ -210,6 +222,9 @@ struct ActiveGatewayEndpoint {
 
 pub(crate) struct ManagedAiGateway {
     inner: RwLock<Option<ActiveGatewayEndpoint>>,
+    // Serialize config writes without blocking chat against the currently active client.
+    config_write: std::sync::Mutex<()>,
+    models: Option<ModelCenter>,
 }
 
 impl ManagedAiGateway {
@@ -241,15 +256,19 @@ impl ManagedAiGateway {
         initial: AiGatewayConfig,
         control_plane_root: Option<&Path>,
     ) -> Result<Self, AiGatewayRelayError> {
-        let resolved = match initial {
-            AiGatewayConfig::Gateway(endpoint) => Some(Self::from_endpoint(endpoint)?),
-            AiGatewayConfig::Unconfigured => match control_plane_root {
-                Some(root) => load_persisted_endpoint(root)?,
-                None => None,
-            },
+        let persisted = control_plane_root
+            .map(load_persisted_endpoint)
+            .transpose()?
+            .flatten();
+        let resolved = match (persisted, initial) {
+            (Some(settings), _) => settings,
+            (None, AiGatewayConfig::Gateway(endpoint)) => Some(Self::from_endpoint(endpoint)?),
+            (None, AiGatewayConfig::Unconfigured) => None,
         };
         Ok(Self {
             inner: RwLock::new(resolved),
+            config_write: std::sync::Mutex::new(()),
+            models: control_plane_root.map(ModelCenter::new).transpose()?,
         })
     }
 }
@@ -272,7 +291,7 @@ fn load_persisted_token(control_plane_root: &Path) -> Result<Option<String>, AiG
 
 fn load_persisted_endpoint(
     control_plane_root: &Path,
-) -> Result<Option<ActiveGatewayEndpoint>, AiGatewayRelayError> {
+) -> Result<Option<Option<ActiveGatewayEndpoint>>, AiGatewayRelayError> {
     let path = settings_file_path(control_plane_root);
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
@@ -282,7 +301,7 @@ fn load_persisted_endpoint(
     let persisted: PersistedAiGatewaySettings = serde_json::from_slice(&bytes)
         .map_err(|error| AiGatewayRelayError::Storage(error.to_string()))?;
     if !persisted.enabled || persisted.base_url.trim().is_empty() {
-        return Ok(None);
+        return Ok(Some(None));
     }
     let timeout_secs = persisted
         .timeout_seconds
@@ -297,11 +316,15 @@ fn load_persisted_endpoint(
         timeout: Duration::from_secs(timeout_secs),
     };
     ManagedAiGateway::from_endpoint(endpoint)
-        .map(Some)
+        .map(|endpoint| Some(Some(endpoint)))
         .map_err(AiGatewayRelayError::Upstream)
 }
 
 impl AiGatewayService for ManagedAiGateway {
+    fn model_center(&self) -> Option<&ModelCenter> {
+        self.models.as_ref()
+    }
+
     fn status(&self) -> AiGatewayStatus {
         let guard = self
             .inner
@@ -333,7 +356,15 @@ impl AiGatewayService for ManagedAiGateway {
         &self,
         request: Value,
     ) -> Result<AiChatCompletionOutcome, AiGatewayRelayError> {
-        let (client, default_model) = {
+        self.chat_completion_limited(request, None)
+    }
+
+    fn chat_completion_limited(
+        &self,
+        request: Value,
+        limit: Option<Duration>,
+    ) -> Result<AiChatCompletionOutcome, AiGatewayRelayError> {
+        let (client, base_url, default_model, timeout) = {
             let guard = self
                 .inner
                 .read()
@@ -341,7 +372,12 @@ impl AiGatewayService for ManagedAiGateway {
             let Some(active) = guard.as_ref() else {
                 return Err(AiGatewayRelayError::NotConfigured);
             };
-            (active.client.clone(), active.default_model.clone())
+            (
+                active.client.clone(),
+                active.base_url.clone(),
+                active.default_model.clone(),
+                active.timeout,
+            )
         };
 
         let mut payload = request
@@ -371,24 +407,14 @@ impl AiGatewayService for ManagedAiGateway {
             ));
         }
 
-        let (response, request_id) = client.chat_completion(&Value::Object(payload))?;
-        let resolved_model = response
-            .get("model")
-            .and_then(Value::as_str)
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or(&model)
-            .to_owned();
-        let content = response
-            .pointer("/choices/0/message/content")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        Ok(AiChatCompletionOutcome {
-            response,
-            model: resolved_model,
-            content,
-            request_id,
-        })
+        Ok(crate::ai_models::send_gateway_chat(
+            &client,
+            &base_url,
+            self.models.as_ref().map(ModelCenter::protocol_cache),
+            payload,
+            &model,
+            limit.map(|limit| timeout.min(limit)),
+        )?)
     }
 
     fn list_models(&self) -> Result<Value, AiGatewayRelayError> {
@@ -410,6 +436,10 @@ impl AiGatewayService for ManagedAiGateway {
         update: AiGatewayConfigUpdate,
         control_plane_root: &Path,
     ) -> Result<AiGatewayStatus, AiGatewayRelayError> {
+        let _write = self
+            .config_write
+            .lock()
+            .map_err(|_| AiGatewayRelayError::Storage("AI Gateway config lock poisoned".into()))?;
         let timeout_seconds = update
             .timeout_seconds
             .unwrap_or(DEFAULT_GATEWAY_TIMEOUT_SECS);
@@ -418,19 +448,21 @@ impl AiGatewayService for ManagedAiGateway {
                 "timeoutSeconds must be between {MIN_GATEWAY_TIMEOUT_SECS} and {MAX_GATEWAY_TIMEOUT_SECS}"
             )));
         }
-        let base_url = update.base_url.trim().to_owned();
-        if update.enabled {
-            if base_url.is_empty() {
+        let raw_base_url = update.base_url.trim();
+        let base_url = if update.enabled {
+            if raw_base_url.is_empty() {
                 return Err(AiGatewayRelayError::InvalidConfig(
                     "baseUrl is required when enabling AI Gateway".into(),
                 ));
             }
-            classify_gateway_origin(&base_url)
-                .map_err(|error| AiGatewayRelayError::InvalidConfig(error.to_string()))?;
-        } else if !base_url.is_empty() {
-            classify_gateway_origin(&base_url)
-                .map_err(|error| AiGatewayRelayError::InvalidConfig(error.to_string()))?;
-        }
+            crate::ai_models::external::normalize_gateway_origin(raw_base_url)
+                .map_err(AiGatewayRelayError::InvalidConfig)?
+        } else if !raw_base_url.is_empty() {
+            crate::ai_models::external::normalize_gateway_origin(raw_base_url)
+                .map_err(AiGatewayRelayError::InvalidConfig)?
+        } else {
+            String::new()
+        };
 
         let credential_store = CredentialStore::new(control_plane_root);
         let credential_scope = ai_gateway_credential_scope();

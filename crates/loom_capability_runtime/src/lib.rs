@@ -22,6 +22,7 @@ pub use host::{
     CapabilityRuntimeHost, CapabilityRuntimePackage, CapabilityStagedResource, CommandScope,
     RuntimeHostLimits, UserGestureTarget,
 };
+pub use model_broker::{ModelCompletionProvider, ModelCompletionRequest};
 
 #[cfg(test)]
 mod tests;

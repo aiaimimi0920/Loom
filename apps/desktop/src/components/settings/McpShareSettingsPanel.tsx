@@ -321,15 +321,6 @@ function McpShareSession({ baseUrl, online }: { baseUrl: string; online: boolean
           >
             {t("settings.mcpShare.copyForAi")}
           </CopyButton>
-          <CopyButton
-            compact
-            label={t("settings.mcpShare.copyEndpoint")}
-            copiedLabel={t("common.copied")}
-            errorLabel={t("common.copyFailed")}
-            onCopy={() => navigator.clipboard.writeText(httpEndpoint)}
-          >
-            {t("settings.mcpShare.copyEndpoint")}
-          </CopyButton>
         </div>
       </div>
 
@@ -375,15 +366,6 @@ function McpShareSession({ baseUrl, online }: { baseUrl: string; online: boolean
               onCopy={() => navigator.clipboard.writeText(buildMcpClientJson(httpEndpoint, newlyIssuedToken))}
             >
               {t("settings.mcpShare.copyTokenJson")}
-            </CopyButton>
-            <CopyButton
-              compact
-              label={t("settings.mcpShare.copyForAi")}
-              copiedLabel={t("common.copied")}
-              errorLabel={t("common.copyFailed")}
-              onCopy={() => navigator.clipboard.writeText(buildAiOnboardingPrompt(httpEndpoint, newlyIssuedToken))}
-            >
-              {t("settings.mcpShare.copyForAi")}
             </CopyButton>
             <CopyButton
               compact

@@ -2,10 +2,12 @@
 
 import { zhHansSettingsCapabilities } from "./settingsCapabilities.ts";
 import { zhHansSettingsCloud } from "./settingsCloud.ts";
+import { zhHansSettingsAi } from "./settingsAi.ts";
 
 export const zhHansSettings = {
   ...zhHansSettingsCapabilities,
   ...zhHansSettingsCloud,
+  ...zhHansSettingsAi,
   "settings.builtin.title": "全局快捷键",
   "settings.builtin.action": "要绑定的动作",
   "settings.builtin.suppress": "全屏时释放截图快捷键",
@@ -175,10 +177,17 @@ export const zhHansSettings = {
   "settings.otterTarget.appliedDeviceToast": "已应用到 { $device }",
   "settings.otterGeneral.fullscreenDndTitle": "全屏免打扰",
   "settings.watermark.title": "导出水印 · 本机",
-  "settings.watermark.scope": "设置本机 Otter Native 导出的默认水印，不会更改其他设备。",
+  "settings.watermark.scope": "仅作用于本机 Otter 默认导出，不影响其他设备",
   "settings.watermark.enabled": "默认添加水印",
-  "settings.watermark.pattern": "水印文字",
-  "settings.watermark.tokens": "可用变量：{date}、{time}、{timestamp}、{width}、{height}、{sourceApp}。部分导出无法提供来源应用。",
+  "settings.watermark.pattern": "水印内容与位置",
+  "settings.watermark.styleLabel": "文字样式",
+  "settings.watermark.tileSpacingLabel": "平铺排布",
+  "settings.watermark.sizeShort": "字号",
+  "settings.watermark.opacityShort": "透明度%",
+  "settings.watermark.angleShort": "角度°",
+  "settings.watermark.stepXShort": "横距",
+  "settings.watermark.stepYShort": "纵距",
+  "settings.watermark.tokens": "可用变量：{date}、{time}、{timestamp}、{width}、{height}、{sourceApp}",
   "settings.watermark.position": "位置",
   "settings.watermark.tile": "平铺",
   "settings.watermark.topLeft": "左上",
@@ -192,9 +201,9 @@ export const zhHansSettings = {
   "settings.watermark.angle": "角度 (°)",
   "settings.watermark.stepX": "横向间距 (px)",
   "settings.watermark.stepY": "纵向间距 (px)",
-  "settings.watermark.save": "保存默认设置",
+  "settings.watermark.save": "保存",
   "settings.watermark.reload": "重新读取",
-  "settings.watermark.saved": "已保存到本机。",
+  "settings.watermark.saved": "水印默认设置已保存",
   "settings.otterGeneral.dndOff": "关闭",
   "settings.shortcuts.cat.all": "全部",
   "settings.shortcuts.cat.capture": "捕获",

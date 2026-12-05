@@ -110,6 +110,7 @@ pub struct CapabilityRuntimeHealth {
 }
 
 pub(super) struct ActivePackage {
+    pub(super) model_provider: Option<Arc<dyn crate::ModelCompletionProvider>>,
     /// Shared rather than owned: `invoke` needs the package to outlive the per-package lock it
     /// releases across the blocking runtime call, and `contribution_snapshot` needs one per
     /// active plugin. Owning it made both deep-copy the entire manifest — every contribution,
@@ -141,6 +142,7 @@ struct InflightInvocation {
 
 /// Owns all plugin processes and resolves commands without plugin-specific branches.
 pub struct CapabilityRuntimeHost {
+    model_provider: Option<Arc<dyn crate::ModelCompletionProvider>>,
     limits: RuntimeHostLimits,
     packages: Mutex<HashMap<String, Arc<Mutex<ActivePackage>>>>,
     commands: Mutex<HashMap<String, String>>,
@@ -154,6 +156,7 @@ impl CapabilityRuntimeHost {
     #[must_use]
     pub fn new(limits: RuntimeHostLimits) -> Self {
         Self {
+            model_provider: None,
             limits,
             packages: Mutex::new(HashMap::new()),
             commands: Mutex::new(HashMap::new()),
@@ -162,6 +165,15 @@ impl CapabilityRuntimeHost {
             admission: Mutex::new(InvocationAdmission::default()),
             generation: AtomicU64::new(0),
         }
+    }
+
+    #[must_use]
+    pub fn with_model_completion_provider(
+        mut self,
+        provider: Arc<dyn crate::ModelCompletionProvider>,
+    ) -> Self {
+        self.model_provider = Some(provider);
+        self
     }
 
     pub fn activate(&self, package: CapabilityRuntimePackage) -> HostResult<()> {
@@ -185,7 +197,7 @@ impl CapabilityRuntimeHost {
         }
 
         let (process, effective_contributions) = if package.manifest.entrypoints.service.is_some() {
-            let (process, contributions) = start_runtime(&package)?;
+            let (process, contributions) = start_runtime(&package, self.model_provider.clone())?;
             let persistent = package
                 .manifest
                 .entrypoints
@@ -199,6 +211,7 @@ impl CapabilityRuntimeHost {
         let registered_contributions = effective_contributions.clone();
         let scope_id = format!("scope:{}", Uuid::new_v4().simple());
         let active = ActivePackage {
+            model_provider: self.model_provider.clone(),
             package: Arc::new(package),
             effective_contributions,
             command_schemas,

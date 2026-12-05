@@ -48,7 +48,23 @@ fn request_concurrency_class(request: &ParsedHttpRequest) -> RequestConcurrencyC
         ("GET", path) if run_path_id(path).is_some() || run_events_path_id(path).is_some() => {
             RequestConcurrencyClass::Concurrent
         }
-        ("POST", "/v1/ai/chat/completions") => RequestConcurrencyClass::Concurrent,
+        (
+            "POST",
+            "/v1/ai/chat/completions"
+            | "/v1/ai/test"
+            | "/v1/ai/runtime/stop"
+            | "/v1/ai/local-models/pause"
+            | "/v1/ai/local-models/cancel"
+            | "/v1/ai/gateway-models"
+            | "/v1/ai/secondary-models",
+        )
+        | ("GET", "/v1/ai/gateway-models")
+        | (
+            "PUT",
+            "/v1/ai/routing" | "/v1/ai/capability-model" | "/v1/ai/secondary-config",
+        ) => {
+            RequestConcurrencyClass::Concurrent
+        }
         ("POST", "/v1/asset-library/download" | "/v1/asset-library/download-control") => {
             RequestConcurrencyClass::Concurrent
         }

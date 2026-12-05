@@ -112,6 +112,7 @@ pub fn shutdown_download_engine() {
     asset_library::shutdown_download_engine();
 }
 mod ai_gateway;
+mod ai_models;
 mod capability_resources;
 mod http_body_admission;
 mod http_request;

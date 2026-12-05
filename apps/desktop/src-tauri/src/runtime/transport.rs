@@ -146,6 +146,9 @@ pub(super) fn http_request_json(
 }
 
 pub(super) fn daemon_action_timeout(path: &str) -> Duration {
+    if path == "/v1/ai/test" {
+        return Duration::from_secs(65);
+    }
     // Both ZIP import and an explicit catalog install can outlast the local RPC budget.
     if path == "/v1/frameworks/install"
         || path

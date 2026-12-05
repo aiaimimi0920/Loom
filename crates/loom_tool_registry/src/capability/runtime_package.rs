@@ -10,7 +10,9 @@ use loom_protocol::{
 };
 use loom_security::metadata_has_link_semantics;
 
-use super::types::{CapabilityInstallError, CapabilityResult};
+use super::types::{
+    CapabilityInstallError, CapabilityInstalledVersion, CapabilityPluginRecord, CapabilityResult,
+};
 use super::CapabilityPluginRegistry;
 use crate::private_store::read_bounded_regular_file;
 
@@ -37,6 +39,89 @@ impl CapabilityPluginRegistry {
             .iter()
             .find(|version| version.digest == digest)
             .ok_or_else(|| CapabilityInstallError::NotFound(digest.to_owned()))?;
+        let (manifest, package_dir) = self.read_installed_manifest(qualified_id, version)?;
+        let identity = PublisherIdentity {
+            id: manifest.publisher.id.clone(),
+            name: None,
+            website: None,
+            key_id: Some(manifest.publisher.key_id.clone()),
+        };
+        let signature = PackageSignature {
+            algorithm: manifest.signature.algorithm.clone(),
+            key_id: manifest.signature.key_id.clone(),
+            file: manifest.signature.file.clone(),
+        };
+        let trust_store_path = self.control_plane_root().join("plugin-trust.json");
+        let trust_store = TrustStore::load(&trust_store_path)
+            .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?;
+        let verified = verify_package_signature_with_digest(
+            &package_dir,
+            Some(&identity),
+            Some(&signature),
+            &trust_store,
+        )
+        .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?;
+        let trust_status = verified.trust_status;
+        trust_store
+            .effective_policy()
+            .enforce(trust_status.clone())
+            .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?;
+        // The signature check already hashed the package tree.
+        let actual_digest = match verified.canonical_digest {
+            Some(digest) => digest,
+            None => canonical_package_digest(&package_dir, Some(&signature.file))
+                .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?,
+        };
+        if actual_digest != digest {
+            return Err(CapabilityInstallError::InvalidPackage(
+                "installed package digest changed".to_owned(),
+            ));
+        }
+        Ok(VerifiedCapabilityPackage {
+            manifest,
+            package_dir,
+            digest: digest.to_owned(),
+            trust_status,
+        })
+    }
+
+    /// Advisory display metadata only: activation still verifies the full signed package.
+    pub fn installed_required_features(
+        &self,
+        record: &CapabilityPluginRecord,
+    ) -> CapabilityResult<Vec<String>> {
+        let digest = record
+            .active_digest
+            .as_deref()
+            .or_else(|| record.latest_semver_digest())
+            .ok_or_else(|| CapabilityInstallError::NotFound(record.qualified_id.clone()))?;
+        let version = record
+            .versions
+            .iter()
+            .find(|version| version.digest == digest)
+            .ok_or_else(|| CapabilityInstallError::NotFound(digest.to_owned()))?;
+        let (manifest, _) = self.read_installed_manifest(&record.qualified_id, version)?;
+        let api = manifest.host_compatibility.loom_capability_api;
+        let mut features = api.required_features;
+        let uses_broker = api
+            .optional_features
+            .iter()
+            .any(|item| item == "model-broker.v1")
+            || manifest
+                .permissions
+                .iter()
+                .any(|perm| perm == "loom.network.brokered");
+        if uses_broker && !features.iter().any(|item| item == "model-broker.v1") {
+            features.push("model-broker.v1".to_owned());
+        }
+        Ok(features)
+    }
+
+    fn read_installed_manifest(
+        &self,
+        qualified_id: &str,
+        version: &CapabilityInstalledVersion,
+    ) -> CapabilityResult<(CapabilityPackageManifest, PathBuf)> {
         let root = self.packages_root();
         let package_dir = root.join(&version.relative_path);
         let root_canonical = fs::canonicalize(&root)?;
@@ -67,53 +152,6 @@ impl CapabilityPluginRegistry {
                 "installed manifest does not match its registry identity".to_owned(),
             ));
         }
-        let identity = PublisherIdentity {
-            id: manifest.publisher.id.clone(),
-            name: None,
-            website: None,
-            key_id: Some(manifest.publisher.key_id.clone()),
-        };
-        let signature = PackageSignature {
-            algorithm: manifest.signature.algorithm.clone(),
-            key_id: manifest.signature.key_id.clone(),
-            file: manifest.signature.file.clone(),
-        };
-        let trust_store_path = self.control_plane_root().join("plugin-trust.json");
-        let trust_store = TrustStore::load(&trust_store_path)
-            .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?;
-        let verified = verify_package_signature_with_digest(
-            &package_dir,
-            Some(&identity),
-            Some(&signature),
-            &trust_store,
-        )
-        .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?;
-        let trust_status = verified.trust_status;
-        trust_store
-            .effective_policy()
-            .enforce(trust_status.clone())
-            .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?;
-        // Reuses the digest the signature check already hashed the tree for; recomputing it walked
-        // and hashed the whole package a second time on every enable, upgrade, rollback, settings
-        // read and startup activation.
-        let actual_digest = match verified.canonical_digest {
-            Some(digest) => digest,
-            // Unreachable while a signature is supplied: the digest is skipped only for an unsigned
-            // package. Recomputed rather than assumed so an unsigned path added later still gets
-            // the integrity check instead of silently losing it.
-            None => canonical_package_digest(&package_dir, Some(&signature.file))
-                .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?,
-        };
-        if actual_digest != digest {
-            return Err(CapabilityInstallError::InvalidPackage(
-                "installed package digest changed".to_owned(),
-            ));
-        }
-        Ok(VerifiedCapabilityPackage {
-            manifest,
-            package_dir,
-            digest: digest.to_owned(),
-            trust_status,
-        })
+        Ok((manifest, package_dir))
     }
 }

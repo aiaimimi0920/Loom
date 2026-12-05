@@ -1,10 +1,55 @@
 //! Integrates with the current Workers API; never reuses the legacy Art-store protocol or auto-executes remote payloads.
 mod aria2;
 mod aria2_native;
-#[cfg(any(not(windows), test))]
 mod aria2_portable;
 mod download;
 mod download_control;
+pub(crate) use aria2::cleanup as cleanup_download_engine_dir;
+pub(crate) use aria2_native::{
+    native_available as native_download_engine_available, State as DownloadEngineState,
+    Task as DownloadEngineTask,
+};
+pub(crate) fn start_engine_download(
+    client: reqwest::blocking::Client,
+    url: String,
+    directory: std::path::PathBuf,
+    expected_or_max: u64,
+    timeout: Duration,
+    state: std::sync::Arc<DownloadEngineState>,
+) -> std::result::Result<(aria2_relay::Relay, DownloadEngineTask, &'static str), &'static str> {
+    let max_bytes = if expected_or_max == 0 {
+        32 * 1024 * 1024 * 1024
+    } else {
+        expected_or_max
+    };
+    let relay = aria2_relay::Relay::start_model_stream(client, url, max_bytes)
+        .map_err(|_| "could not start download engine relay")?;
+    let (task, engine) = if aria2_native::native_available() {
+        (
+            aria2_native::start_with_timeout(
+                relay.url.clone(),
+                directory,
+                expected_or_max,
+                timeout,
+                state,
+            ),
+            "libaria2",
+        )
+    } else {
+        (
+            aria2_portable::start_with_timeout(
+                relay.url.clone(),
+                directory,
+                expected_or_max,
+                timeout,
+                state,
+            ),
+            "loom-engine",
+        )
+    };
+    let task = task.map_err(|_| "download engine is busy or unavailable")?;
+    Ok((relay, task, engine))
+}
 pub(crate) fn shutdown_download_engine() {
     aria2_native::shutdown();
 }
