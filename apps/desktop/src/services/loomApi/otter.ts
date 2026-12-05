@@ -5,6 +5,7 @@ import type {
   OtterWorkflowInstantiateResponse,
   LoomDeviceKind,
   LoomDevicesResponse,
+  LoomManagedDevice,
   LoomOtterBridgeStatus,
 } from "./otterTypes.ts";
 import { deleteJson, getJson, postJson, putJson } from "./transport.ts";
@@ -27,6 +28,18 @@ export async function listManagedDevices(
   baseUrl = DEFAULT_LOOM_DAEMON_URL,
 ): Promise<LoomDevicesResponse> {
   return await getJson<LoomDevicesResponse>(baseUrl, "/v1/devices");
+}
+
+// Transport and host labels don't identify an Otter control target.
+export function pairedOtterSettingsDevices(devices: readonly LoomManagedDevice[]): LoomManagedDevice[] {
+  const byId = new Map<string, LoomManagedDevice>();
+  for (const device of devices) {
+    if (device.isLocal || device.approval !== "approved" || device.enabled !== true ||
+        typeof device.publicKey !== "string" || !device.publicKey ||
+        typeof device.id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(device.id)) continue;
+    byId.set(device.id, device);
+  }
+  return [...byId.values()];
 }
 
 export async function approveManagedDevice(

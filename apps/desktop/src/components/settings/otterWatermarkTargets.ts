@@ -1,4 +1,4 @@
-import { listManagedDevices } from "../../services/loomApi/otter.ts";
+import { listManagedDevices, pairedOtterSettingsDevices } from "../../services/loomApi/otter.ts";
 import {
   readDeviceWatermark,
   saveDeviceWatermark,
@@ -28,9 +28,7 @@ export function marksEqual(a: Watermark, b: Watermark): boolean {
 
 export async function listWatermarkTargetIds(baseUrl: string): Promise<string[]> {
   const { devices } = await listManagedDevices(baseUrl);
-  return [...new Set(devices.filter((dev) =>
-    dev.approval === "approved" && dev.enabled && dev.publicKey && /^[a-zA-Z0-9_-]{1,64}$/.test(dev.id),
-  ).map((dev) => dev.id))].sort();
+  return pairedOtterSettingsDevices(devices).map((dev) => dev.id).sort();
 }
 
 async function readTarget(id: string, read: () => Promise<WatermarkSnapshot>, expected?: Watermark): Promise<DeviceState> {

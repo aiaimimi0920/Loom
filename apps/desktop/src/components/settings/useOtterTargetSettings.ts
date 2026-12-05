@@ -1,12 +1,11 @@
 // Synchronizes Otter target-device selection ("all" or per-device) with language, general preferences, full-screen DND, and device shortcut policies.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { parsePersistedDisplayLanguage, uiText } from "../../i18n/index.ts";
-import { listManagedDevices } from "../../services/loomApi/otter.ts";
-import { listOtterLocaleDevices, requestOtterLocale } from "../../services/loomApi/otterLocale.ts";
-import type { LoomManagedDevice } from "../../services/loomApi/otterTypes.ts";
+import { listManagedDevices, pairedOtterSettingsDevices } from "../../services/loomApi/otter.ts";
+import { requestOtterLocale } from "../../services/loomApi/otterLocale.ts";
+import { parseOtterLocale, type OtterLocaleState } from "../../services/loomApi/otterLocaleTypes.ts";
 import { parseView, validPolicy, validReceipt, type Action, type Policy, type View } from "../../services/loomApi/shortcutPolicy.ts";
 import { postJson } from "../../services/loomApi/transport.ts";
-import { selectCanonicalOtterLocaleDevices } from "../../services/managedDeviceGroups.ts";
 import { randomId } from "../../services/randomId.ts";
 import { startDisplayPolling } from "../../services/displayPolling.ts";
 import { pushAppToast } from "../feedback/AppFeedback";
@@ -17,8 +16,7 @@ export type FullscreenDndMode = "games" | "all" | "off";
 interface OtterDeviceSnapshot {
   id: string;
   name: string;
-  isLoomHost?: boolean;
-  localeDevice?: LoomManagedDevice;
+  locale: OtterLocaleState | null;
   shortcutView?: View;
 }
 
@@ -38,6 +36,15 @@ function notifyRequests(results: readonly PromiseSettledResult<boolean>[]) {
       : confirmed < results.length ? "settings.otterTarget.requestPartialToast"
       : "settings.otterTarget.requestSubmittedToast"),
   });
+}
+
+function readLocale(value: unknown): OtterLocaleState | null {
+  try {
+    return parseOtterLocale(value);
+  } catch {
+    // An invalid capability must not remove the paired ID or other capabilities.
+    return null;
+  }
 }
 
 function readLocalOverrides(): Record<string, LocalDeviceGeneralOverride> {
@@ -105,32 +112,14 @@ export function useOtterTargetSettings({
     const currentEpoch = epoch.current;
     reading.current = true;
     try {
-      const [managedRes, localeRes] = await Promise.allSettled([
-        listManagedDevices(baseUrl),
-        listOtterLocaleDevices(baseUrl),
-      ]);
+      const response = await listManagedDevices(baseUrl).catch(() => null);
       if (currentEpoch !== epoch.current) return;
-      const byId = new Map<string, OtterDeviceSnapshot>();
-      if (managedRes.status === "fulfilled") {
-        for (const dev of managedRes.value.devices) {
-          if (dev.approval !== "approved" || dev.enabled === false) continue;
-          const view = parseView(dev.shortcuts) ?? undefined;
-          byId.set(dev.id, { id: dev.id, name: dev.name, isLoomHost: dev.isLocal, shortcutView: view });
-        }
-      }
-      if (localeRes.status === "fulfilled") {
-        for (const locDev of selectCanonicalOtterLocaleDevices(localeRes.value)) {
-          const existing = byId.get(locDev.id);
-          byId.set(locDev.id, {
-            id: locDev.id,
-            name: existing?.name || locDev.name,
-            isLoomHost: existing?.isLoomHost,
-            shortcutView: existing?.shortcutView,
-            localeDevice: locDev,
-          });
-        }
-      }
-      const nextList = Array.from(byId.values());
+      const nextList = pairedOtterSettingsDevices(response?.devices ?? []).map((device) => ({
+        id: device.id,
+        name: device.name,
+        locale: readLocale(device.locale),
+        shortcutView: parseView(device.shortcuts) ?? undefined,
+      }));
       const duplicateNames = new Set(
         nextList.map((d) => d.name).filter((name, index, arr) => arr.indexOf(name) !== index),
       );
@@ -139,7 +128,6 @@ export function useOtterTargetSettings({
         nextList.map((d) => ({
           id: d.id,
           name: duplicateNames.has(d.name) ? `${d.name} (${d.id})` : d.name,
-          isLoomHost: d.isLoomHost,
         })),
       );
     } finally {
@@ -162,7 +150,7 @@ export function useOtterTargetSettings({
     [devices, otterTarget],
   );
 
-  const primaryTarget = targetDevices[0] ?? devices[0];
+  const primaryTarget = targetDevices[0];
   const deviceOverride = otterTarget !== "all" ? overrides[otterTarget] : overrides.__all__;
 
   const saveOverridePatch = useCallback(
@@ -185,7 +173,7 @@ export function useOtterTargetSettings({
   );
 
   const currentLanguage = parsePersistedDisplayLanguage(
-    primaryTarget?.localeDevice?.locale?.language ?? fallbackLanguage,
+    primaryTarget?.locale?.language ?? fallbackLanguage,
   );
   const currentTheme = deviceOverride?.theme ?? hookTheme;
   const currentCloseToTray = deviceOverride?.closeToTray ?? hookCloseToTray;
@@ -204,7 +192,7 @@ export function useOtterTargetSettings({
     try {
       const results = await Promise.allSettled(
         targetDevices.map(async (dev) => {
-          const locale = dev.localeDevice?.locale;
+          const locale = dev.locale;
           if (!locale?.active) return false;
           const wireLang =
             locale.supportedLanguages.find((candidate) => parsePersistedDisplayLanguage(candidate) === normalized) ??

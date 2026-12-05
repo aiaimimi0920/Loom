@@ -173,7 +173,6 @@ export const zhHansSettings = {
   "settings.about.openSourceRepo": "开源仓库",
   "settings.about.githubBtn": "GitHub ↗",
   "settings.otterTarget.allDevices": "全部",
-  "settings.otterTarget.loomHost": "{name} — Loom 主机（非 Otter）",
   "settings.otterTarget.localPreferenceToast": "已更新 Loom 中的偏好。",
   "settings.otterTarget.requestSubmittedToast": "设备已接收请求或已是目标设置，实际生效值以设备为准。",
   "settings.otterTarget.requestPartialToast": "部分设备未确认收到请求，请分别检查实际生效值。",

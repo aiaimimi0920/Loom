@@ -23,7 +23,7 @@ const toasts: AppToastEntry[] = [];
 appToastSubscribers.add((toast) => toasts.push(toast));
 let acceptLocaleRequest = false, rejectPolicyRequest = false, localeRequests = 0;
 const shortcutDevices = ["a", "b"].map((id) => ({
-  id, name: "Same Otter", kind: "computer", address: `otter://${id}`,
+  id, name: "Same Otter", kind: "computer", address: id === "a" ? "otter://local" : "otter://connection",
   approval: "approved", enabled: true, publicKey: `fixture-key-${id}`, createdAt: 1,
   locale: { active: true, receiverGeneration: `fixture-${id}`, revision: 1, language: "en",
     supportedLanguages: ["en", "zh-Hans"], reportedAt: 1, request: null },
@@ -97,6 +97,7 @@ window.fetch = async (input, init) => {
     if (includeIneligible) {
       devices.push({ ...shortcutDevices[0], id: "device-000-local", publicKey: "", isLocal: true });
       devices.push({ ...shortcutDevices[0], id: "disabled", enabled: false });
+      devices.push({ ...shortcutDevices[0], id: "unpaired", publicKey: "" });
     }
     return reply({ devices, pending: [{ ...shortcutDevices[0], id: "pending", approval: "pending" }], connectedClients: 2 });
   }
@@ -203,7 +204,9 @@ async function run() {
   includeIneligible = true;
   tab("Otter")!.click();
   const targets = () => document.querySelector<HTMLSelectElement>(".settings-otter-target-select");
-  await until(() => targets()?.options.length === 4, "shortcut device list did not load");
+  await until(() => !!targets()?.querySelector('option[value="b"]'), "shortcut device list did not load");
+  requireThat([...targets()!.options].map(({ value }) => value).join(",") === "all,a,b",
+    "Otter settings must keep exact paired IDs, not the synthetic Loom Host or unpaired records");
   tab("Shortcuts")!.click();
   targets()!.value = "b";
   targets()!.dispatchEvent(new Event("change", { bubbles: true }));
@@ -266,14 +269,8 @@ async function run() {
     await until(() => !!save()?.matches(":enabled"), "edited watermark did not become savable");
   };
   requireThat(targets()?.options[1].text !== targets()?.options[2].text, "same-name devices lack ID disambiguation");
-  requireThat(targets()?.querySelector('option[value="device-000-local"]')?.textContent?.includes("Loom host (not Otter)") === true,
-    "the target picker did not distinguish the Loom Host from Otter devices");
-  selectTarget("device-000-local");
-  await until(() => !!alert(), "the synthetic Loom Host entry had no feedback");
-  requireThat(alert().includes("not a paired Otter device"),
-    `the synthetic Loom Host entry did not explain how to select a paired Otter: ${alert()}`);
-  requireThat(!watermarkSwitch()?.matches(":enabled") && localAliasWatermarkReads === 0,
-    "watermark sent a request for the synthetic Loom Host entry");
+  selectTarget("a");
+  await until(() => pattern()?.value === "Device A", "the paired local Otter did not load by its registered ID");
   unreadableB = true;
   selectTarget("b");
   await until(() => alert().includes("is connected but could not read"), "an unreadable receiver profile was reported as unpaired");
@@ -322,6 +319,7 @@ async function run() {
   await until(() => toasts.length === 1 && !!watermarkSwitch()?.matches(":enabled"),
     "matching applied receipts never finished the broadcast");
   requireThat(toasts[0].text.includes("confirmed on all 2") && !save(), "full success did not reflect both receipts");
+  requireThat(localAliasWatermarkReads === 0, "watermark sent a request for the synthetic Loom Host entry");
 
   toasts.length = 0;
   await editPattern("After conflict");
@@ -359,6 +357,8 @@ async function run() {
   save()!.click();
   await until(() => alert().includes("paired device list changed"), "changed registration did not require a reload");
   requireThat(watermarkWrites.length === 7, "changed registration unexpectedly allowed writes");
+  await until(() => [...targets()!.options].map(({ value }) => value).join(",") === "all,a",
+    "one paired Otter and its Loom host did not leave exactly one device option");
 
   const expectedTokens = ["{date}", "{time}", "{timestamp}", "{width}", "{height}", "{sourceApp}"].join(" ");
   const hint = () => watermark()?.querySelector("small")?.textContent ?? "";

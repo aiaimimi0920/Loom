@@ -178,7 +178,6 @@ export const enSettings = {
   "settings.about.openSourceRepo": "Repository",
   "settings.about.githubBtn": "GitHub ↗",
   "settings.otterTarget.allDevices": "All",
-  "settings.otterTarget.loomHost": "{name} — Loom host (not Otter)",
   "settings.otterTarget.localPreferenceToast": "Preference updated in Loom.",
   "settings.otterTarget.requestSubmittedToast": "Request accepted or the setting is already current. Check the device for the applied value.",
   "settings.otterTarget.requestPartialToast": "Some devices did not acknowledge the request. Check each device for the applied value.",
