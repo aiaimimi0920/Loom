@@ -276,6 +276,7 @@ export function useVirtualScreenDrag({
   const splitSelected = (axis: "h" | "v") => {
     if (!selectedTile || layout.tiles.length >= 64) return;
     const ep = endpointsById.get(selectedTile.endpointId);
+    if (!ep) return;
     const px = tilePixelCrop(selectedTile, ep);
     if ((axis === "h" && px.width < 200) || (axis === "v" && px.height < 160)) return;
     const isH = axis === "h";
@@ -283,7 +284,7 @@ export function useVirtualScreenDrag({
     const halfRect = Math.round((isH ? selectedTile.rect.width : selectedTile.rect.height) / 2);
     const firstCrop = pixelCropToNormalized(isH ? { ...px, width: halfPx } : { ...px, height: halfPx }, ep);
     const secondCrop = pixelCropToNormalized(
-      isH ? { ...px, x: px.x + halfPx, width: px.width - halfPx } : { ...px, y: px.y + halfPy(px, halfPx).y, height: px.height - halfPx },
+      isH ? { ...px, x: px.x + halfPx, width: px.width - halfPx } : { ...px, y: px.y + halfPx, height: px.height - halfPx },
       ep,
     );
     const updatedFirst: WallTile = {
@@ -329,8 +330,4 @@ export function useVirtualScreenDrag({
   };
 
   return { drag, setDrag, guides, screenToWorld, beginDrag, handlePointerMove, endDrag, splitSelected, resetSelectedCrop };
-}
-
-function halfPy(px: WallRect, half: number) {
-  return { y: px.y + half };
 }

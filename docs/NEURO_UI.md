@@ -31,6 +31,8 @@ From `apps/desktop`, `npm run test:account-browser` checks account-session isola
 
 `node tests/run-account-browser.mjs settings` checks online autosave, failed loads and offline edits using the same React harness. After `cargo build --locked -p loom-daemon` from the repository root, `node tests/run-account-browser.mjs managed-settings` runs the Rust-rendered Tea/Otter/Talk forms against a disposable loopback daemon. It checks consecutive saves, stale tabs and preservation of non-editable fields without using an installed Loom instance.
 
+`node tests/run-account-browser.mjs virtual-screens` exercises the real canvas split and wall-image picker, including switching daemons while an upload is pending. It uses synthetic daemon responses and does not contact a physical display.
+
 ## Clean CI checkouts
 
 The four desktop UI workflow jobs (`ci.yml/windows`, `build-windows.yml/build`, `release-tag.yml/release`, and `compile-windows.yml/compile`) check out Loom at `Project/Loom` and `aiaimimi0920/NeuroDesign` at `nas_home/NeuroDesign` (pinned to an exact reviewed commit SHA with `persist-credentials: false`).

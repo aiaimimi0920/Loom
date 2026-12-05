@@ -119,6 +119,16 @@ function validateLayout(source, jobName, manifest, lock) {
     for (const name of ['Install desktop dependencies', 'Typecheck desktop frontend', 'Test desktop frontend services', 'Exercise AI settings in Chromium', 'Build desktop frontend']) {
       assert.equal(scalar(step(name), 'working-directory', 8), `${loom}/apps/desktop`);
     }
+    for (const [name, suite] of [
+      ['Exercise AI settings in Chromium', 'ai-models'],
+      ['Exercise Settings persistence in Chromium', 'settings'],
+      ['Exercise virtual screens and image import in Chromium', 'virtual-screens'],
+    ]) {
+      assert.equal(scalar(step(name), 'working-directory', 8), `${loom}/apps/desktop`);
+      assert.equal(scalar(step(name), 'if', 8), "needs.change-scope.outputs.run_desktop_ui == 'true'");
+      assert.equal(scalar(step(name), 'run', 8), `npm run test:account-browser -- ${suite}`);
+      before('Install desktop dependencies', name);
+    }
     assert.equal(scalar(step('Upload effective-code-line report'), 'path', 10), `${loom}/artifacts/effective-code-lines.json`);
     assert.equal(scalar(step('Retain windows quality evidence'), 'path', 10), `${loom}/artifacts/quality`);
   } else if (jobName === 'build') {

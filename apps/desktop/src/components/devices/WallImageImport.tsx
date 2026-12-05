@@ -1,27 +1,31 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@neuro/ui";
 import { useUiText } from "../../i18n/index.ts";
 import { uploadWallImage, WALL_IMAGE_ACCEPT } from "../../services/loomApi/wallImages.ts";
 import type { WallSourceOption } from "../../services/loomApi/wallTypes.ts";
 import { pushAppToast } from "../feedback/AppFeedback.tsx";
 
-export function WallImageImport({
-  baseUrl,
-  onImported,
-}: {
+type WallImageImportProps = {
   baseUrl: string;
   onImported: (source: WallSourceOption) => void;
-}) {
+};
+
+export function WallImageImport(props: WallImageImportProps) {
+  // A different daemon owns a different picker and upload, even if the old write has not settled.
+  return <WallImagePicker key={props.baseUrl} {...props} />;
+}
+
+function WallImagePicker({ baseUrl, onImported }: WallImageImportProps) {
   const { t } = useUiText();
   const filePicker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
   const uploading = useRef(false);
-  useEffect(
+  useLayoutEffect(
     () => () => {
       generation.current++;
     },
-    [baseUrl],
+    [],
   );
   async function upload(file: File) {
     if (uploading.current) return;

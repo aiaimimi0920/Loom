@@ -249,6 +249,16 @@ jobs:
         working-directory: Project/Loom/apps/desktop
         run: npm run test:account-browser -- ai-models
 
+      - name: Exercise Settings persistence in Chromium
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
+        working-directory: Project/Loom/apps/desktop
+        run: npm run test:account-browser -- settings
+
+      - name: Exercise virtual screens and image import in Chromium
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
+        working-directory: Project/Loom/apps/desktop
+        run: npm run test:account-browser -- virtual-screens
+
       - name: Build desktop frontend
         if: needs.change-scope.outputs.run_desktop_ui == 'true'
         working-directory: Project/Loom/apps/desktop
