@@ -1,5 +1,4 @@
 import { createRoot } from "react-dom/client";
-import { mockIPC } from "@tauri-apps/api/mocks";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
 import { appToastSubscribers, type AppToastEntry } from "../src/components/feedback/AppFeedback";
 import { SettingsAppSwitcher, SettingsNavigationProvider, SettingsSubheaderBar } from "../src/components/settings/SettingsNavigation";
@@ -25,7 +24,7 @@ appToastSubscribers.add((toast) => toasts.push(toast));
 let acceptLocaleRequest = false, rejectPolicyRequest = false, localeRequests = 0;
 const shortcutDevices = ["a", "b"].map((id) => ({
   id, name: "Same Otter", kind: "computer", address: `otter://${id}`,
-  approval: "approved", createdAt: 1,
+  approval: "approved", enabled: true, publicKey: `fixture-key-${id}`, createdAt: 1,
   locale: { active: true, receiverGeneration: `fixture-${id}`, revision: 1, language: "en",
     supportedLanguages: ["en", "zh-Hans"], reportedAt: 1, request: null },
   shortcuts: {
@@ -36,38 +35,53 @@ const shortcutDevices = ["a", "b"].map((id) => ({
 }));
 const protocol = "neuro.otter.watermark.v1";
 const defaultMark = { enabled: false, pattern: "Otter", position: 4, angle: -30, step: [240, 144], size: 32, rgb: 0xffffff, opacity: 65 };
-type Mark = typeof defaultMark;
-const revisions = { a: "a".repeat(64), b: "b".repeat(64) };
-let remoteB: { requestId: string; expectedRevision: string; receiverGeneration: string; mark: Mark } | undefined;
-let acceptedWatermark = false;
+type DeviceId = "a" | "b";
+type Request = { requestId: string; expectedRevision: string; receiverGeneration: string; mark: typeof defaultMark };
+const watermarkState = {
+  a: { snapshot: { mark: { ...defaultMark, pattern: "Device A", enabled: true }, revision: "a".repeat(64) }, offline: false },
+  b: { snapshot: { mark: { ...defaultMark, pattern: "Device B" }, revision: "b".repeat(64) }, offline: false },
+};
+const watermarkWrites: { id: DeviceId; request: Request }[] = [];
+const lastRequest: Partial<Record<DeviceId, Request>> = {};
+const receipts: Partial<Record<DeviceId, { requestId: string; status: string; appliedRevision?: string }>> = {};
 let releaseA: (() => void) | undefined;
 let releaseB: (() => void) | undefined;
-let deferA = false, deferB = false, unsupported = false;
+let deferA = false, deferB = false, hideDeviceB = false, includeIneligible = false;
 
-async function watermarkResponse(id: "a" | "b", init?: RequestInit) {
+function settleWatermark(id: DeviceId, status: "applied" | "conflict") {
+  const request = lastRequest[id]!;
+  const appliedRevision = status === "applied" ? watermarkWrites.length.toString(16).padStart(63, "0") + id : undefined;
+  if (appliedRevision) watermarkState[id].snapshot = { mark: request.mark, revision: appliedRevision };
+  receipts[id] = { requestId: request.requestId, status, appliedRevision };
+}
+
+async function watermarkResponse(id: DeviceId, init?: RequestInit) {
   const identity = { protocol, deviceId: id, receiverGeneration: `fixture-${id}` };
+  const state = watermarkState[id];
   if (init?.method === "POST") {
-    requireThat(id === "b", "watermark was submitted to the wrong device");
-    remoteB = JSON.parse(String(init.body));
-    requireThat(remoteB?.expectedRevision === revisions.b && remoteB.receiverGeneration === "fixture-b", "stale or foreign revision used");
-    return reply({ ...identity, receipt: { requestId: remoteB?.requestId, status: "pending" } }, 202);
+    requireThat(!state.offline, "watermark was submitted to an offline device");
+    const request = JSON.parse(String(init.body)) as Request;
+    requireThat(request.expectedRevision === state.snapshot.revision &&
+      request.receiverGeneration === identity.receiverGeneration, "stale or foreign revision used");
+    watermarkWrites.push({ id, request });
+    lastRequest[id] = request;
+    const receipt = { requestId: request.requestId, status: "pending" };
+    receipts[id] = receipt;
+    return reply({ ...identity, receipt }, 202);
   }
+  const snapshot = state.snapshot;
   if (id === "a" && deferA) {
     deferA = false;
     await new Promise<void>((resolve) => { releaseA = resolve; });
   }
-  if (id === "b" && acceptedWatermark && deferB) {
+  if (id === "b" && receipts.b?.status === "pending" && deferB) {
     deferB = false;
     await new Promise<void>((resolve) => { releaseB = resolve; });
   }
-  if (id === "a" && unsupported) return reply({ ...identity, state: "unsupported" });
-  const result = id === "b" ? remoteB : undefined;
-  const appliedRevision = "c".repeat(64);
-  const applied = !!result && acceptedWatermark;
+  if (state.offline) return reply({ ...identity, state: "offline" });
   return reply({
-    ...identity, state: "ready",
-    snapshot: { mark: applied ? result.mark : defaultMark, revision: applied ? appliedRevision : revisions[id] },
-    receipts: result ? [{ requestId: result.requestId, status: applied ? "applied" : "pending", appliedRevision }] : [],
+    ...identity, state: "ready", snapshot: receipts[id]?.status === "applied" ? state.snapshot : snapshot,
+    receipts: receipts[id] ? [receipts[id]] : [],
   });
 }
 const reply = (value: unknown, status = 200) => Response.json(value, { status });
@@ -75,7 +89,14 @@ window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes("/v1/")) return network(input, init);
   if (url.endsWith("/v1/runtime/app-paths")) { ++paths; return reply({}, 503); }
-  if (url === "/c/v1/devices") return reply({ devices: shortcutDevices, pending: [], connectedClients: 2 });
+  if (url === "/c/v1/devices") {
+    const devices = shortcutDevices.filter(({ id }) => !hideDeviceB || id !== "b");
+    if (includeIneligible) {
+      devices.push({ ...shortcutDevices[0], id: "local", publicKey: "" });
+      devices.push({ ...shortcutDevices[0], id: "disabled", enabled: false });
+    }
+    return reply({ devices, pending: [{ ...shortcutDevices[0], id: "pending", approval: "pending" }], connectedClients: 2 });
+  }
   const watermarkPath = url.match(/^\/c\/v1\/devices\/([ab])\/watermark(?:-requests)?$/);
   if (watermarkPath) return watermarkResponse(watermarkPath[1] as "a" | "b", init);
   if (url === "/c/v1/devices/b/locale-requests") {
@@ -228,6 +249,14 @@ async function run() {
   const watermark = () => document.querySelector<HTMLElement>('[data-setting-id="otter-watermark"]');
   const watermarkSwitch = () => watermark()?.querySelector<HTMLInputElement>('input[type="checkbox"]');
   const save = () => watermark()?.querySelector<HTMLButtonElement>('button[type="submit"]');
+  const reload = () => watermark()?.querySelector<HTMLButtonElement>('button[type="button"]');
+  const alert = () => watermark()?.querySelector('[role="alert"]')?.textContent ?? "";
+  const pattern = () => watermark()?.querySelector<HTMLInputElement>('.settings-watermark__pattern-input');
+  const editPattern = async (value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(pattern()!, value);
+    pattern()!.dispatchEvent(new Event("input", { bubbles: true }));
+    await until(() => !!save()?.matches(":enabled"), "edited watermark did not become savable");
+  };
   requireThat(targets()?.options[1].text !== targets()?.options[2].text, "same-name devices lack ID disambiguation");
   deferA = true;
   selectTarget("a");
@@ -236,62 +265,81 @@ async function run() {
   await until(() => !!watermarkSwitch()?.matches(":enabled"), "second target did not load");
   releaseA!();
   await pause(40);
+  requireThat(!watermarkSwitch()?.checked && pattern()?.value === "Device B", "late A load overwrote B");
   watermarkSwitch()!.click();
   await until(() => !!save()?.matches(":enabled"), "watermark save did not appear");
+  deferB = true;
   toasts.length = 0;
   save()!.click();
-  await until(() => !!remoteB, "watermark was not submitted");
-  await pause(100);
-  requireThat(toasts.length === 0, "queued watermark was reported as applied");
-  deferB = true;
-  acceptedWatermark = true;
   await until(() => !!releaseB, "watermark did not wait for an applied receipt");
+  requireThat(watermarkWrites.length === 1 && watermarkWrites[0].id === "b" && toasts.length === 0,
+    "single-device save sent a broadcast or treated pending as applied");
   selectTarget("a");
   await until(() => !!watermarkSwitch()?.matches(":enabled"), "switch back did not load its own snapshot");
+  settleWatermark("b", "applied");
   releaseB!();
   await pause(100);
-  requireThat(!watermarkSwitch()?.checked && toasts.length === 0, "old applied receipt escaped its target");
-  remoteB = undefined;
-  acceptedWatermark = false;
-  selectTarget("b");
-  await until(() => !!watermarkSwitch()?.matches(":enabled"), "B did not reload its own snapshot");
-  watermarkSwitch()!.click();
-  await until(() => !!save()?.matches(":enabled"), "second watermark edit did not become savable");
-  save()!.click();
-  await until(() => !!remoteB, "second watermark edit was not submitted");
-  requireThat(toasts.length === 0, "second queued watermark was reported as applied");
-  acceptedWatermark = true;
-  await until(() => toasts.length === 1 && !!watermarkSwitch()?.matches(":enabled"),
-    "matching applied receipt never finished the selected form");
-  requireThat(toasts[0].level === "info" && !!watermarkSwitch()?.checked && !save(),
-    "matching applied receipt did not establish the saved snapshot");
-  selectTarget("a");
-  await until(() => !!watermarkSwitch()?.matches(":enabled"), "A did not reload after B was saved");
-  requireThat(!watermarkSwitch()?.checked, "the applied B snapshot leaked into A");
-  unsupported = true;
-  const reload = () => watermark()?.querySelector<HTMLButtonElement>('button[type="button"]');
-  reload()!.click();
-  await until(() => !!watermark()?.querySelector('[role="alert"]')?.textContent?.includes("has not reported watermark support"),
-    "old receiver was not reported");
-  requireThat(!watermarkSwitch()?.matches(":enabled"), "old receiver exposed editable defaults");
-  targets()!.value = "all";
-  targets()!.dispatchEvent(new Event("change", { bubbles: true }));
-  tab("Loom")!.click();
-  tab("General")!.click();
-  render("/b", "offline");
-  await until(() => !!tray()?.matches(":enabled"), "settings did not reset after the shortcut fixture");
+  requireThat(pattern()?.value === "Device A" && toasts.length === 0, "old applied receipt escaped its target");
 
-  // The watermark form is desktop-only and only renders after a successful native read.
-  mockIPC(command => {
-    if (command !== "read_otter_watermark") throw Error(`Unexpected IPC: ${command}`);
-    return {
-      revision: null,
-      mark: { enabled: false, pattern: "Otter", position: 4, angle: -30, step: [240, 144], size: 32, rgb: 0xffffff, opacity: 65 },
-    };
-  });
-  Reflect.set(globalThis, "isTauri", true);
-  tab("Otter")!.click();
-  await until(() => !!watermark()?.querySelector('input[type="color"]'), "Otter desktop watermark form did not render");
+  includeIneligible = true;
+  selectTarget("all");
+  await until(() => !!watermarkSwitch()?.matches(":enabled"), "broadcast form did not load paired settings");
+  requireThat(watermark()?.textContent?.includes("Broadcast the export watermark") === true
+    && save()?.textContent === "Save and broadcast" && watermarkWrites.length === 1,
+  "All still uses a local editor, cannot unify mixed settings, or wrote during load");
+  await editPattern("Shared export");
+  save()!.click();
+  await until(() => watermarkWrites.length >= 3, "broadcast did not submit to both devices");
+  const [a, b] = watermarkWrites.slice(1).sort((left, right) => left.id.localeCompare(right.id));
+  requireThat(watermarkWrites.length === 3 && a.id === "a" && b.id === "b"
+    && a.request.requestId !== b.request.requestId && a.request.expectedRevision !== b.request.expectedRevision
+    && JSON.stringify(a.request.mark) === JSON.stringify(b.request.mark) && b.request.mark.pattern === "Shared export",
+  "broadcast did not use independent device CAS and one common watermark");
+  settleWatermark("a", "applied");
+  await pause(700);
+  requireThat(toasts.length === 0 && !!save()?.matches(":disabled"), "first receipt completed the whole broadcast");
+  settleWatermark("b", "applied");
+  await until(() => toasts.length === 1 && !!watermarkSwitch()?.matches(":enabled"),
+    "matching applied receipts never finished the broadcast");
+  requireThat(toasts[0].text.includes("confirmed on all 2") && !save(), "full success did not reflect both receipts");
+
+  toasts.length = 0;
+  await editPattern("After conflict");
+  save()!.click();
+  await until(() => watermarkWrites.length === 5, "second broadcast did not reach both receivers");
+  settleWatermark("a", "applied");
+  settleWatermark("b", "conflict");
+  await until(() => alert().includes("confirmed on 1 device(s); 1 not confirmed"), "conflict was not reported as partial");
+  requireThat(toasts.length === 0 && !save(), "partial broadcast was treated as successful or left a stale save enabled");
+  reload()!.click();
+  await until(() => !!save()?.matches(":enabled"), "reload did not restore the mixed-value form");
+  save()!.click();
+  await until(() => watermarkWrites.length === 6, "broadcasting the displayed value did not update B");
+  requireThat(watermarkWrites[5].id === "b" && watermarkWrites[5].request.mark.pattern === "After conflict",
+    "broadcast rewrote the already-matching A or didn't send the displayed value");
+  settleWatermark("b", "applied");
+  await until(() => toasts.length === 1, "readback of already-matching A was not included");
+
+  toasts.length = 0;
+  watermarkState.b.offline = true;
+  reload()!.click();
+  await until(() => watermark()?.textContent?.includes("Could not read watermark settings on 1") === true, "offline receiver was not reported");
+  await editPattern("Available only");
+  save()!.click();
+  await until(() => watermarkWrites.length === 7, "broadcast did not reach the available receiver");
+  requireThat(watermarkWrites[6].id === "a", "broadcast targeted offline B");
+  settleWatermark("a", "applied");
+  await until(() => alert().includes("confirmed on 1 device(s); 1 not confirmed"), "offline broadcast was not reported as partial");
+  requireThat(toasts.length === 0 && watermarkState.b.snapshot.mark.pattern === "After conflict", "offline receiver was modified or counted as applied");
+
+  reload()!.click();
+  await until(() => !!watermarkSwitch()?.matches(":enabled"), "reload after a partial broadcast failed");
+  await editPattern("Do not send");
+  hideDeviceB = true;
+  save()!.click();
+  await until(() => alert().includes("paired device list changed"), "changed registration did not require a reload");
+  requireThat(watermarkWrites.length === 7, "changed registration unexpectedly allowed writes");
+
   const expectedTokens = ["{date}", "{time}", "{timestamp}", "{width}", "{height}", "{sourceApp}"].join(" ");
   const hint = () => watermark()?.querySelector("small")?.textContent ?? "";
   const tokens = () => (hint().match(/\{[^}]+\}/g) ?? []).join(" ");

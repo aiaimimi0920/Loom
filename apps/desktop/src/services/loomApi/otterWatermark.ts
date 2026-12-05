@@ -14,8 +14,8 @@ const integer = (value: unknown, min: number, max: number): value is number =>
 
 export type WatermarkSnapshot = {
   mark: Watermark;
-  revision: string | null;
-  receiverGeneration?: string;
+  revision: string;
+  receiverGeneration: string;
 };
 
 class WatermarkError extends Error {

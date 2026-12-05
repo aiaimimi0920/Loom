@@ -100,3 +100,72 @@ fn otter_watermark_http_exact_device_authority_and_receipt() {
     assert_eq!(get(&b).1["state"], "offline");
     assert_eq!(submit(&b, &competing).0, 409);
 }
+
+#[test]
+fn otter_watermark_http_broadcast_uses_independent_receipts() {
+    let f = Fixture::new();
+    let desired = watermark_mark("Common export {width}");
+    let mut receivers = Vec::new();
+    for (receiver, baseline_revision) in [
+        ("receiver-a", "a".repeat(64)),
+        ("receiver-b", "b".repeat(64)),
+    ] {
+        let (id, token) = wall_http::pair(f.port, "Same Otter");
+        let mut report = json!({
+            "protocol": "neuro.otter.watermark.v1", "receiverId": receiver,
+            "snapshot": {"revision": baseline_revision, "mark": watermark_mark("baseline")}
+        });
+        let (status, view) = wall_http::device(
+            f.port,
+            &token,
+            "POST",
+            "/v1/otter/watermark-report",
+            Some(report.clone()),
+        );
+        assert_eq!(status, 200);
+        report["receiverGeneration"] = view["receiverGeneration"].clone();
+        receivers.push((format!("/v1/devices/{id}/watermark"), token, report));
+    }
+
+    let read = |path: &str| wall_http::admin(f.port, "GET", path, None).1;
+    for (i, (path, _, _)) in receivers.iter().enumerate() {
+        let view = read(path);
+        let intent = json!({
+            "requestId": format!("broadcast-{i}"), "receiverGeneration": view["receiverGeneration"],
+            "expectedRevision": view["snapshot"]["revision"], "mark": desired
+        });
+        let (status, _) =
+            wall_http::admin(f.port, "POST", &format!("{path}-requests"), Some(intent));
+        assert_eq!(status, 202);
+    }
+    for (i, (path, token, mut report)) in receivers.into_iter().enumerate() {
+        let poll = |body| {
+            wall_http::device(
+                f.port,
+                &token,
+                "POST",
+                "/v1/otter/watermark-report",
+                Some(body),
+            )
+        };
+        let (_, delivery) = poll(report.clone());
+        let request_id = format!("broadcast-{i}");
+        assert_eq!(delivery["request"]["requestId"], request_id);
+        assert_eq!(delivery["request"]["mark"], desired);
+        assert_eq!(read(&path)["receipts"][0]["status"], "pending");
+
+        let applied_revision = format!("{:064x}", i + 1);
+        report["snapshot"] = json!({"revision": applied_revision, "mark": desired});
+        report["result"] = json!({
+            "requestId": request_id, "status": "applied", "appliedRevision": applied_revision
+        });
+        assert_eq!(poll(report).0, 200);
+        let confirmed = read(&path);
+        assert_eq!(confirmed["snapshot"]["mark"], desired);
+        assert_eq!(confirmed["receipts"][0]["requestId"], request_id);
+        assert_eq!(
+            confirmed["receipts"][0]["appliedRevision"],
+            applied_revision
+        );
+    }
+}

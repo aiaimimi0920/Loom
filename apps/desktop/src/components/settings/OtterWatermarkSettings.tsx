@@ -1,10 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Input, Notice, Select, Switch } from "@neuro/ui";
-import { invoke } from "@tauri-apps/api/core";
 import { useUiText } from "../../i18n/index.ts";
 import { pushAppToast } from "../feedback/AppFeedback";
 import { withPlacement, type Watermark as Mark } from "./otterWatermarkDraft.ts";
-import { readDeviceWatermark, saveDeviceWatermark, watermarkErrorKey, type WatermarkSnapshot as Snapshot } from "../../services/loomApi/otterWatermark.ts";
+import { listWatermarkTargetIds, loadWatermarkTargets, marksEqual, saveWatermarkTargets } from "./otterWatermarkTargets.ts";
 
 const placements = ["tile", "topLeft", "topRight", "bottomLeft", "bottomRight", "bottomCenter"] as const;
 // These placeholders are syntax for Otter's export template, not values to resolve in Loom.
@@ -17,61 +16,76 @@ const watermarkTokens = {
   sourceApp: "{sourceApp}",
 };
 
-function marksEqual(a: Mark | null, b: Mark | null): boolean {
-  if (!a || !b) return a === b;
-  return (
-    a.enabled === b.enabled &&
-    a.pattern === b.pattern &&
-    a.position === b.position &&
-    a.size === b.size &&
-    a.opacity === b.opacity &&
-    a.rgb === b.rgb &&
-    a.angle === b.angle &&
-    a.step[0] === b.step[0] &&
-    a.step[1] === b.step[1]
-  );
-}
-
-type Target = { id: string; name: string; baseUrl: string; online: boolean };
-
-export function OtterWatermarkSettings({ target }: { target?: Target }) {
+export function OtterWatermarkSettings({ baseUrl, online, target }: {
+  baseUrl: string;
+  online: boolean;
+  target?: { id: string; name: string };
+}) {
   const { t, tf } = useUiText();
   const key = (part: string) => t(`settings.watermark.${part}`);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [devices, setDevices] = useState<Awaited<ReturnType<typeof loadWatermarkTargets>>>([]);
   const [draft, setDraft] = useState<Mark | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
+  const [needsReload, setNeedsReload] = useState(false);
   const operation = useRef<AbortController | null>(null);
+  const baseline = devices.find((device) => device.snapshot)?.snapshot?.mark;
+  const unreadable = devices.filter((device) => !device.snapshot).length;
+  const differs = (mark: Mark) => devices.some(({ snapshot }) => snapshot && !marksEqual(mark, snapshot.mark));
+  const canSave = draft && !needsReload && differs(draft);
 
-  const run = async (save?: { mark: Mark; before: Snapshot }) => {
+  const run = async (save?: Mark) => {
     operation.current?.abort();
     const controller = new AbortController();
     operation.current = controller;
     setBusy(true);
     setError("");
     if (!save) {
-      setSnapshot(null);
+      setDevices([]);
       setDraft(null);
+      setNeedsReload(false);
     }
     try {
-      if (target && !target.online) {
+      if (!online) {
         setError(key("offline"));
         return;
       }
-      const next = target
-        ? save ? await saveDeviceWatermark(target.baseUrl, target.id, save.mark, save.before, controller.signal)
-          : await readDeviceWatermark(target.baseUrl, target.id)
-        : save ? await invoke<Snapshot>("save_otter_watermark", { mark: save.mark, revision: save.before.revision })
-          : await invoke<Snapshot>("read_otter_watermark");
-      if (controller.signal.aborted) return;
-      setSnapshot(next);
-      setDraft(next.mark);
-      if (save) {
-        pushAppToast({ level: "info", text: key("saved") });
+      const ids = target ? [target.id] : await listWatermarkTargetIds(baseUrl);
+      controller.signal.throwIfAborted();
+      if (save && (ids.length !== devices.length || ids.some((id, i) => id !== devices[i].id))) {
+        setNeedsReload(true);
+        setError(key("targetsChanged"));
+        return;
       }
-    } catch (e) {
-      const reason = watermarkErrorKey(e);
-      if (!controller.signal.aborted) setError(reason ? key(reason) : String(e));
+      if (!ids.length) {
+        setError(key("noTargets"));
+        return;
+      }
+      const next = save
+        ? await saveWatermarkTargets(baseUrl, devices, save, controller.signal)
+        : await loadWatermarkTargets(baseUrl, ids);
+      controller.signal.throwIfAborted();
+      if (save) {
+        const confirmed = next.filter((device) => device.snapshot).length;
+        if (confirmed === next.length && next[0].snapshot) {
+          setDevices(next);
+          setDraft(next[0].snapshot.mark);
+          pushAppToast({ level: "info", text: target ? key("saved")
+            : tf("settings.watermark.broadcastSaved", { confirmed }) });
+        } else {
+          setNeedsReload(true);
+          setError(target ? key(next[0].error ?? "unconfirmed")
+            : tf("settings.watermark.broadcastUnconfirmed", { confirmed, unconfirmed: next.length - confirmed }));
+        }
+      } else {
+        setDevices(next);
+        setDraft(next.find((device) => device.snapshot)?.snapshot?.mark ?? null);
+        if (target && next[0].error) setError(key(next[0].error));
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        setError(key(target ? "unavailable" : "targetListUnavailable"));
+      }
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
@@ -113,8 +127,6 @@ export function OtterWatermarkSettings({ target }: { target?: Target }) {
     </label>
   );
 
-  const isDirty = Boolean(draft && snapshot && !marksEqual(draft, snapshot.mark));
-
   return (
     <section
       className="settings-watermark"
@@ -126,38 +138,45 @@ export function OtterWatermarkSettings({ target }: { target?: Target }) {
         className="settings-watermark__form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (draft && snapshot && !busy && isDirty) {
-            void run({ mark: draft, before: snapshot });
+          if (draft && !busy && canSave) {
+            void run(draft);
           }
         }}
       >
         <div className="settings-network-row">
           <div className="settings-network-row__label">
-            <strong>{key(target ? "title" : "localTitle")}</strong>
-            <span>{target ? tf("settings.watermark.deviceScope", { device: target.name }) : key("scope")}</span>
+            <strong>{key("title")}</strong>
+            <span>{target ? tf("settings.watermark.deviceScope", { device: target.name }) : key("broadcastScope")}</span>
           </div>
           <div className="settings-network-row__actions">
-            {isDirty ? (
+            {canSave ? (
               <Button compact variant="primary" type="submit" loading={busy} disabled={busy}>
-                {key("save")}
+                {key(target ? "save" : "broadcastSave")}
               </Button>
             ) : null}
-            {target || error ? (
-              <Button compact type="button" disabled={busy} onClick={() => void run()}>{key("reload")}</Button>
-            ) : null}
+            <Button compact type="button" disabled={busy} onClick={() => void run()}>{key("reload")}</Button>
             <Switch
               aria-label={key("enabled")}
               checked={Boolean(draft?.enabled)}
-              disabled={busy || !draft}
+              disabled={busy || needsReload || !draft}
               onChange={(e) => change("enabled", e.target.checked)}
             />
           </div>
         </div>
 
+        {!target && !error && !busy && unreadable > 0 ? (
+          <Notice tone="warning" role="status">
+            {tf("settings.watermark.broadcastUnreadable", { count: unreadable })}
+          </Notice>
+        ) : null}
+        {!target && !error && !busy && baseline && differs(baseline) ? (
+          <Notice tone="warning" role="status">{key("broadcastMixed")}</Notice>
+        ) : null}
+
         {draft ? (
           <fieldset
             className="settings-watermark__details"
-            disabled={busy}
+            disabled={busy || needsReload}
             hidden={!draft.enabled}
           >
             <div className="settings-network-row">
@@ -179,8 +198,8 @@ export function OtterWatermarkSettings({ target }: { target?: Target }) {
                   aria-label={key("position")}
                   value={draft.position}
                   onChange={(e) => {
-                    if (snapshot) {
-                      setDraft(withPlacement(draft, snapshot.mark, Number(e.target.value)));
+                    if (baseline) {
+                      setDraft(withPlacement(draft, baseline, Number(e.target.value)));
                     }
                   }}
                 >

@@ -2,8 +2,14 @@
 
 `neuro.otter.watermark.v1` manages one paired Windows Otter receiver's default
 visible export watermark. The receiver only accesses its same-user native
-profile. The local Loom Desktop editor remains independent. Neither a client
-nor the wire chooses a path, OS user, host, or list of devices.
+profile. Neither the client nor the wire can select a path, OS user, or arbitrary
+host. Each request is scoped to one registered device ID.
+
+Loom's **All** setting broadcasts an explicit save by submitting one request
+per eligible paired device that needs a change, with that device's own
+snapshot and generation. Already matching devices are re-read; unreadable or
+unconfirmed devices are not reported as successes. A changed paired-device
+list requires a reload before saving. There is no local profile fallback.
 
 | Route | Authorization | Contract |
 |---|---|---|
@@ -16,8 +22,8 @@ nor the wire chooses a path, OS user, host, or list of devices.
 template variables. No path, expanded variable values or invisible watermark
 fields are reported. The 64-hex revision is local-keyed and receiver-scoped;
 equal templates on two devices do not share revisions. The receiver also
-compares the current file under the same deny-share writer lock used by the
-local editor, then stages, atomically publishes, and reads back the policy.
+compares the current file under its native deny-share writer lock, then stages,
+atomically publishes, and reads back the policy.
 
 Only a current receiver can settle an exact `requestId`: `applied` includes
 `appliedRevision` matching a read back of the desired settings; failures report

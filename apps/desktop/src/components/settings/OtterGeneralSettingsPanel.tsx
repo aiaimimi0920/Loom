@@ -1,6 +1,5 @@
 // Otter -> General settings panel aligned with Loom -> General, plus Full-screen Do Not Disturb.
 import { Select, Switch } from "@neuro/ui";
-import { isTauri } from "@tauri-apps/api/core";
 import { OtterWatermarkSettings } from "./OtterWatermarkSettings";
 import "./otterWatermark.css";
 import { DISPLAY_LANGUAGES, displayLanguageName, useUiText } from "../../i18n/index.ts";
@@ -100,12 +99,12 @@ export function OtterGeneralSettingsPanel({
           <option value="off">{t("settings.otterGeneral.dndOff")}</option>
         </Select>
       </div>
-      {id === "all"
-        ? typeof window !== "undefined" && isTauri() && <OtterWatermarkSettings key="local" />
-        : <OtterWatermarkSettings
-            key={JSON.stringify([baseUrl, id, online])}
-            target={{ id, name: device ? duplicate ? `${device.name} (${id})` : device.name : id, baseUrl, online }}
-          />}
+      <OtterWatermarkSettings
+        key={JSON.stringify([baseUrl, id, online])}
+        baseUrl={baseUrl}
+        online={online}
+        target={id === "all" ? undefined : { id, name: device ? duplicate ? `${device.name} (${id})` : device.name : id }}
+      />
     </section>
   );
 }
