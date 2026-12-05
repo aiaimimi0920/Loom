@@ -284,3 +284,19 @@ Pull requests and `main` retain raw diagnostic evidence from the applicable lane
 
 - The ratchet documents historical scale debt without blocking on it; new violations and scan-integrity, syntax, configuration, empty-scan, or stale-report errors fail closed.
 - Functional tests, typechecks, compilation, provenance, dependency security, and release gates are never relaxed by development quality reports, and report status never substitutes for formal release qualification or local `--mode strict` enforcement.
+
+### Windows candidate Defender timing
+
+The trusted main-push Windows candidate can apply an on-access-only exception for
+Cargo release dependency intermediates (rlib and rmeta in Loom’s two fixed
+release dependency directories). It does not exclude executable files, change
+global settings, or apply to pull requests, self-hosted runners, or tagged
+releases. The wrapper removes and verifies only rules it added before the
+workflow proceeds to smoke testing. A runner that does not support the
+configuration falls back to the unchanged build after verifying cleanup.
+
+For comparison, dispatch Build Windows twice for the same branch and SHA with
+measure_scoped_defender_exclusion off and on. Compare matching runner image,
+cache state and candidate scope. Use the wrapper’s build and step timings
+separately, and count only scoped-configured as the configured arm. The wrapper
+reports the configured rules, not a measured reduction in scan time.

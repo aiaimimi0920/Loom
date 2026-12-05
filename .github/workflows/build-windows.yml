@@ -9,6 +9,12 @@ on:
   schedule:
     - cron: "43 19 * * 2"
   workflow_dispatch:
+    inputs:
+      measure_scoped_defender_exclusion:
+        description: Compare the Windows candidate with scoped Rust intermediate exclusions
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: build-windows-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
@@ -109,6 +115,10 @@ jobs:
         shell: powershell
         run: .\scripts\tests\Test-McpSmokeDiagnostics.ps1
 
+      - name: Test scoped Defender compile contract
+        shell: powershell
+        run: .\scripts\tests\Test-WindowsCandidateCompile.ps1
+
       - name: Test framework process cleanup
         shell: powershell
         run: .\scripts\tests\Test-FrameworkSmokeCleanup.ps1
@@ -139,6 +149,7 @@ jobs:
         shell: powershell
         env:
           CARGO_INCREMENTAL: "0"
+          LOOM_SCOPED_DEFENDER: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.measure_scoped_defender_exclusion) }}
         run: |
           $ErrorActionPreference = "Stop"
           $arguments = @(
@@ -147,10 +158,12 @@ jobs:
             "-LibAria2BuildRoot", ".\.tmp\libaria2-ci"
           )
           if ($env:CI_STAGE_ONLY -eq 'true') { $arguments += "-SkipDesktopZip" }
-          & .\scripts\Invoke-CiCommand.ps1 `
-            -Title "Standalone Loom build failed" `
-            -Executable "powershell" `
-            -CommandArguments $arguments
+          & .\scripts\Invoke-WindowsCandidateCompile.ps1 -Build {
+            & .\scripts\Invoke-CiCommand.ps1 `
+              -Title "Standalone Loom build failed" `
+              -Executable "powershell" `
+              -CommandArguments $arguments
+          }
 
       - name: Checkout optional plugin smoke fixtures
         if: needs.change-scope.outputs.extended == 'true'
