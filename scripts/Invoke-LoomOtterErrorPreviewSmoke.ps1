@@ -232,6 +232,8 @@ try {
         LOOM_DAEMON_PORT = [string]$daemonPort
         LOOM_DAEMON_TOKEN = $daemonToken
         LOOM_CONTROL_PLANE_ROOT = $controlPlaneRoot
+        # Pin the fixture so a running desktop Otter cannot replace its canvas.
+        LOOM_OTTER_SESSION_PATH = Join-Path $appDataRoot "com.yamiyu.hook\session.json"
         APPDATA = $appDataRoot
         LOCALAPPDATA = $localAppDataRoot
     }
