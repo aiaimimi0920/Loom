@@ -6,10 +6,15 @@ import { withPlacement, type Watermark as Mark } from "./otterWatermarkDraft.ts"
 
 type Snapshot = { mark: Mark; revision: string | null };
 const placements = ["tile", "topLeft", "topRight", "bottomLeft", "bottomRight", "bottomCenter"] as const;
+// These placeholders are syntax for Otter's export template, not values to resolve in Loom.
+const watermarkTokens = {
+  date: "{date}", time: "{time}", timestamp: "{timestamp}",
+  width: "{width}", height: "{height}", sourceApp: "{sourceApp}",
+};
 
 /** Not a device override. The desktop bridge commits one Otter Native profile, not all approved devices. */
 export function OtterWatermarkSettings() {
-  const { t } = useUiText();
+  const { t, tf } = useUiText();
   const key = (part: string) => t(`settings.watermark.${part}`);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [draft, setDraft] = useState<Mark | null>(null);
@@ -53,7 +58,7 @@ export function OtterWatermarkSettings() {
       {draft && <fieldset disabled={busy}>
         <label>{key("enabled")}<Switch checked={draft.enabled} onChange={e => change("enabled", e.target.checked)} /></label>
         <label>{key("pattern")}<Input required maxLength={256} value={draft.pattern} onChange={e => change("pattern", e.target.value)} /></label>
-        <small>{key("tokens")}</small>
+        <small>{tf("settings.watermark.tokens", watermarkTokens)}</small>
         <label>{key("position")}<Select value={draft.position} onChange={e => {
           if (snapshot) setDraft(withPlacement(draft, snapshot.mark, Number(e.target.value)));
           setSaved(false);
