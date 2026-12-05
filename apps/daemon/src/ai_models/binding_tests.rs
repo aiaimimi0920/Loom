@@ -166,6 +166,68 @@ fn capability_model_binding_routes_per_plugin_and_deletes_active_model_cleanly()
 }
 
 #[test]
+fn failed_model_delete_keeps_the_file_and_active_bindings() {
+    let root = tempfile::tempdir().unwrap();
+    let center = ModelCenter::new(root.path()).unwrap();
+    let dir = files::checked_dir(root.path(), &["models"], true).unwrap();
+    let name = "active.gguf";
+    let model = dir.join(name);
+    std::fs::write(&model, b"GGUFfixture").unwrap();
+    let plugin = "neuro.official/ocr-post";
+    center
+        .update(json!({
+            "mode": "local",
+            "local": { "source": "managed", "model": name },
+            "idleSeconds": 300
+        }))
+        .unwrap();
+    center
+        .set_capability_model(
+            plugin,
+            Some(CapabilityModelBinding::Managed { model: name.into() }),
+        )
+        .unwrap();
+    let before = center.management().unwrap()["settings"].clone();
+    let state_path = Configuration::path(root.path());
+    let backup = state_path.with_extension("backup");
+    std::fs::rename(&state_path, &backup).unwrap();
+    std::fs::create_dir(&state_path).unwrap();
+
+    assert!(matches!(
+        center.delete(name),
+        Err(ModelError::Persistence(_))
+    ));
+    assert_eq!(center.management().unwrap()["settings"], before);
+    assert!(model.is_file());
+    std::fs::remove_dir(&state_path).unwrap();
+    std::fs::rename(&backup, &state_path).unwrap();
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Keep read/write sharing, but deny deletion like an external consumer.
+        let open = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0x1 | 0x2)
+            .open(&model)
+            .unwrap();
+        assert!(matches!(center.delete(name), Err(ModelError::Io(_))));
+        assert_eq!(center.management().unwrap()["settings"], before);
+        assert_eq!(
+            ModelCenter::new(root.path()).unwrap().management().unwrap()["settings"],
+            before
+        );
+        drop(open);
+    }
+
+    center.delete(name).unwrap();
+    assert!(!model.exists());
+    let settings = ModelCenter::new(root.path()).unwrap().management().unwrap()["settings"].clone();
+    assert!(settings["local"]["model"].is_null());
+    assert!(settings["capabilityModels"].get(plugin).is_none());
+}
+
+#[test]
 fn dual_gateway_channels_fail_over_in_order_and_error_when_both_fail() {
     assert_eq!(
         external::normalize_gateway_origin("4200").unwrap(),

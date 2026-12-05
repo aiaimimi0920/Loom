@@ -208,24 +208,36 @@ impl ModelCenter {
         let mut current = self.configuration.write()?;
         let path = files::model_path(&self.root, name)?;
         self.runtime.stop_if_model(name)?;
-        let mut settings_changed = false;
-        if matches!(&current.settings.local, Local::Managed { model: Some(active) } if active.eq_ignore_ascii_case(name))
-        {
-            current.settings.local = Local::Managed { model: None };
-            settings_changed = true;
+        let mut next = current.settings.clone();
+        let selected = matches!(&next.local, Local::Managed { model: Some(active) } if active.eq_ignore_ascii_case(name));
+        if selected {
+            next.local = Local::Managed { model: None };
         }
-        let before = current.settings.capability_models.len();
-        current.settings.capability_models.retain(|_, binding| {
+        next.capability_models.retain(|_, binding| {
             !matches!(binding, CapabilityModelBinding::Managed { model } if model.eq_ignore_ascii_case(name))
         });
-        if current.settings.capability_models.len() != before {
-            settings_changed = true;
+        let changed =
+            selected || next.capability_models.len() != current.settings.capability_models.len();
+        if changed && current.persisted {
+            let settings_path = Configuration::path(&self.root);
+            crate::write_json_atomically(&settings_path, &next).map_err(ModelError::Persistence)?;
+            // Persist first so an interruption cannot leave a binding to a deleted file.
+            if let Err(remove_error) = std::fs::remove_file(path) {
+                if let Err(restore_error) =
+                    crate::write_json_atomically(&settings_path, &current.settings)
+                {
+                    // The last committed snapshot no longer contains the bindings.
+                    current.settings = next;
+                    return Err(ModelError::Persistence(restore_error.context(format!(
+                        "restore model bindings after failed file removal: {remove_error}"
+                    ))));
+                }
+                return Err(remove_error.into());
+            }
+        } else {
+            std::fs::remove_file(path)?;
         }
-        if settings_changed && current.persisted {
-            crate::write_json_atomically(&Configuration::path(&self.root), &current.settings)
-                .map_err(ModelError::Persistence)?;
-        }
-        std::fs::remove_file(path)?;
+        current.settings = next;
         Ok(())
     }
 

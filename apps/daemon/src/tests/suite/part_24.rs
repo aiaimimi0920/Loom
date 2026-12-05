@@ -64,6 +64,50 @@ fn daemon_model_management_requires_admin_and_persists_routing() {
 }
 
 #[test]
+fn daemon_model_delete_reports_storage_failure_without_unbinding() {
+    let root = tempfile::tempdir().unwrap();
+    let models = root.path().join("models");
+    std::fs::create_dir(&models).unwrap();
+    let model = models.join("active.gguf");
+    std::fs::write(&model, b"GGUFfixture").unwrap();
+    let daemon = LoomDaemon::bind(DaemonConfig::localhost(0).with_control_plane_root(root.path()))
+        .expect("bind isolated daemon");
+    let port = daemon.local_addr().unwrap().port();
+    let (shutdown_tx, shutdown_rx) = mpsc::channel();
+    let server = thread::spawn(move || daemon.serve_until(shutdown_rx).expect("serve daemon"));
+    let routing = "/v1/ai/routing";
+    let state = r#"{"mode":"local","local":{"source":"managed","model":"active.gguf"},"idleSeconds":300,"capabilityModels":{"neuro.official/ocr-post":{"kind":"managed","model":"active.gguf"}}}"#;
+    let saved = http_request(port, "PUT", routing, Some(state));
+    assert!(saved.starts_with("HTTP/1.1 200"));
+    let before = response_json_body(&saved)["settings"].clone();
+
+    let state_path = root.path().join("settings/ai-model-routing.json");
+    let backup = state_path.with_extension("backup");
+    std::fs::rename(&state_path, &backup).unwrap();
+    std::fs::create_dir(&state_path).unwrap();
+    let delete_path = "/v1/ai/local-models/delete";
+    let delete_body = Some(r#"{"name":"active.gguf"}"#);
+    let failed = http_request(port, "POST", delete_path, delete_body);
+    let after = response_json_body(&http_request(port, "GET", routing, None))["settings"].clone();
+    let model_survived = model.is_file();
+    std::fs::remove_dir(&state_path).unwrap();
+    std::fs::rename(&backup, &state_path).unwrap();
+    let retried = http_request(port, "POST", delete_path, delete_body);
+    shutdown_tx.send(()).unwrap();
+    server.join().unwrap();
+
+    assert!(failed.starts_with("HTTP/1.1 500"));
+    assert_eq!(
+        response_json_body(&failed)["error"]["code"],
+        "ai_model_storage_failed"
+    );
+    assert!(model_survived);
+    assert_eq!(after, before);
+    assert!(retried.starts_with("HTTP/1.1 200"));
+    assert!(!model.exists());
+}
+
+#[test]
 fn daemon_accepts_root_contract_local_capability_invoke_fixture() {
     let daemon = LoomDaemon::bind(DaemonConfig::localhost(0)).expect("bind daemon");
     let address = daemon.local_addr().expect("local address");
