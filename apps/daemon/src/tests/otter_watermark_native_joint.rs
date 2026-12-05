@@ -94,7 +94,7 @@ fn otter_watermark_native_joint_real_https() {
     let ap = f.root.join("profile-a");
     let bp = f.root.join("profile-b");
     let (a_phase, mut a_child) = spawn(&a, &a_key, "receiver-a", &ap, 2);
-    let (b_phase, mut b_child) = spawn(&b, &b_key, "receiver-b", &bp, 5);
+    let (b_phase, mut b_child) = spawn(&b, &b_key, "receiver-b", &bp, 7);
     step(&a_phase, &mut a_child, 0);
     step(&b_phase, &mut b_child, 0);
     let av = read(&a);
@@ -123,7 +123,22 @@ fn otter_watermark_native_joint_real_https() {
     fs::write(&b_file, serde_json::to_vec(&local).unwrap()).unwrap();
     step(&b_phase, &mut b_child, 3);
     step(&b_phase, &mut b_child, 4);
-    assert_eq!(read(&b)["receipts"][1]["status"], "conflict");
+    let after_conflict = read(&b);
+    assert_eq!(after_conflict["receipts"][1]["status"], "conflict");
+    assert_eq!(
+        after_conflict["snapshot"]["mark"]["pattern"],
+        "local editor won"
+    );
+    let persistent_mark = "B survives restart {width}";
+    assert_eq!(apply("persist-b", &after_conflict, persistent_mark).0, 202);
+    step(&b_phase, &mut b_child, 5);
+    step(&b_phase, &mut b_child, 6);
+    let before_restart = read(&b);
+    assert_eq!(before_restart["receipts"][2]["status"], "applied");
+    assert_eq!(
+        before_restart["snapshot"]["mark"],
+        watermark_mark(persistent_mark)
+    );
     assert!(a_child.0.wait().unwrap().success());
     assert!(b_child.0.wait().unwrap().success());
     f.devices.lock().unwrap().revoke_device_sessions(&b);
@@ -132,8 +147,18 @@ fn otter_watermark_native_joint_real_https() {
     let (restart, mut restarted) = spawn(&b, &b_key, "receiver-restart", &bp, 1);
     step(&restart, &mut restarted, 0);
     let reopened = read(&b);
-    assert_eq!(reopened["snapshot"]["mark"]["pattern"], "local editor won");
-    assert_ne!(reopened["receiverGeneration"], bv["receiverGeneration"]);
+    assert_eq!(
+        reopened["snapshot"]["mark"],
+        before_restart["snapshot"]["mark"]
+    );
+    assert_ne!(
+        reopened["snapshot"]["revision"],
+        before_restart["snapshot"]["revision"]
+    );
+    assert_ne!(
+        reopened["receiverGeneration"],
+        before_restart["receiverGeneration"]
+    );
     assert_eq!(reopened["receipts"], json!([]));
     assert!(restarted.0.wait().unwrap().success());
 }
