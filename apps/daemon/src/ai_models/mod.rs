@@ -15,7 +15,7 @@ mod transfer;
 mod translation_batch;
 
 use std::path::{Path, PathBuf};
-use std::sync::{RwLock, RwLockReadGuard};
+use std::sync::{Mutex, RwLock, RwLockReadGuard};
 use std::time::{Duration, Instant};
 
 pub(crate) use broker::{chat, test_endpoint_chat, BrokerProvider};
@@ -49,6 +49,7 @@ impl<T> From<std::sync::PoisonError<T>> for ModelError {
 pub(crate) struct ModelCenter {
     root: PathBuf,
     configuration: RwLock<Configuration>,
+    secondary_update: Mutex<()>,
     runtime: supervisor::LocalModelSupervisor,
     downloads: downloads::Downloads,
     protocol_cache: protocol_cache::GatewayProtocolCache,
@@ -61,6 +62,7 @@ impl ModelCenter {
         Ok(Self {
             root: root.to_owned(),
             configuration: RwLock::new(Configuration::load(root)?),
+            secondary_update: Mutex::new(()),
             runtime: Default::default(),
             downloads: Default::default(),
             protocol_cache: protocol_cache::GatewayProtocolCache::load(root),

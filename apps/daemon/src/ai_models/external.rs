@@ -157,6 +157,43 @@ fn update_secondary_token(
     Ok(())
 }
 
+fn commit_secondary(
+    center: &super::ModelCenter,
+    config: &PersistedSecondaryGateway,
+    replacement: Option<&str>,
+    clear: bool,
+    previous: Option<&str>,
+) -> Result<(), ModelError> {
+    // Chat and management read under this same lock. Do not hold it across the probe.
+    let _snapshot = center.configuration.write()?;
+    let token_changed = clear || replacement.is_some();
+    if token_changed {
+        update_secondary_token(&center.root, replacement, clear)?;
+    }
+    if let Err(save_error) = crate::write_json_atomically(&secondary_path(&center.root), config) {
+        if token_changed {
+            if let Err(error) = update_secondary_token(&center.root, previous, previous.is_none()) {
+                return Err(ModelError::Persistence(save_error.context(format!(
+                    "could not restore the previous secondary Gateway credential: {error}"
+                ))));
+            }
+        }
+        return Err(ModelError::Persistence(save_error));
+    }
+    Ok(())
+}
+
+fn requested_secondary_token(value: &Value) -> Result<Option<&str>, ModelError> {
+    let token = value["authToken"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if token.is_some_and(|value| value.len() > 4096) {
+        return Err(ModelError::Invalid("gateway API token is too large"));
+    }
+    Ok(token)
+}
+
 fn read_secondary(root: &Path) -> Result<Option<PersistedSecondaryGateway>, ModelError> {
     match fs::read(secondary_path(root)) {
         Ok(bytes) => {
@@ -242,12 +279,12 @@ pub(super) fn update_secondary_config(
     center: &super::ModelCenter,
     value: Value,
 ) -> Result<Value, ModelError> {
+    let _update = center.secondary_update.lock()?;
     let enabled = value
         .get("enabled")
         .and_then(Value::as_bool)
         .unwrap_or(true);
     let clear_token = value["clearAuthToken"].as_bool().unwrap_or(false);
-    let auth_token = value["authToken"].as_str();
     let timeout_seconds = value
         .get("timeoutSeconds")
         .and_then(Value::as_u64)
@@ -255,15 +292,18 @@ pub(super) fn update_secondary_config(
         .clamp(1, 300);
 
     if !enabled {
-        update_secondary_token(&center.root, None, clear_token)?;
         let persisted = PersistedSecondaryGateway {
             enabled: false,
             base_url: String::new(),
             default_model: None,
             timeout_seconds,
         };
-        crate::write_json_atomically(&secondary_path(&center.root), &persisted)
-            .map_err(ModelError::Persistence)?;
+        let previous = if clear_token {
+            load_secondary_token(&center.root)?
+        } else {
+            None
+        };
+        commit_secondary(center, &persisted, None, clear_token, previous.as_deref())?;
         return center.management();
     }
 
@@ -283,10 +323,19 @@ pub(super) fn update_secondary_config(
         validate_model_id(model)?;
     }
 
-    update_secondary_token(&center.root, auth_token, clear_token)?;
-    let active_token = load_secondary_token(&center.root)?;
+    let auth_token = if clear_token {
+        None
+    } else {
+        requested_secondary_token(&value)?
+    };
+    let previous = load_secondary_token(&center.root)?;
+    let proposed = if clear_token {
+        None
+    } else {
+        auth_token.or(previous.as_deref()).map(str::to_owned)
+    };
     let discovered = if explicit_model.is_none() {
-        probe_gateway_models(&base_url, active_token)
+        probe_gateway_models(&base_url, proposed)
             .ok()
             .map(|res| extract_model_ids(&res))
             .unwrap_or_default()
@@ -301,8 +350,13 @@ pub(super) fn update_secondary_config(
         default_model: chosen_model.clone(),
         timeout_seconds,
     };
-    crate::write_json_atomically(&secondary_path(&center.root), &persisted)
-        .map_err(ModelError::Persistence)?;
+    commit_secondary(
+        center,
+        &persisted,
+        auth_token,
+        clear_token,
+        previous.as_deref(),
+    )?;
 
     if !discovered.is_empty() || chosen_model.is_some() {
         let mut current = center.configuration.write()?;
@@ -337,6 +391,7 @@ pub(super) fn sync_secondary_models(
     center: &super::ModelCenter,
     value: Value,
 ) -> Result<Value, ModelError> {
+    let _update = center.secondary_update.lock()?;
     let existing = read_secondary(&center.root)?;
     let raw_url = value
         .get("baseUrl")
@@ -349,16 +404,10 @@ pub(super) fn sync_secondary_models(
         .ok_or(ModelError::Invalid("secondary gateway URL is required"))?;
     let base_url = normalize_gateway_origin(&raw_url)
         .map_err(|_| ModelError::Invalid("invalid secondary gateway URL"))?;
-    let provided_token = value
-        .get("authToken")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    if provided_token.is_some() {
-        update_secondary_token(&center.root, provided_token, false)?;
-    }
-    let active_token = load_secondary_token(&center.root)?;
-    let raw_models = probe_gateway_models(&base_url, active_token).map_err(|_| {
+    let provided_token = requested_secondary_token(&value)?;
+    let previous = load_secondary_token(&center.root)?;
+    let proposed = provided_token.or(previous.as_deref()).map(str::to_owned);
+    let raw_models = probe_gateway_models(&base_url, proposed).map_err(|_| {
         ModelError::Unavailable("could not fetch /v1/models from secondary gateway")
     })?;
     let discovered = extract_model_ids(&raw_models);
@@ -374,8 +423,13 @@ pub(super) fn sync_secondary_models(
         default_model,
         timeout_seconds: existing.map_or(60, |c| c.timeout_seconds.clamp(1, 300)),
     };
-    crate::write_json_atomically(&secondary_path(&center.root), &persisted)
-        .map_err(ModelError::Persistence)?;
+    commit_secondary(
+        center,
+        &persisted,
+        provided_token,
+        false,
+        previous.as_deref(),
+    )?;
 
     {
         let mut current = center.configuration.write()?;
@@ -408,16 +462,22 @@ pub(crate) fn chat_secondary(
     limit: Option<Duration>,
     loopback_only: bool,
 ) -> Result<AiChatCompletionOutcome, AiGatewayRelayError> {
-    let Some(cfg) =
-        read_secondary(&center.root)?.filter(|c| c.enabled && !c.base_url.trim().is_empty())
-    else {
-        return Err(AiGatewayRelayError::NotConfigured);
+    let (cfg, token) = {
+        let _snapshot = center.configuration.read().map_err(ModelError::from)?;
+        let Some(cfg) =
+            read_secondary(&center.root)?.filter(|c| c.enabled && !c.base_url.trim().is_empty())
+        else {
+            return Err(AiGatewayRelayError::NotConfigured);
+        };
+        if loopback_only
+            && classify_gateway_origin(&cfg.base_url)? != loom_gateway::GatewayOriginKind::Loopback
+        {
+            return Err(
+                ModelError::Unavailable("route target is blocked in strict local mode").into(),
+            );
+        }
+        (cfg, load_secondary_token(&center.root)?)
     };
-    if loopback_only
-        && classify_gateway_origin(&cfg.base_url)? != loom_gateway::GatewayOriginKind::Loopback
-    {
-        return Err(ModelError::Unavailable("route target is blocked in strict local mode").into());
-    }
     let mut payload = request
         .as_object()
         .cloned()
@@ -438,7 +498,7 @@ pub(crate) fn chat_secondary(
 
     let timeout = Duration::from_secs(cfg.timeout_seconds.clamp(1, 300));
     let mut client_cfg = GatewayClientConfig::new(cfg.base_url.clone()).with_timeout(timeout);
-    if let Some(token) = load_secondary_token(&center.root)? {
+    if let Some(token) = token {
         client_cfg = client_cfg.with_auth_token(token);
     }
     let client = GatewayClient::new(client_cfg)?;

@@ -300,6 +300,46 @@ fn strict_local_checks_the_gateway_snapshot_before_preparing_a_request() {
 }
 
 #[test]
+fn failed_gateway2_model_discovery_keeps_the_active_endpoint_and_credential() {
+    let root = tempfile::tempdir().unwrap();
+    let gateway = build_ai_gateway(AiGatewayConfig::Unconfigured, Some(root.path())).unwrap();
+    let center = gateway.model_center().unwrap();
+    let active = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", active.local_addr().unwrap());
+    center
+        .update_secondary_gateway(json!({
+            "baseUrl": origin, "defaultModel": "active-model", "authToken": KEY
+        }))
+        .unwrap();
+    let unavailable = TcpListener::bind("127.0.0.1:0").unwrap();
+    let unavailable_origin = format!("http://{}", unavailable.local_addr().unwrap());
+    let reject = std::thread::spawn(move || {
+        let (mut client, _) = unavailable.accept().unwrap();
+        let _ = client.write_all(
+            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+    });
+    assert!(matches!(
+        center.sync_secondary_models(json!({
+            "baseUrl": unavailable_origin, "authToken": "replacement-fixture"
+        })),
+        Err(ModelError::Unavailable(_))
+    ));
+    reject.join().unwrap();
+
+    let server = std::thread::spawn(move || {
+        serve_one(active, "still configured", |headers, _| {
+            assert!(headers.contains(KEY), "active credential was replaced");
+        })
+    });
+    let (result, route) =
+        test_endpoint_chat(gateway.as_ref(), request(), None, Some("gateway2"), None).unwrap();
+    assert_eq!(route, "gateway2");
+    assert_eq!(result.content, "still configured");
+    server.join().unwrap();
+}
+
+#[test]
 fn inventory_rejects_bad_names_wrong_magic_and_linked_models() {
     for bad in [
         "../other.gguf",

@@ -195,7 +195,7 @@ Assert-Workflow -Name "build-windows.yml" -RequiredText @(
     'branches:',
     '- main',
     'workflow_dispatch:',
-    'group: build-windows-${{ github.ref }}',
+    'group: build-windows-${{ github.event_name }}-${{ github.event_name == ''workflow_dispatch'' && github.run_id || github.ref }}',
     'cancel-in-progress: true',
     'permissions:',
     'contents: read',
