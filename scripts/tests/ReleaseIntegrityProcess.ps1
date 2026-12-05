@@ -4,12 +4,14 @@ function Invoke-LoomReleaseVerifierProcess {
     param(
         [Parameter(Mandatory = $true)][string]$VerifierPath,
         [Parameter(Mandatory = $true)][string]$PackageDir,
+        [switch]$VerifyCiStaging,
         [ValidateRange(1, 300)][int]$TimeoutSeconds = 120
     )
 
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $startInfo.FileName = "powershell.exe"
     $startInfo.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$VerifierPath`" -PackageDir `"$PackageDir`""
+    if ($VerifyCiStaging) { $startInfo.Arguments += " -RequireCleanSource -VerifyCiStaging" }
     $startInfo.UseShellExecute = $false
     $startInfo.CreateNoWindow = $true
     $startInfo.RedirectStandardOutput = $true

@@ -282,7 +282,7 @@ export function encodeCapabilityBinding(binding?: CapabilityModelBinding | null)
   if (!binding) return "default";
   if (binding.kind === "managed") return `managed:${binding.model}`;
   if (binding.kind === "gateway2") return `gateway2:${binding.model ?? ""}`;
-  if (binding.kind === "external") return `gateway:${binding.model}`;
+  if (binding.kind === "external") return `external:${JSON.stringify([binding.model, binding.origin ?? null])}`;
   return `gateway:${binding.model ?? ""}`;
 }
 
@@ -293,6 +293,18 @@ export function decodeCapabilityBinding(encoded: string): CapabilityModelBinding
   const kind = encoded.slice(0, colon);
   const target = encoded.slice(colon + 1);
   if (kind === "managed" && target) return { kind: "managed", model: target };
+  if (kind === "external") {
+    try {
+      const parts: unknown = JSON.parse(target);
+      if (Array.isArray(parts) && parts.length === 2 && typeof parts[0] === "string" && parts[0]) {
+        const [model, origin] = parts;
+        if (typeof origin === "string") return { kind: "external", model, origin };
+        if (origin === null) return { kind: "external", model };
+      }
+    } catch {
+      return null;
+    }
+  }
   if (kind === "gateway2") return target ? { kind: "gateway2", model: target } : { kind: "gateway2" };
   if (kind === "gateway") return target ? { kind: "gateway", model: target } : { kind: "gateway" };
   return null;

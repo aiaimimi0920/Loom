@@ -5,6 +5,7 @@ param(
     [string]$ExtensionCompatibilityPath = "",
     [string]$PreparedPayloadRoot = "",
     [switch]$NoZip,
+    [switch]$SkipDesktopZip,
     [switch]$DryRun,
     [switch]$RequireCleanSource,
     [switch]$DevelopmentOnly,
@@ -15,6 +16,11 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+if ($SkipDesktopZip -and ($Edition -ne "desktop" -or $NoZip -or $DevelopmentOnly -or
+    -not $RequireCleanSource -or $VersionId -cnotmatch '^ci-[0-9]+-[0-9a-f]{8}$')) {
+    throw '-SkipDesktopZip requires a clean desktop CI staging build (ci-<run>-<sha8>).'
+}
 
 if ($Edition -ne "desktop") {
     & (Join-Path $PSScriptRoot "Build-LoomServerEdition.ps1") `
@@ -247,14 +253,12 @@ $artifactRecords = @()
 $cliArtifactManifest = $null
 $pluginSdkArtifactManifest = $null
 if (-not $NoZip) {
-    $desktopArtifactRecords = @(New-PayloadZip -Destination $destination -ResolvedVersionId $resolvedVersionId -PayloadRecords $payloadRecords)
+    if (-not $SkipDesktopZip) {
+        $artifactRecords += @(New-PayloadZip -Destination $destination -ResolvedVersionId $resolvedVersionId -PayloadRecords $payloadRecords)
+    }
     $cliArtifactRecords = @(New-CliZip -Destination $destination -ResolvedVersionId $resolvedVersionId -CliArtifact $catalog.cliArtifact)
     $pluginSdkArtifactRecords = @(New-PluginSdkZip -Destination $destination -ResolvedVersionId $resolvedVersionId -PluginSdkArtifact $catalog.pluginSdkArtifact)
-    $artifactRecords = @(
-        $desktopArtifactRecords +
-        $cliArtifactRecords +
-        $pluginSdkArtifactRecords
-    )
+    $artifactRecords += $cliArtifactRecords + $pluginSdkArtifactRecords
     $cliZipRecord = @($cliArtifactRecords | Where-Object { [string]$_.kind -eq "cli-zip" })[0]
     $cliArtifactManifest = [ordered]@{
         name = $catalog.cliArtifact.name
@@ -382,7 +386,7 @@ $result = [ordered]@{
     manifest = $manifestPath
     checksums = (Join-Path $destination "checksums.sha256")
     checksumEntries = $checksumRecord.entries
-    zip = (-not $NoZip)
+    zip = (-not $NoZip -and -not $SkipDesktopZip)
     exes = $exeRecords
     supportFiles = $supportRecords
     cliArtifact = $cliArtifactManifest

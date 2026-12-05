@@ -141,6 +141,7 @@ function Write-PackageChecksums {
 function New-IntegrityFixture {
     param(
         [string]$Name,
+        [switch]$CiStaging,
         [switch]$ExtraRootExecutable,
         [switch]$FrameworkInDesktopZip,
         [switch]$ExtraCliEntry,
@@ -164,9 +165,10 @@ function New-IntegrityFixture {
         Write-FixtureFile -PackageDir $packageDir -RelativePath "loom-desktop.exe" -Content "stale-desktop-fixture"
     }
 
-    $desktopZipRelative = "packages/Loom-integrity-fixture-windows-x64.zip"
-    $cliZipRelative = "packages/Loom-CLI-integrity-fixture-windows-x64.zip"
-    $pluginSdkZipRelative = "packages/Loom-Plugin-SDK-integrity-fixture-windows-x64.zip"
+    $versionId = if ($CiStaging) { "ci-7-01234567" } else { "integrity-fixture" }
+    $desktopZipRelative = "packages/Loom-$versionId-windows-x64.zip"
+    $cliZipRelative = "packages/Loom-CLI-$versionId-windows-x64.zip"
+    $pluginSdkZipRelative = "packages/Loom-Plugin-SDK-$versionId-windows-x64.zip"
     if ($PluginSdkPathMismatch) {
         $pluginSdkZipRelative = "sdk/Loom-Plugin-SDK-integrity-fixture-windows-x64.zip"
     }
@@ -297,7 +299,7 @@ function New-IntegrityFixture {
         schemaVersion = 2
         app = "Loom"
         sourceProject = "Loom"
-        versionId = "integrity-fixture"
+        versionId = $versionId
         builtAt = "2026-01-01T00:00:00.0000000Z"
         gitHead = "integrity-fixture"
         gitShortSha = "integrity"
@@ -330,6 +332,11 @@ function New-IntegrityFixture {
         sourcePaths = @(".")
     }
 
+    if ($CiStaging) {
+        Remove-Item -LiteralPath @($desktopZipPath, "$desktopZipPath.sha256")
+        $manifest.artifacts = @($cliRecord, $cliSidecarRecord, $pluginSdkRecord, $pluginSdkSidecarRecord)
+    }
+
     if ($ForwardSlashPaths) {
         foreach ($record in @($manifest.exes + $manifest.artifacts + @($manifest.buildInfo))) {
             $record.path = ([string]$record.path).Replace("\", "/")
@@ -360,6 +367,17 @@ New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 try {
     $valid = New-IntegrityFixture -Name "valid"
     Invoke-VerifierSuccess -PackageDir $valid
+    $stage = New-IntegrityFixture -Name "ci-staging" -CiStaging
+    Invoke-VerifierFailure -PackageDir $stage -ExpectedMessage "Manifest must contain exactly one desktop payload ZIP."
+    $stagingResult = Invoke-LoomReleaseVerifierProcess -VerifierPath $verifyPath -PackageDir $stage -VerifyCiStaging
+    Assert-Equal 0 $stagingResult.exitCode "Clean CI staging must pass: $($stagingResult.output)"
+    Assert-Equal $false ($stagingResult.output | ConvertFrom-Json).desktopZipVerified "Staging must not report ZIP verification."
+    Write-FixtureFile -PackageDir $stage -RelativePath "Loom.exe" -Content "tampered executable"
+    Write-PackageChecksums -PackageDir $stage
+    $stagingTamper = Invoke-LoomReleaseVerifierProcess -VerifierPath $verifyPath -PackageDir $stage -VerifyCiStaging
+    Assert-True ($stagingTamper.exitCode -ne 0) "CI staging accepted a changed executable even though manifest digest remained unchanged."
+    $nonCi = Invoke-LoomReleaseVerifierProcess -VerifierPath $verifyPath -PackageDir $valid -VerifyCiStaging
+    Assert-True ($nonCi.exitCode -ne 0 -and $nonCi.output.Contains("-VerifyCiStaging requires")) "Non-CI packages must not opt out of ZIP verification."
 
     foreach ($optional in @("arts", "frameworks")) {
         $legacy = New-IntegrityFixture -Name "stale-$optional"

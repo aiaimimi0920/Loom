@@ -244,6 +244,11 @@ jobs:
         working-directory: Project/Loom/apps/desktop
         run: npm test
 
+      - name: Exercise AI settings in Chromium
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
+        working-directory: Project/Loom/apps/desktop
+        run: npm run test:account-browser -- ai-models
+
       - name: Build desktop frontend
         if: needs.change-scope.outputs.run_desktop_ui == 'true'
         working-directory: Project/Loom/apps/desktop

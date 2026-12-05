@@ -16,7 +16,7 @@ use loom_tool_registry::credentials::{
     CredentialInput, CredentialScope, CredentialStore, CredentialValueType,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use thiserror::Error;
 
 const DEFAULT_GATEWAY_BASE_URL: &str = "http://127.0.0.1:4200";
@@ -201,6 +201,13 @@ pub(crate) trait AiGatewayService: Send + Sync {
     ) -> Result<AiChatCompletionOutcome, AiGatewayRelayError> {
         self.chat_completion(request)
     }
+    fn chat_completion_loopback(
+        &self,
+        _: Value,
+        _: Duration,
+    ) -> Result<AiChatCompletionOutcome, AiGatewayRelayError> {
+        Err(ModelError::Unavailable("route target is blocked in strict local mode").into())
+    }
     fn list_models(&self) -> Result<Value, AiGatewayRelayError>;
     fn update_config(
         &self,
@@ -364,57 +371,15 @@ impl AiGatewayService for ManagedAiGateway {
         request: Value,
         limit: Option<Duration>,
     ) -> Result<AiChatCompletionOutcome, AiGatewayRelayError> {
-        let (client, base_url, default_model, timeout) = {
-            let guard = self
-                .inner
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(active) = guard.as_ref() else {
-                return Err(AiGatewayRelayError::NotConfigured);
-            };
-            (
-                active.client.clone(),
-                active.base_url.clone(),
-                active.default_model.clone(),
-                active.timeout,
-            )
-        };
+        self.chat_with_route_policy(request, limit, false)
+    }
 
-        let mut payload = request
-            .as_object()
-            .cloned()
-            .ok_or_else(|| AiGatewayRelayError::InvalidRequest("JSON object required".into()))?;
-        let model = payload
-            .get("model")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
-            .or(default_model)
-            .ok_or_else(|| {
-                AiGatewayRelayError::InvalidRequest(
-                    "model is required when no default Gateway model is configured".into(),
-                )
-            })?;
-        payload.insert("model".to_owned(), json!(model));
-        let messages_valid = payload
-            .get("messages")
-            .and_then(Value::as_array)
-            .is_some_and(|messages| !messages.is_empty());
-        if !messages_valid {
-            return Err(AiGatewayRelayError::InvalidRequest(
-                "messages must be a non-empty array".into(),
-            ));
-        }
-
-        Ok(crate::ai_models::send_gateway_chat(
-            &client,
-            &base_url,
-            self.models.as_ref().map(ModelCenter::protocol_cache),
-            payload,
-            &model,
-            limit.map(|limit| timeout.min(limit)),
-        )?)
+    fn chat_completion_loopback(
+        &self,
+        request: Value,
+        limit: Duration,
+    ) -> Result<AiChatCompletionOutcome, AiGatewayRelayError> {
+        self.chat_with_route_policy(request, Some(limit), true)
     }
 
     fn list_models(&self) -> Result<Value, AiGatewayRelayError> {
@@ -517,6 +482,9 @@ impl AiGatewayService for ManagedAiGateway {
         Ok(self.status())
     }
 }
+
+#[path = "ai_gateway_chat.rs"]
+mod chat;
 
 pub(crate) fn build_ai_gateway(
     config: AiGatewayConfig,

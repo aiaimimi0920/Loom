@@ -197,15 +197,6 @@ pub(super) fn secondary_status(root: &Path) -> Value {
     }
 }
 
-pub(super) fn secondary_is_loopback(root: &Path) -> bool {
-    read_secondary(root)
-        .ok()
-        .flatten()
-        .filter(|cfg| cfg.enabled && !cfg.base_url.trim().is_empty())
-        .and_then(|cfg| classify_gateway_origin(&cfg.base_url).ok())
-        .is_some_and(|kind| kind == loom_gateway::GatewayOriginKind::Loopback)
-}
-
 pub(crate) fn extract_model_ids(payload: &Value) -> Vec<String> {
     let mut models = Vec::new();
     let candidates = payload
@@ -415,12 +406,18 @@ pub(crate) fn chat_secondary(
     center: &super::ModelCenter,
     request: Value,
     limit: Option<Duration>,
+    loopback_only: bool,
 ) -> Result<AiChatCompletionOutcome, AiGatewayRelayError> {
     let Some(cfg) =
         read_secondary(&center.root)?.filter(|c| c.enabled && !c.base_url.trim().is_empty())
     else {
         return Err(AiGatewayRelayError::NotConfigured);
     };
+    if loopback_only
+        && classify_gateway_origin(&cfg.base_url)? != loom_gateway::GatewayOriginKind::Loopback
+    {
+        return Err(ModelError::Unavailable("route target is blocked in strict local mode").into());
+    }
     let mut payload = request
         .as_object()
         .cloned()

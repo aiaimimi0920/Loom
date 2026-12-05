@@ -260,9 +260,8 @@ impl ModelCenter {
         local_target: &Local,
         legacy_token: Option<String>,
         current: RwLockReadGuard<'_, Configuration>,
-        auto: bool,
+        budget: Duration,
     ) -> Result<AiChatCompletionOutcome, AiGatewayRelayError> {
-        let budget = Duration::from_secs(if auto { 35 } else { 60 });
         let deadline = Instant::now() + budget;
         let mut payload = payload.clone();
         let Some(object) = payload.as_object_mut() else {
@@ -429,12 +428,18 @@ impl ModelCenter {
         let legacy = current.legacy_token.clone();
         match selected {
             Mode::Local => self
-                .local_chat_target(&payload, &target, legacy, current, false)
+                .local_chat_target(&payload, &target, legacy, current, Duration::from_secs(60))
                 .map(local_call),
             Mode::Auto if self.local_ready(&target) => {
                 let epoch = current.local_epoch;
                 let deadline = Instant::now() + Duration::from_secs(60);
-                match self.local_chat_target(&payload, &target, legacy, current, true) {
+                match self.local_chat_target(
+                    &payload,
+                    &target,
+                    legacy,
+                    current,
+                    Duration::from_secs(35),
+                ) {
                     Ok(result) => Ok(local_call(result)),
                     Err(error) => {
                         if !gateway.status().configured || !self.allow_auto_gateway(epoch)? {

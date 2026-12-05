@@ -13,7 +13,7 @@ Internal manual-testing candidates use the same `build-release.ps1` entrypoint w
 
 - `-DevelopmentOnly` rebuilds current source (permitting a dirty worktree), requires an `internal-` `VersionId` prefix, cannot be combined with `-RequireCleanSource` or `-PreparedPayloadRoot`, and stamps `formalReleaseApproved=false` in `manifest.json` and provenance outputs.
 - On Windows desktop builds, `libaria2` still validates the pinned DLL SHA-256, build receipt, and current `bridge.cpp` and `build.sh` digests without altering `releaseApproved` in `security/libaria2-runtime.json`.
-- `Build Windows` rebuilds the pinned DLL on a Linux runner and passes it with the standalone engine sources to the Windows smoke job. The Windows job retains only manifest, hashes, provenance and bounded failure diagnostics, not the combined application binaries.
+- `Build Windows` rebuilds the pinned DLL on a Linux runner and passes the checked runtime inputs to the Windows smoke job. Selected `main` pushes build and verify the clean staged desktop layout without writing a desktop ZIP; the same CLI and Plugin SDK archives, layout, SBOM, checksums and runtime smokes are still checked. PR and scheduled verification still exercise the desktop ZIP. To download a desktop candidate, dispatch `Build Windows`: it runs the full package verification and retains the three ZIPs and sidecars as a short-lived Actions artifact, not a GitHub Release.
 - Server editions (`-Edition web` or `-Edition api`) delegate to `scripts/Build-LoomServerEdition.ps1` to produce `<VersionId>-web` or `<VersionId>-api` bundles containing `loom-daemon` and `loom`.
 
 Before building a formal release tag, run the lockfile inventory contract and live OSV vulnerability gate (see `docs/DEPENDENCY_SECURITY.md`):

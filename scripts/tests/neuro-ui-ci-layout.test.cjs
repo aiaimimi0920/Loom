@@ -116,12 +116,14 @@ function validateLayout(source, jobName, manifest, lock) {
     ...(['windows', 'build', 'release'].includes(jobName) ? [`${loom}/framework-packages/runtime-host -> target`] : []),
   ]);
   if (jobName === 'windows') {
-    for (const name of ['Install desktop dependencies', 'Typecheck desktop frontend', 'Test desktop frontend services', 'Build desktop frontend']) {
+    for (const name of ['Install desktop dependencies', 'Typecheck desktop frontend', 'Test desktop frontend services', 'Exercise AI settings in Chromium', 'Build desktop frontend']) {
       assert.equal(scalar(step(name), 'working-directory', 8), `${loom}/apps/desktop`);
     }
     assert.equal(scalar(step('Upload effective-code-line report'), 'path', 10), `${loom}/artifacts/effective-code-lines.json`);
     assert.equal(scalar(step('Retain windows quality evidence'), 'path', 10), `${loom}/artifacts/quality`);
   } else if (jobName === 'build') {
+    assert.equal(scalar(source, 'group', 2),
+      "build-windows-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}");
     assert.deepEqual(blockList(step('Upload bounded smoke phase diagnostics'), 'path'), [
       `${loom}/target/runtime-smoke/latest/mcp-smoke-diagnostic.json`,
       `${loom}/target/runtime-smoke/plugin-boundary/plugin-boundary-diagnostic.json`,
@@ -133,6 +135,16 @@ function validateLayout(source, jobName, manifest, lock) {
       `${packageRoot}/provenance/build-provenance.json`,
     ]);
     assert.equal(scalar(step('Download checked native inputs from this workflow run'), 'path', 10), `${loom}/.tmp/libaria2-ci`);
+    assert.match(step('Build standalone Loom release'), /if \(\$env:CI_STAGE_ONLY -eq 'true'\) \{ \$arguments \+= "-SkipDesktopZip" \}/);
+    assert.match(step('Verify standalone Loom release'), /if \(\$env:CI_STAGE_ONLY -eq 'true'\) \{ \$arguments \+= "-VerifyCiStaging" \}/);
+    assert.match(step('Verify standalone Loom release'), /"-RunSmoke"[\s\S]+"-RunOptionalPluginSmoke"/);
+    const archives = 'Retain manually requested Windows archives';
+    assert.equal(scalar(step(archives), 'if', 8), "github.event_name == 'workflow_dispatch'");
+    assert.deepEqual(blockList(step(archives), 'path'), [
+      `${packageRoot}/packages/*.zip`,
+      `${packageRoot}/packages/*.zip.sha256`,
+    ]);
+    before('Verify standalone Loom release', archives);
   } else if (jobName === 'compile') {
     for (const name of ['Install desktop dependencies', 'Compile desktop executable without bundling']) {
       assert.equal(scalar(step(name), 'working-directory', 8), `${loom}/apps/desktop`);
@@ -145,6 +157,8 @@ function validateLayout(source, jobName, manifest, lock) {
     assert.match(step(assembly), /-NeuroRoot \.\.\/\.\.\/nas_home\/NeuroDesign -NativeRoot \.tmp\/libaria2-ci/);
     before('Download checked native inputs from this workflow run', 'Build standalone Loom release');
     before('Verify and smoke standalone Loom release', assembly);
+    assert.doesNotMatch(step('Build standalone Loom release'), /-SkipDesktopZip/);
+    assert.doesNotMatch(step('Verify and smoke standalone Loom release'), /-VerifyCiStaging/);
     before(assembly, 'Transfer the verified binaries and source as a single artifact');
     assert.equal(scalar(step('Retain release input manifest'), 'path', 10), `${inputsRoot}/release-inputs.json`);
     assert.equal(scalar(step('Transfer the verified binaries and source as a single artifact'), 'path', 10), `${inputsRoot}/`);

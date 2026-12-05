@@ -194,12 +194,17 @@ fn an_in_flight_auto_request_cannot_fallback_across_a_local_switch() {
         )
         .unwrap();
 
-    for switch_back in [false, true] {
+    for (dual, switch_back) in [(false, false), (false, true), (true, false), (true, true)] {
         let local = TcpListener::bind("127.0.0.1:0").unwrap();
         let settings = json!({
             "source": "external", "origin": format!("http://{}", local.local_addr().unwrap()), "model": "offline"
         });
-        center.update(config("auto", settings.clone())).unwrap();
+        let mut online = config("auto", settings.clone());
+        if dual {
+            online["primaryRoute"] = json!("local_gguf");
+            online["fallbackRoute"] = json!("gateway1");
+        }
+        center.update(online.clone()).unwrap();
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let server = std::thread::spawn(move || {
@@ -213,7 +218,7 @@ fn an_in_flight_auto_request_cannot_fallback_across_a_local_switch() {
         entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         center.update(config("local", settings.clone())).unwrap();
         if switch_back {
-            center.update(config("auto", settings)).unwrap();
+            center.update(online).unwrap();
         }
         release_tx.send(()).unwrap();
         server.join().unwrap();
@@ -236,6 +241,61 @@ fn an_in_flight_auto_request_cannot_fallback_across_a_local_switch() {
             network.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
         );
+    }
+}
+
+#[test]
+fn strict_local_gateway_routes_still_accept_loopback() {
+    let root = tempfile::tempdir().unwrap();
+    let gateway = build_ai_gateway(AiGatewayConfig::Unconfigured, Some(root.path())).unwrap();
+    let center = gateway.model_center().unwrap();
+    for (route, result_route) in [("gateway1", "gateway"), ("gateway2", "gateway2")] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let update = json!({"enabled": true, "baseUrl": origin, "defaultModel": "fixture"});
+        if route == "gateway1" {
+            gateway
+                .update_config(serde_json::from_value(update).unwrap(), root.path())
+                .unwrap();
+        } else {
+            center.update_secondary_gateway(update).unwrap();
+        }
+        let mut settings = config("auto", json!({"source":"managed","model":null}));
+        settings["primaryRoute"] = json!(route);
+        center.update(settings).unwrap();
+        let server = std::thread::spawn(move || serve_one(listener, "loopback", |_, _| {}));
+        let (outcome, selected) = center
+            .chat_for_plugin(gateway.as_ref(), request(), Some("local"), None)
+            .unwrap();
+        assert_eq!(selected, result_route);
+        assert_eq!(outcome.content, "loopback");
+        server.join().unwrap();
+    }
+}
+
+#[test]
+fn strict_local_checks_the_gateway_snapshot_before_preparing_a_request() {
+    let root = tempfile::tempdir().unwrap();
+    let gateway = build_ai_gateway(AiGatewayConfig::Unconfigured, Some(root.path())).unwrap();
+    let center = gateway.model_center().unwrap();
+    let update =
+        json!({"enabled": true, "baseUrl": "https://gateway.invalid", "defaultModel": "fixture"});
+    gateway
+        .update_config(serde_json::from_value(update.clone()).unwrap(), root.path())
+        .unwrap();
+    center.update_secondary_gateway(update).unwrap();
+    // The malformed payload cannot be sent even if the policy regresses.
+    let budget = Duration::from_secs(1);
+    for result in [
+        gateway.chat_completion_loopback(Value::Null, budget),
+        external::chat_secondary(center, Value::Null, Some(budget), true),
+    ] {
+        assert!(matches!(
+            result,
+            Err(AiGatewayRelayError::Local(ModelError::Unavailable(
+                "route target is blocked in strict local mode"
+            )))
+        ));
     }
 }
 

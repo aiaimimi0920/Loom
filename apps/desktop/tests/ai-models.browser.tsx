@@ -12,8 +12,14 @@ const inventory: AiModelInventory = {
     idleSeconds: 300,
     local: { source: "managed", model: "qwen2.5-1.5b-instruct-q4_k_m.gguf" },
     gatewayModels: ["gpt-4o-mini"],
-    externalModels: ["qwen2.5:7b"],
-    capabilityModels: {},
+    externalModels: ["gpt-4o-mini"],
+    capabilityModels: {
+      "fixture/package-0": {
+        kind: "external",
+        model: "gpt-4o-mini",
+        origin: "http://127.0.0.1:11434",
+      },
+    },
   },
   localReady: true,
   runtimeAvailable: true,
@@ -229,8 +235,21 @@ async function run() {
     throw Error("non-broker capability unexpectedly rendered a model selector");
   }
   const modelSelect = await until(
-    () => brokerCard.querySelector<HTMLSelectElement>("select"),
+    () => {
+      const select = brokerCard.querySelector<HTMLSelectElement>("select");
+      return select && !select.disabled ? select : null;
+    },
     "broker capability model selector missing",
+  );
+  await until(() => modelSelect.value.startsWith("external:"), "existing local binding was shown as a Gateway model");
+  if (modelSelect.selectedOptions[0]?.value === "gateway:gpt-4o-mini") {
+    throw Error("local and Gateway options share an identity");
+  }
+  modelSelect.value = "gateway:gpt-4o-mini";
+  modelSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(
+    () => inventory.settings.capabilityModels?.["fixture/package-0"]?.kind === "gateway" && !modelSelect.disabled,
+    "operator could not switch from the external loopback binding to the same-named Gateway model",
   );
   modelSelect.value = "managed:qwen2.5-1.5b-instruct-q4_k_m.gguf";
   modelSelect.dispatchEvent(new Event("change", { bubbles: true }));

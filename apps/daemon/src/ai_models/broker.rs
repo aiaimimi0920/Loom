@@ -1,6 +1,6 @@
 //! Public relay chat entrypoints, explicit 2-step dual-route execution, and `ModelCompletionProvider` adapter.
 use std::sync::RwLockReadGuard;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use loom_capability_runtime::{ModelCompletionProvider, ModelCompletionRequest};
 use serde_json::{json, Value};
@@ -39,7 +39,7 @@ pub(super) fn try_capability_binding(
             let legacy = current.legacy_token.clone();
             Some(
                 center
-                    .local_chat_target(payload, &target, legacy, current, false)
+                    .local_chat_target(payload, &target, legacy, current, Duration::from_secs(60))
                     .map(|res| (res, "local")),
             )
         }
@@ -55,7 +55,7 @@ pub(super) fn try_capability_binding(
             let legacy = current.legacy_token.clone();
             Some(
                 center
-                    .local_chat_target(payload, &target, legacy, current, false)
+                    .local_chat_target(payload, &target, legacy, current, Duration::from_secs(60))
                     .map(|res| (res, "local")),
             )
         }
@@ -84,8 +84,13 @@ pub(super) fn try_capability_binding(
             }
             drop(current);
             Some(
-                external::chat_secondary(center, payload.clone(), Some(Duration::from_secs(60)))
-                    .map(|res| (res, "gateway2")),
+                external::chat_secondary(
+                    center,
+                    payload.clone(),
+                    Some(Duration::from_secs(60)),
+                    false,
+                )
+                .map(|res| (res, "gateway2")),
             )
         }
         _ => None,
@@ -101,60 +106,69 @@ pub(super) fn execute_dual_route(
     current: RwLockReadGuard<'_, Configuration>,
 ) -> Result<(AiChatCompletionOutcome, &'static str), AiGatewayRelayError> {
     let fallback = current.settings.fallback_route.filter(|f| *f != primary);
-    let local_target = current.settings.local.clone();
-    let legacy = current.legacy_token.clone();
-    drop(current);
+    let local_epoch = current.local_epoch;
+    let deadline = Instant::now() + Duration::from_secs(60);
 
     let strict_local = requested == Some("local");
-    let step_allowed = |step: RouteTarget| -> bool {
-        if !strict_local {
-            return true;
-        }
-        match step {
-            RouteTarget::LocalGguf => true,
-            RouteTarget::Gateway1 => gateway.status().origin_kind == Some("loopback"),
-            RouteTarget::Gateway2 => external::secondary_is_loopback(&center.root),
-        }
-    };
-
     let run_step = |step: RouteTarget,
-                    has_backup: bool|
+                    current: RwLockReadGuard<'_, Configuration>,
+                    step_budget: Duration|
      -> Result<(AiChatCompletionOutcome, &'static str), AiGatewayRelayError> {
-        if !step_allowed(step) {
-            return Err(
-                ModelError::Unavailable("route target is blocked in strict local mode").into(),
-            );
+        if step == RouteTarget::LocalGguf {
+            let local_target = current.settings.local.clone();
+            let legacy = current.legacy_token.clone();
+            return center
+                .local_chat_target(&payload, &local_target, legacy, current, step_budget)
+                .map(|res| (res, "local"));
         }
-        let step_budget = Duration::from_secs(if has_backup { 35 } else { 60 });
+        drop(current);
         match step {
-            RouteTarget::LocalGguf => {
-                let guard = center.configuration.read().map_err(ModelError::from)?;
-                center
-                    .local_chat_target(&payload, &local_target, legacy.clone(), guard, has_backup)
-                    .map(|res| (res, "local"))
-            }
-            RouteTarget::Gateway1 => gateway
-                .chat_completion_limited(payload.clone(), Some(step_budget))
-                .and_then(|res| {
+            RouteTarget::LocalGguf => unreachable!("local route handled with its settings guard"),
+            RouteTarget::Gateway1 => {
+                let result = if strict_local {
+                    gateway.chat_completion_loopback(payload.clone(), step_budget)
+                } else {
+                    gateway.chat_completion_limited(payload.clone(), Some(step_budget))
+                };
+                result.and_then(|res| {
                     if res.content.trim().is_empty() {
                         Err(ModelError::Unavailable("gateway assistant content is empty").into())
                     } else {
                         Ok((res, "gateway"))
                     }
-                }),
+                })
+            }
             RouteTarget::Gateway2 => {
-                external::chat_secondary(center, payload.clone(), Some(step_budget))
+                external::chat_secondary(center, payload.clone(), Some(step_budget), strict_local)
                     .map(|res| (res, "gateway2"))
             }
         }
     };
 
-    match run_step(primary, fallback.is_some()) {
+    let primary_budget = Duration::from_secs(if fallback.is_some() { 35 } else { 60 });
+    match run_step(primary, current, primary_budget) {
         Ok(outcome) => Ok(outcome),
-        Err(first_err) => match fallback {
-            None => Err(first_err),
-            Some(second) => run_step(second, false),
-        },
+        Err(first_err) => {
+            let Some(second) = fallback else {
+                return Err(first_err);
+            };
+            let remaining = deadline
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_secs(25));
+            let current = center.configuration.read().map_err(ModelError::from)?;
+            // A second attempt is a fresh admission, not permission inherited
+            // from the primary request before the operator switched offline.
+            if remaining.is_zero()
+                || center
+                    .shutting_down
+                    .load(std::sync::atomic::Ordering::Acquire)
+                || (second != RouteTarget::LocalGguf
+                    && (current.settings.mode == Mode::Local || current.local_epoch != local_epoch))
+            {
+                return Err(first_err);
+            }
+            run_step(second, current, remaining)
+        }
     }
 }
 
@@ -176,7 +190,7 @@ pub(crate) fn test_endpoint_chat(
             let Some(center) = gateway.model_center() else {
                 return Err(AiGatewayRelayError::NotConfigured);
             };
-            external::chat_secondary(center, payload, Some(Duration::from_secs(30)))
+            external::chat_secondary(center, payload, Some(Duration::from_secs(30)), false)
                 .map(|res| (res, "gateway2"))
         }
         Some("local_gguf") => {
@@ -192,7 +206,7 @@ pub(crate) fn test_endpoint_chat(
             };
             let legacy = current.legacy_token.clone();
             center
-                .local_chat_target(&payload, &target, legacy, current, false)
+                .local_chat_target(&payload, &target, legacy, current, Duration::from_secs(60))
                 .map(|res| (res, "local"))
         }
         _ => chat(gateway, payload, mode),

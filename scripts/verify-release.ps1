@@ -5,6 +5,7 @@ param(
     [switch]$RunOptionalPluginSmoke,
     [string]$FrameworkArtifactRoot = "",
     [switch]$RequireCleanSource,
+    [switch]$VerifyCiStaging,
     [string]$NativeBridgeProbeExecutable = ""
 )
 
@@ -57,6 +58,10 @@ foreach ($relativePath in $packageFiles) {
 $manifestPath = Join-Path $packageFullPath "manifest.json"
 Assert-True -Condition (Test-Path -LiteralPath $manifestPath -PathType Leaf) -Message "Missing manifest.json."
 $manifest = $layout.manifest
+if ($VerifyCiStaging) {
+    Assert-True -Condition ($RequireCleanSource -and [string]$manifest.versionId -cmatch '^ci-[0-9]+-[0-9a-f]{8}$') `
+        -Message '-VerifyCiStaging requires a clean desktop CI staging build (ci-<run>-<sha8>).'
+}
 foreach ($field in @("frameworkPackages", "frameworkCatalog", "frameworkPackageCatalog", "mcpServerPackages", "mcpServerCatalog", "sampleArtPackages", "sampleArtCatalog")) {
     Assert-True -Condition ($null -eq $manifest.PSObject.Properties[$field]) -Message "Default Loom release must not declare optional plugin catalog field: $field"
 }
@@ -132,11 +137,15 @@ foreach ($artifact in $artifactRecords) {
     [void](Assert-FileRecord -PackagePath $packageFullPath -Record $artifact)
 }
 $desktopZipRecord = @($artifactRecords | Where-Object { Test-LoomArtifactKind -Artifact $_ -Kind "desktop-zip" })
-Assert-Equal -Expected 1 -Actual $desktopZipRecord.Count -Message "Manifest must contain exactly one desktop payload ZIP."
+if (-not $VerifyCiStaging) {
+    Assert-Equal -Expected 1 -Actual $desktopZipRecord.Count -Message "Manifest must contain exactly one desktop payload ZIP."
+}
 $cliZipRecord = @($artifactRecords | Where-Object { Test-LoomArtifactKind -Artifact $_ -Kind "cli-zip" })
 Assert-Equal -Expected 1 -Actual $cliZipRecord.Count -Message "Manifest must contain exactly one CLI ZIP."
 $desktopSidecarRecord = @($artifactRecords | Where-Object { Test-LoomArtifactKind -Artifact $_ -Kind "zip-sha256" })
-Assert-Equal -Expected 1 -Actual $desktopSidecarRecord.Count -Message "Manifest must contain exactly one desktop ZIP checksum sidecar."
+if (-not $VerifyCiStaging) {
+    Assert-Equal -Expected 1 -Actual $desktopSidecarRecord.Count -Message "Manifest must contain exactly one desktop ZIP checksum sidecar."
+}
 $cliSidecarRecord = @($artifactRecords | Where-Object { Test-LoomArtifactKind -Artifact $_ -Kind "cli-zip-sha256" })
 Assert-Equal -Expected 1 -Actual $cliSidecarRecord.Count -Message "Manifest must contain exactly one CLI ZIP checksum sidecar."
 $pluginSdkZipRecord = @($artifactRecords | Where-Object { Test-LoomArtifactKind -Artifact $_ -Kind "plugin-sdk-zip" })
@@ -146,19 +155,32 @@ Assert-Equal -Expected 1 -Actual $pluginSdkSidecarRecord.Count -Message "Manifes
 $expectedDesktopZipName = "Loom-$($manifest.versionId)-windows-x64.zip"
 $expectedCliZipName = "Loom-CLI-$($manifest.versionId)-windows-x64.zip"
 $expectedPluginSdkZipName = "Loom-Plugin-SDK-$($manifest.versionId)-windows-x64.zip"
-Assert-Equal -Expected $expectedDesktopZipName -Actual ([string]$desktopZipRecord[0].name) -Message "Desktop ZIP name does not match the manifest version."
+if ($VerifyCiStaging) {
+    Assert-True -Condition ($desktopZipRecord.Count -eq 0 -and $desktopSidecarRecord.Count -eq 0 -and
+        $packageFiles -inotcontains "packages/$expectedDesktopZipName" -and
+        $packageFiles -inotcontains "packages/$expectedDesktopZipName.sha256") `
+        -Message 'CI staging must not contain a desktop ZIP or its sidecar.'
+} else {
+    Assert-Equal -Expected $expectedDesktopZipName -Actual ([string]$desktopZipRecord[0].name) -Message "Desktop ZIP name does not match the manifest version."
+}
 Assert-Equal -Expected $expectedCliZipName -Actual ([string]$cliZipRecord[0].name) -Message "CLI ZIP name does not match the manifest version."
 Assert-Equal -Expected $expectedPluginSdkZipName -Actual ([string]$pluginSdkZipRecord[0].name) -Message "Plugin SDK ZIP name does not match the manifest version."
-Assert-Equal -Expected "packages\$expectedDesktopZipName" -Actual (([string]$desktopZipRecord[0].path).Replace("/", "\")) -Message "Desktop ZIP path does not match its name."
+if (-not $VerifyCiStaging) {
+    Assert-Equal -Expected "packages\$expectedDesktopZipName" -Actual (([string]$desktopZipRecord[0].path).Replace("/", "\")) -Message "Desktop ZIP path does not match its name."
+}
 Assert-Equal -Expected "packages\$expectedCliZipName" -Actual (([string]$cliZipRecord[0].path).Replace("/", "\")) -Message "CLI ZIP path does not match its name."
 Assert-Equal -Expected "packages\$expectedPluginSdkZipName" -Actual (([string]$pluginSdkZipRecord[0].path).Replace("/", "\")) -Message "Plugin SDK ZIP path does not match its name."
-Assert-ZipChecksumSidecar -PackagePath $packageFullPath -ZipRecord $desktopZipRecord[0] -SidecarRecord $desktopSidecarRecord[0]
+if (-not $VerifyCiStaging) {
+    Assert-ZipChecksumSidecar -PackagePath $packageFullPath -ZipRecord $desktopZipRecord[0] -SidecarRecord $desktopSidecarRecord[0]
+}
 Assert-ZipChecksumSidecar -PackagePath $packageFullPath -ZipRecord $cliZipRecord[0] -SidecarRecord $cliSidecarRecord[0]
 Assert-ZipChecksumSidecar -PackagePath $packageFullPath -ZipRecord $pluginSdkZipRecord[0] -SidecarRecord $pluginSdkSidecarRecord[0]
 
 $checksumEntries = Get-ChecksumEntries -PackagePath $packageFullPath
 Assert-Checksums -PackagePath $packageFullPath -Entries $checksumEntries
-Assert-ZipPayload -PackagePath $packageFullPath -Manifest $manifest -ExpectedPayloadPaths $payloadPaths
+if (-not $VerifyCiStaging) {
+    Assert-ZipPayload -PackagePath $packageFullPath -Manifest $manifest -ExpectedPayloadPaths $payloadPaths
+}
 Assert-CliZipPayload -PackagePath $packageFullPath -Manifest $manifest
 Assert-PluginSdkZipPayload -PackagePath $packageFullPath -Manifest $manifest
 Assert-SupplyChainMetadata -PackagePath $packageFullPath -Manifest $manifest
@@ -322,6 +344,7 @@ $result = [ordered]@{
     packageDir = $packageFullPath
     manifest = $manifestPath
     filesChecked = @($checksumEntries.Keys).Count
+    desktopZipVerified = -not $VerifyCiStaging
     smoke = $smokeStatus
     otterCanvasSmoke = $otterCanvasSmokeStatus
     otterErrorPreviewSmoke = $otterErrorPreviewSmokeStatus

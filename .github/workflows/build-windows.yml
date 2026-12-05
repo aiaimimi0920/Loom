@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: build-windows-${{ github.ref }}
+  group: build-windows-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -53,6 +53,7 @@ jobs:
     env:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld.exe
       NEURO_NPM_VERSION: "11.21.1"
+      CI_STAGE_ONLY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     defaults:
       run:
         working-directory: Project/Loom
@@ -140,14 +141,16 @@ jobs:
           CARGO_INCREMENTAL: "0"
         run: |
           $ErrorActionPreference = "Stop"
+          $arguments = @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\scripts\build-release.ps1",
+            "-VersionId", $env:LOOM_VERSION, "-OutputRoot", ".\release\Loom", "-RequireCleanSource",
+            "-LibAria2BuildRoot", ".\.tmp\libaria2-ci"
+          )
+          if ($env:CI_STAGE_ONLY -eq 'true') { $arguments += "-SkipDesktopZip" }
           & .\scripts\Invoke-CiCommand.ps1 `
             -Title "Standalone Loom build failed" `
             -Executable "powershell" `
-            -CommandArguments @(
-              "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\scripts\build-release.ps1",
-              "-VersionId", $env:LOOM_VERSION, "-OutputRoot", ".\release\Loom", "-RequireCleanSource",
-              "-LibAria2BuildRoot", ".\.tmp\libaria2-ci"
-            )
+            -CommandArguments $arguments
 
       - name: Checkout optional plugin smoke fixtures
         if: needs.change-scope.outputs.extended == 'true'
@@ -175,6 +178,7 @@ jobs:
               "-PackageDir", ".\release\Loom\$env:LOOM_VERSION", "-RunSmoke", "-RequireCleanSource",
               "-NativeBridgeProbeExecutable", (Join-Path $PWD 'target\release\examples\bridge_probe.exe')
           )
+          if ($env:CI_STAGE_ONLY -eq 'true') { $arguments += "-VerifyCiStaging" }
           if ($env:EXTENDED_SMOKE -eq 'true') {
             $arguments += @("-RunOptionalPluginSmoke", "-FrameworkArtifactRoot", ".\target\optional-framework-artifacts")
           } elseif ($env:EXTENDED_SMOKE -ne 'false') {
@@ -193,6 +197,19 @@ jobs:
             Project/Loom/target/runtime-smoke/plugin-boundary/plugin-boundary-diagnostic.json
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Retain manually requested Windows archives
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: loom-windows-candidate-${{ github.sha }}
+          path: |
+            Project/Loom/release/Loom/${{ env.LOOM_VERSION }}/packages/*.zip
+            Project/Loom/release/Loom/${{ env.LOOM_VERSION }}/packages/*.zip.sha256
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
       - name: Retain Windows candidate verification evidence
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

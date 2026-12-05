@@ -45,7 +45,13 @@ export function CapabilityModelSelector({
         onChange={(event) => onChange(decodeCapabilityBinding(event.currentTarget.value))}
       >
         <option value="default">{defaultText}</option>
-        {hasOrphanSelection ? <option value={encoded}>{encoded}</option> : null}
+        {hasOrphanSelection ? (
+          <option value={encoded}>
+            {binding?.kind === "external"
+              ? `${t("settings.ai.capability.groupLocal")} — ${binding.model}`
+              : encoded}
+          </option>
+        ) : null}
         {groups.managed.length > 0 ? (
           <optgroup label={t("settings.ai.capability.groupLocal")}>
             {groups.managed.map((option) => (
