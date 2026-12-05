@@ -632,7 +632,7 @@ dependencies = [
 
 [[package]]
 name = "loom_mcp"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64",
  "loom_plugin_security",
@@ -652,7 +652,7 @@ dependencies = [
 
 [[package]]
 name = "loom_plugin_security"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64",
  "ed25519-dalek",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "loom_process"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "libc",
  "loom_protocol",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "loom_protocol"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "semver",
  "serde",
@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "loom_security"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64",
  "httparse",
