@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
+import { ManagedDevicesPanel } from "../src/components/devices/ManagedDevicesPanel";
 import { VirtualScreenCanvas } from "../src/components/devices/VirtualScreenCanvas";
 import { WallImageImport } from "../src/components/devices/WallImageImport";
-import { setLanguage } from "../src/i18n/index";
+import { useManagedDevicesController } from "../src/components/devices/useManagedDevicesController";
+import { setLanguage, uiText } from "../src/i18n/index";
+import type { LoomManagedDevice } from "../src/services/loomApi/otterTypes";
 import { WALL_PROTOCOL_VERSION, type WallEndpoint, type WallLayout } from "../src/services/loomApi/wallTypes";
 import { tilePixelCrop } from "../src/services/virtualScreenGeometry";
 
@@ -25,11 +28,17 @@ const endpoints = new Map([[endpoint.endpointId, endpoint]]);
 const noop = () => {};
 const imported: string[] = [];
 let current = initial;
+function DevicesFixture() {
+  const controller = useManagedDevicesController({ baseUrl: "/devices-fixture", online: true });
+  return <ManagedDevicesPanel controller={controller} />;
+}
+
 function Fixture() {
   const [baseUrl, setBaseUrl] = useState("/first");
   const [layout, setLayout] = useState(initial);
   const [selected, setSelected] = useState<string | null>("slice");
   return <>
+    <DevicesFixture />
     <button id="switch" onClick={() => setBaseUrl("/second")}>Switch daemon</button>
     <WallImageImport baseUrl={baseUrl} onImported={value => imported.push(value.source.id)} />
     <VirtualScreenCanvas layout={layout} allLayouts={[layout]} colorIndex={0} endpointsById={endpoints}
@@ -42,9 +51,20 @@ function Fixture() {
 
 const realFetch = window.fetch.bind(window);
 const requests = new Map<string, () => void>();
+const deviceWrites: string[] = [];
+const devices: LoomManagedDevice[] = [
+  { id: "peer-a", name: "Shared name", address: "otter://connection", online: true },
+  { id: "peer-b", name: "Shared name", address: "otter://connection", online: false },
+  { id: "local-active", name: "Trusted local", address: "otter://local", online: true },
+  { id: "local-offline", name: "Trusted local", address: "otter://local", online: false },
+].map(device => ({ ...device, kind: "computer", approval: "approved", createdAt: 1 }));
 const resourceId = (url: string) => `sha256:${(url.startsWith("/first/") ? "a" : "b").repeat(64)}`;
 window.fetch = async (input, init) => {
   const url = String(input);
+  if (url.startsWith("/devices-fixture/v1/devices")) {
+    if (init?.method && init.method !== "GET") deviceWrites.push(`${init.method} ${url}`);
+    return Response.json({ devices, pending: [], connectedClients: 0 });
+  }
   if (!url.endsWith("/v1/surfaces/resources")) return realFetch(input, init);
   const body = JSON.parse(String(init?.body));
   await new Promise<void>(resolve => requests.set(url, resolve));
@@ -70,8 +90,28 @@ function chooseImage() {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+async function checkDeviceEdits() {
+  const cards = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".vs-device-group__header")]
+    .filter(button => button.textContent?.trim() === name);
+  await until(() => cards("Shared name").length > 0, "managed device cards missing");
+  check(cards("Shared name").length === 2, "independently paired peers with the same name shared a card");
+  const save = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find(button => button.textContent?.trim() === uiText("devices.common.save") && !button.disabled);
+  for (const [card, id] of [[cards("Shared name")[0], "peer-a"], [cards("Trusted local")[0], "local-active"]] as const) {
+    check(card, `device card missing for ${id}`);
+    card!.click();
+    await until(save, `device edit dialog missing for ${id}`);
+    save()!.click();
+    await until(() => !document.querySelector('[role="dialog"]'), `device edit did not finish for ${id}`);
+  }
+  check(JSON.stringify(deviceWrites) === JSON.stringify([
+    "PUT /devices-fixture/v1/devices/peer-a", "PUT /devices-fixture/v1/devices/local-active",
+  ]), `saving a device mutated other identities: ${deviceWrites.join(", ")}`);
+}
+
 async function run() {
   createRoot(document.getElementById("root")!).render(<LoomUiProvider><Fixture /></LoomUiProvider>);
+  await checkDeviceEdits();
   const split = () => [...document.querySelectorAll("button")].find(button => button.textContent?.trim() === "Split V");
   await until(split, "virtual screen split control missing");
   split()!.click();

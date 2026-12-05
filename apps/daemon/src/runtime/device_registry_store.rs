@@ -213,9 +213,15 @@ impl DeviceRegistryStore {
             // still usable. Mutating requests retry cleanup and remain fail-closed.
             eprintln!("loom device registry could not expire pairing requests: {error:#}");
         }
-        let _ = store.prune_duplicate_devices(now);
+        let snapshot = store.devices.clone();
+        let pruned_ids = store.prune_duplicate_local_otter(now, None);
         if let Err(error) = store.persist() {
+            store.devices = snapshot;
             eprintln!("loom device registry could not persist the local host: {error:#}");
+        } else {
+            for id in pruned_ids {
+                store.revoke_device_sessions(&id);
+            }
         }
         Ok(store)
     }

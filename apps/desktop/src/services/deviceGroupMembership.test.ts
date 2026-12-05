@@ -26,7 +26,6 @@ const hostGroup: ManagedDeviceGroup = {
   memberIds: ["device-000-local", "device-keyed-host"],
   members: [],
   concreteHost: null,
-  staleDuplicateIds: [],
 };
 
 const codeGroup: ManagedDeviceGroup = {
@@ -43,7 +42,6 @@ const codeGroup: ManagedDeviceGroup = {
   memberIds: ["device-code-1"],
   members: [],
   concreteHost: null,
-  staleDuplicateIds: [],
 };
 
 const peerChoice: ProjectionDeviceChoice = {

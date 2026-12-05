@@ -176,19 +176,13 @@ export function useManagedDevicesController({ baseUrl, online }: { baseUrl: stri
     }
     setBusyId(editingDevice.id);
     try {
-      const group = findManagedDeviceGroup(devices, editingDevice.id);
-      let response = await updateManagedDevice(baseUrl, editingDevice.id, {
+      const response = await updateManagedDevice(baseUrl, editingDevice.id, {
         name,
         address,
         kind: editingDevice.kind,
         enabled: editingDevice.enabled ?? true,
       });
       if (version !== generation.current) return;
-      for (const staleId of group?.staleDuplicateIds ?? []) {
-        if (staleId === editingDevice.id) continue;
-        response = await removeManagedDevice(baseUrl, staleId);
-        if (version !== generation.current) return;
-      }
       applyResponse(response);
       setEditingDevice(null);
       pushAppToast({ level: "info", text: uiText("devices.managed.toast.saved") });

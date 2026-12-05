@@ -78,9 +78,13 @@ struct LogicalCanvasDevice {
     name: String,
     is_local: bool,
     online: bool,
-    concrete_host: Option<String>,
-    kind: ManagedDeviceKind,
-    member_ids: Vec<String>,
+    local_alias_ids: Vec<String>,
+}
+
+impl LogicalCanvasDevice {
+    fn matches_id(&self, id: &str) -> bool {
+        self.id == id || self.local_alias_ids.iter().any(|alias| alias == id)
+    }
 }
 
 fn collect_logical_canvas_devices(
@@ -94,16 +98,12 @@ fn collect_logical_canvas_devices(
     let local_name = local_host
         .map(|device| device.name.trim().to_owned())
         .unwrap_or_else(|| "Local Host".to_owned());
-    let local_norm = local_name.to_ascii_lowercase();
-
     let mut local_group = LogicalCanvasDevice {
         id: wall_store::LOCAL_HOST_DEVICE_ID.to_owned(),
         name: local_name,
         is_local: true,
         online: true,
-        concrete_host: Some("loopback".to_owned()),
-        kind: ManagedDeviceKind::Computer,
-        member_ids: vec![wall_store::LOCAL_HOST_DEVICE_ID.to_owned()],
+        local_alias_ids: Vec::new(),
     };
     let mut remote_groups: Vec<LogicalCanvasDevice> = Vec::new();
 
@@ -111,43 +111,18 @@ fn collect_logical_canvas_devices(
         if device.is_local || device.approval != "approved" || !device.enabled {
             continue;
         }
-        let (online, _) = managed_device_online_state(&store, device, now);
-        let concrete_host = extract_concrete_device_host(&device.address);
-        let norm_name = device.name.trim().to_ascii_lowercase();
-        let is_local_otter = device.address.trim().eq_ignore_ascii_case("otter://local")
-            || (device.kind == ManagedDeviceKind::Computer
-                && norm_name == local_norm
-                && matches!(concrete_host.as_deref(), None | Some("loopback")));
-        if is_local_otter {
-            if !local_group.member_ids.contains(&device.id) {
-                local_group.member_ids.push(device.id.clone());
-            }
+        if is_explicit_local_otter(device) {
+            local_group.local_alias_ids.push(device.id.clone());
             continue;
         }
-        if let Some(existing) = remote_groups.iter_mut().find(|group| {
-            group.kind == device.kind
-                && group.name.trim().eq_ignore_ascii_case(device.name.trim())
-                && match (&group.concrete_host, &concrete_host) {
-                    (Some(left), Some(right)) => left == right,
-                    _ => true,
-                }
-        }) {
-            existing.online |= online;
-            if existing.concrete_host.is_none() && concrete_host.is_some() {
-                existing.concrete_host = concrete_host;
-            }
-            existing.member_ids.push(device.id.clone());
-        } else {
-            remote_groups.push(LogicalCanvasDevice {
-                id: device.id.clone(),
-                name: device.name.trim().to_owned(),
-                is_local: false,
-                online,
-                concrete_host,
-                kind: device.kind,
-                member_ids: vec![device.id.clone()],
-            });
-        }
+        let (online, _) = managed_device_online_state(&store, device, now);
+        remote_groups.push(LogicalCanvasDevice {
+            id: device.id.clone(),
+            name: device.name.trim().to_owned(),
+            is_local: false,
+            online,
+            local_alias_ids: Vec::new(),
+        });
     }
 
     remote_groups.sort_by(|left, right| {
@@ -155,6 +130,7 @@ fn collect_logical_canvas_devices(
             .online
             .cmp(&left.online)
             .then_with(|| left.name.cmp(&right.name))
+            .then_with(|| left.id.cmp(&right.id))
     });
     let mut all = Vec::with_capacity(1 + remote_groups.len());
     all.push(local_group);
@@ -168,12 +144,9 @@ fn load_remote_device_canvas_document(
     device_registry: &SharedDeviceRegistryStore,
     control_plane_root: &Path,
 ) -> Result<Arc<otter_canvas::OtterCanvasDocument>> {
-    let newest_synced = group
-        .member_ids
-        .iter()
-        .filter_map(|member_id| otter_sync::device_canvas_snapshot(control_plane_root, member_id))
-        .max_by_key(|(_, _, updated_at_ms)| *updated_at_ms);
-    if let Some((bytes, root, updated_at_ms)) = newest_synced {
+    if let Some((bytes, root, updated_at_ms)) =
+        otter_sync::device_canvas_snapshot(control_plane_root, &group.id)
+    {
         let fake_path = control_plane_root
             .join("otter-sync")
             .join(format!("{}.json", group.id));
@@ -197,11 +170,9 @@ fn load_remote_device_canvas_document(
             if record.unlinked {
                 continue;
             }
-            let matches_member = group.member_ids.iter().any(|id| {
-                record.envelope.source.device_id == *id
-                    || record.receiver.as_deref() == Some(id.as_str())
-            });
-            if !matches_member {
+            if record.envelope.source.device_id != group.id
+                && record.receiver.as_deref() != Some(group.id.as_str())
+            {
                 continue;
             }
             latest = Some(latest.map_or(record.updated_at_ms, |cur| cur.max(record.updated_at_ms)));
@@ -243,10 +214,7 @@ fn load_targeted_otter_canvas_document(
 
     if let Some(device_id) = target_str.strip_prefix("device:") {
         let devices = collect_logical_canvas_devices(device_registry)?;
-        let Some(group) = devices
-            .iter()
-            .find(|item| item.id == device_id || item.member_ids.iter().any(|m| m == device_id))
-        else {
+        let Some(group) = devices.iter().find(|item| item.matches_id(device_id)) else {
             return Ok(Arc::new(
                 otter_canvas::OtterCanvasDocument::from_projected_items(
                     &[],
@@ -345,9 +313,10 @@ fn load_targeted_otter_canvas_document(
                             ep.pixel_size.height as f64,
                         )
                     }
-                } else if let Some(group) = logical_devices.iter().find(|item| {
-                    item.id == ep.device_id || item.member_ids.iter().any(|m| m == &ep.device_id)
-                }) {
+                } else if let Some(group) = logical_devices
+                    .iter()
+                    .find(|item| item.matches_id(&ep.device_id))
+                {
                     let remote_doc = if group.is_local {
                         Arc::clone(&local_doc)
                     } else {
@@ -391,9 +360,9 @@ fn load_targeted_otter_canvas_document(
                 document: doc,
             });
         }
-        return Ok(Arc::new(otter_canvas::OtterCanvasDocument::from_wall_tiles(
-            &mappings, target_str,
-        )));
+        return Ok(Arc::new(
+            otter_canvas::OtterCanvasDocument::from_wall_tiles(&mappings, target_str),
+        ));
     }
 
     load_active_otter_canvas_document()

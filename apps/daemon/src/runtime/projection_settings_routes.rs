@@ -38,30 +38,10 @@ fn route_projection_settings(
             .map_err(|_| ProjectionError::new(503, "projection_unavailable"))?;
         match request.method.as_str() {
             "GET" => {
-                let document = registry.projection_settings.view()?.clone();
-                let mut referenced = BTreeSet::new();
-                for group in &document.groups {
-                    for member in &group.members {
-                        if member.peer_id.is_none() {
-                            referenced.insert(member.device_id.clone());
-                        }
-                    }
-                }
-                for rule in &document.rules {
-                    referenced.insert(rule.device_id.clone());
-                    for member in rule.whitelist.devices.iter().chain(rule.blacklist.iter()) {
-                        if member.peer_id.is_none() {
-                            referenced.insert(member.device_id.clone());
-                        }
-                    }
-                }
+                let document = registry.projection_settings.view()?;
+                let referenced = projection_referenced_device_ids(document);
                 let now = unix_time_millis();
-                let local_norm_name = registry
-                    .devices
-                    .values()
-                    .find(|device| device.is_local)
-                    .map(|device| normalize_managed_device_name(&device.name));
-                let mut authorized: Vec<(ManagedDevice, bool, bool, u64)> = registry
+                let mut authorized: Vec<_> = registry
                     .devices
                     .values()
                     .filter(|device| registry.authorized_keyed_device(&device.id).is_ok())
@@ -72,7 +52,7 @@ fn route_projection_settings(
                             .or(device.last_seen_at)
                             .unwrap_or(device.created_at);
                         let non_generic = !is_generic_otter_fallback_name(&device.name);
-                        (device.clone(), online, non_generic, recency)
+                        (device, online, non_generic, recency)
                     })
                     .collect();
                 authorized.sort_by(|left, right| {
@@ -84,45 +64,24 @@ fn route_projection_settings(
                     ))
                 });
                 let mut local_otter_represented = false;
-                let mut canonical_groups: Vec<(ManagedDeviceKind, String, Option<String>)> =
-                    Vec::new();
                 let mut selected_targets = Vec::new();
                 for (device, _, _, _) in authorized {
-                    let norm_name = normalize_managed_device_name(&device.name);
-                    let host = extract_concrete_device_host(&device.address);
-                    let is_local_otter = device.address.eq_ignore_ascii_case("otter://local")
-                        || (local_norm_name.as_deref() == Some(norm_name.as_str())
-                            && matches!(device.kind, ManagedDeviceKind::Computer)
-                            && matches!(host.as_deref(), None | Some("loopback")));
-                    let already_represented = if is_local_otter {
-                        local_otter_represented
-                    } else {
-                        canonical_groups.iter().any(|(kind, name, existing_host)| {
-                            std::mem::discriminant(kind) == std::mem::discriminant(&device.kind)
-                                && name == &norm_name
-                                && !concrete_hosts_conflict(
-                                    existing_host.as_deref(),
-                                    host.as_deref(),
-                                )
-                        })
-                    };
-                    if !already_represented || referenced.contains(&device.id) {
-                        if !already_represented {
-                            if is_local_otter {
-                                local_otter_represented = true;
-                            } else {
-                                canonical_groups.push((device.kind.clone(), norm_name, host));
-                            }
-                        }
-                        selected_targets.push(json!({
-                            "deviceId": device.id,
-                            "name": device.name,
-                            "route": "shared_loom",
-                            "policy": "confirm",
-                        }));
-                        if selected_targets.len() >= 64 {
-                            break;
-                        }
+                    let is_local_otter = is_explicit_local_otter(device);
+                    if is_local_otter
+                        && local_otter_represented
+                        && !referenced.contains(device.id.as_str())
+                    {
+                        continue;
+                    }
+                    local_otter_represented |= is_local_otter;
+                    selected_targets.push(json!({
+                        "deviceId": device.id,
+                        "name": device.name,
+                        "route": "shared_loom",
+                        "policy": "confirm",
+                    }));
+                    if selected_targets.len() >= 64 {
+                        break;
                     }
                 }
                 let mut value = json!(document);

@@ -10,23 +10,21 @@ fn approve_managed_device(
             .map_err(|_| anyhow::anyhow!("device registry is unavailable"))?;
         let now = unix_time_millis();
         store.expire_pending_pairings(now)?;
-        let snapshot = store.devices.clone();
         let Some(device) = store.devices.get_mut(device_id) else {
             return structured_error(
                 404,
                 json!({"code": "device_not_found", "message": "device was not found"}),
             );
         };
-        let previous = device.approval.clone();
+        let previous = device.clone();
         device.approval = "approved".to_owned();
         device.last_seen_at = Some(now);
-        if previous != "approved" {
+        if previous.approval != "approved" {
             device.session_epoch = device.session_epoch.saturating_add(1);
         }
         let epoch = device.session_epoch;
-        let _ = store.prune_duplicate_devices(now);
         if let Err(error) = store.persist() {
-            store.devices = snapshot;
+            store.devices.insert(device_id.to_owned(), previous);
             return Err(error);
         }
         // Device approval is the only approval. Existing connection receipts inherit it.
@@ -72,6 +70,9 @@ fn update_managed_device(
         };
         if previous.is_local {
             return invalid_request("the Loom host device cannot be edited or disabled");
+        }
+        if address.eq_ignore_ascii_case("otter://local") && !is_explicit_local_otter(&previous) {
+            return invalid_request("otter://local is reserved for local daemon registration");
         }
         if let Some(device) = store.devices.get_mut(device_id) {
             device.name = name.to_owned();

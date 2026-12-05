@@ -46,7 +46,8 @@ fn daemon_startup_collapses_persisted_duplicate_local_otter_and_legacy_fallback_
     }));
     fs::write(
         settings_dir.join("devices.json"),
-        serde_json::to_string_pretty(&json!({ "devices": seeded })).expect("serialize seeded devices"),
+        serde_json::to_string_pretty(&json!({ "devices": seeded }))
+            .expect("serialize seeded devices"),
     )
     .expect("write seeded devices.json");
 
@@ -73,7 +74,11 @@ fn daemon_startup_collapses_persisted_duplicate_local_otter_and_legacy_fallback_
         .iter()
         .filter(|item| item["isLocal"] != json!(true))
         .collect();
-    assert_eq!(non_local.len(), 2, "expected 1 local Otter + CODE, got {non_local:?}");
+    assert_eq!(
+        non_local.len(),
+        2,
+        "expected 1 local Otter + CODE, got {non_local:?}"
+    );
     let names: Vec<&str> = non_local
         .iter()
         .filter_map(|item| item["name"].as_str())
@@ -85,9 +90,8 @@ fn daemon_startup_collapses_persisted_duplicate_local_otter_and_legacy_fallback_
     let _ = fs::remove_dir_all(root);
 }
 
-
 #[test]
-fn device_hierarchy_deduplicates_repaired_otter_devices_and_upgrades_generic_local_names() {
+fn device_hierarchy_keeps_distinct_pairings_and_upgrades_explicit_local_registration() {
     let root = unique_temp_dir("m4-device-dedup");
     let server = EditionTestDaemon::start(
         DaemonConfig::localhost(0)
@@ -249,8 +253,8 @@ fn device_hierarchy_deduplicates_repaired_otter_devices_and_upgrades_generic_loc
     let hosts = hier_body["hosts"].as_array().unwrap();
     assert_eq!(
         hosts.len(),
-        5,
-        "expected deduplicated Otter hosts while keeping distinct IPs separate, got {hosts:?}"
+        6,
+        "distinct pairings must survive a matching label"
     );
 
     let (proj_status, proj_body) = http_json("GET", "/v1/projection-settings", None);
@@ -266,7 +270,10 @@ fn device_hierarchy_deduplicates_repaired_otter_devices_and_upgrades_generic_loc
                 .eq_ignore_ascii_case("design-laptop")
         })
         .count();
-    assert_eq!(laptop_targets, 1);
+    assert_eq!(
+        laptop_targets, 2,
+        "both remote identities must remain selectable"
+    );
 
     server.stop();
     let _ = fs::remove_dir_all(root);

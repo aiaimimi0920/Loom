@@ -21,6 +21,21 @@ const makeDevice = (overrides: Partial<LoomManagedDevice> & { id: string; name: 
   ...overrides,
 });
 
+test("same-named pending and approved peers are independent management targets", () => {
+  const local = makeDevice({ id: "local", name: "Studio", isLocal: true });
+  const explicit = makeDevice({ id: "local-otter", name: "Studio", address: "otter://local" });
+  const a = makeDevice({ id: "peer-a", name: "Studio", address: "hook://Studio" });
+  const b = makeDevice({ id: "peer-b", name: "studio" });
+  const devices = [local, explicit, a, b];
+  assert.deepEqual(findManagedDeviceGroup(devices, "peer-a")?.memberIds, ["peer-a"]);
+  assert.deepEqual(findManagedDeviceGroup(devices, "peer-b")?.memberIds, ["peer-b"]);
+  assert.deepEqual(
+    groupDevicesForWallWorkbench(devices).find(group => group.isLocalHost)?.memberIds,
+    ["local-otter", "local"],
+  );
+  assert.deepEqual(new Set(deduplicatePendingDevices([a, b]).map(device => device.id)), new Set(["peer-a", "peer-b"]));
+});
+
 test("extractConcreteDeviceHost ignores companion transport schemes and normalizes loopback", () => {
   assert.equal(extractConcreteDeviceHost("otter://local"), null);
   assert.equal(extractConcreteDeviceHost("otter://connection"), null);
@@ -32,10 +47,10 @@ test("extractConcreteDeviceHost ignores companion transport schemes and normaliz
   assert.equal(extractConcreteDeviceHost("192.168.1.36"), "192.168.1.36");
 });
 
-test("groupManagedDevices collapses multi-channel and re-paired records of the same device while excluding isLocal", () => {
+test("groupManagedDevices groups explicit local records but never attaches a remote address to the local group", () => {
   const devices: LoomManagedDevice[] = [
     makeDevice({ id: "device-000-local", name: "STUDIO-PC", address: "127.0.0.1:8765", isLocal: true, online: true }),
-    makeDevice({ id: "dev-old-hook", name: "STUDIO-PC", address: "hook://STUDIO-PC", createdAt: 100, online: false }),
+    makeDevice({ id: "dev-old-local", name: "STUDIO-PC", address: "otter://local", createdAt: 100, online: false }),
     makeDevice({
       id: "dev-active-local",
       name: "studio-pc ",
@@ -54,13 +69,13 @@ test("groupManagedDevices collapses multi-channel and re-paired records of the s
   ];
 
   const groups = groupManagedDevices(devices);
-  assert.equal(groups.length, 1);
+  assert.equal(groups.length, 2);
   assert.equal(groups[0].primary.id, "dev-active-local");
   assert.equal(groups[0].primary.online, true);
-  assert.equal(groups[0].primary.address, "192.168.15.20:8766");
-  assert.deepEqual(groups[0].memberIds, ["dev-active-local", "dev-stale-conn", "dev-old-hook"]);
-  assert.deepEqual(groups[0].staleDuplicateIds, ["dev-stale-conn", "dev-old-hook"]);
-  assert.equal(findManagedDeviceGroup(devices, "dev-old-hook")?.primary.id, "dev-active-local");
+  assert.equal(groups[0].primary.address, "otter://local");
+  assert.deepEqual(groups[0].memberIds, ["dev-active-local", "dev-old-local"]);
+  assert.equal(findManagedDeviceGroup(devices, "dev-old-local")?.primary.id, "dev-active-local");
+  assert.deepEqual(groups[1].memberIds, ["dev-stale-conn"]);
 });
 
 test("groupManagedDevices merges legacy Otter Native local registration with hostname local registration while keeping remote machine separate", () => {
@@ -92,22 +107,23 @@ test("groupManagedDevices keeps same-named devices separate when concrete networ
   assert.deepEqual(groups.map((group) => group.primary.id), ["ipad-a", "ipad-b"]);
 });
 
-test("deduplicatePendingDevices keeps newest pairing request per logical device", () => {
+test("deduplicatePendingDevices keeps newest repeat of the same registry ID", () => {
   const pending: LoomManagedDevice[] = [
-    makeDevice({ id: "req-1", name: "WORK-PC", address: "hook://WORK-PC", approval: "pending", createdAt: 100 }),
+    makeDevice({ id: "req-2", name: "WORK-PC", address: "hook://WORK-PC", approval: "pending", createdAt: 100 }),
     makeDevice({ id: "req-2", name: "work-pc", address: "otter://connection", approval: "pending", createdAt: 250 }),
     makeDevice({ id: "req-other", name: "TABLET-1", kind: "tablet", approval: "pending", createdAt: 150 }),
   ];
 
   const deduped = deduplicatePendingDevices(pending);
   assert.deepEqual(deduped.map((item) => item.id), ["req-2", "req-other"]);
+  assert.equal(deduped[0].createdAt, 250);
 });
 
 test("selectCanonicalOtterLocaleDevices removes synthetic local host and picks active locale receiver", () => {
   const devices: LoomManagedDevice[] = [
     makeDevice({ id: "device-000-local", name: "STUDIO-PC", address: "127.0.0.1:8765", isLocal: true, online: true }),
     makeDevice({ id: "disabled-pc", name: "DISABLED-PC", enabled: false, online: false }),
-    makeDevice({ id: "stale-otter", name: "STUDIO-PC", address: "otter://connection", online: false, locale: null }),
+    makeDevice({ id: "stale-otter", name: "STUDIO-PC", address: "otter://local", online: false, locale: null }),
     makeDevice({
       id: "live-otter",
       name: "STUDIO-PC",
@@ -146,7 +162,7 @@ test("selectCanonicalOtterLocaleDevices removes synthetic local host and picks a
 test("groupDevicesForWallWorkbench binds synthetic local host ID to local Otter group and falls back when unpaired", () => {
   const pairedDevices: LoomManagedDevice[] = [
     makeDevice({ id: "device-000-local", name: "DESKTOP-MVG82SN", address: "127.0.0.1:8765", isLocal: true, online: true }),
-    makeDevice({ id: "dev-local-otter", name: "DESKTOP-MVG82SN", address: "otter://connection", online: false }),
+    makeDevice({ id: "dev-local-otter", name: "DESKTOP-MVG82SN", address: "otter://local", online: false }),
     makeDevice({ id: "dev-remote-code", name: "CODE", address: "otter://connection", online: false }),
   ];
 

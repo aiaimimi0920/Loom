@@ -2,11 +2,20 @@
 fn otter_connection_manual_approval_requires_private_receipt() {
     let f = Fixture::new();
     let payload = pairing_payload();
+    let (_, devices) = wall_http::admin(f.port, "GET", "/v1/devices", None);
+    let local_name = devices["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|device| device["isLocal"] == true)
+        .unwrap()["name"]
+        .as_str()
+        .unwrap();
     let (status, response) = wall_http::public(
         f.port,
         "POST",
         "/v1/otter/connections/request",
-        Some(json!({"name":"Otter test", "publicKey":payload["publicKey"]})),
+        Some(json!({"name":local_name, "publicKey":payload["publicKey"]})),
     );
     assert_eq!(status, 201, "expected 201 for manual connection request");
     assert_eq!(response["connection"]["phase"], "pending");
@@ -54,6 +63,15 @@ fn otter_connection_manual_approval_requires_private_receipt() {
         Some(receipt.clone()),
     );
     assert_eq!(current["phase"], "approved");
+    let (_, devices) = wall_http::admin(f.port, "GET", "/v1/devices", None);
+    let remote = devices["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|device| device["id"] == response["connection"]["deviceId"])
+        .expect("approved connection remains in the device registry");
+    assert_eq!(remote["name"], local_name);
+    assert_eq!(remote["address"], "otter://connection");
     let (_, cancelled) = wall_http::public(
         f.port,
         "POST",

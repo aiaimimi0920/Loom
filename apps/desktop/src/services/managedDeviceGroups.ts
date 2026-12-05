@@ -1,4 +1,4 @@
-// Logical device grouping and canonicalization so multi-key/multi-channel records of one host do not appear as duplicate devices.
+// Registry IDs identify remote devices. Only explicit local registrations may share the local host group.
 import type { LoomManagedDevice } from "./loomApi/otterTypes.ts";
 
 export interface ManagedDeviceGroup {
@@ -6,13 +6,8 @@ export interface ManagedDeviceGroup {
   primary: LoomManagedDevice;
   members: LoomManagedDevice[];
   memberIds: string[];
-  staleDuplicateIds: string[];
   concreteHost: string | null;
   isLocalHost?: boolean;
-}
-
-export function normalizeManagedDeviceName(name: string): string {
-  return name.trim().toLowerCase();
 }
 
 export function isLocalOtterAddress(address: string): boolean {
@@ -20,7 +15,7 @@ export function isLocalOtterAddress(address: string): boolean {
 }
 
 function isGenericOtterFallbackName(name: string): boolean {
-  const normalized = normalizeManagedDeviceName(name);
+  const normalized = name.trim().toLowerCase();
   return normalized === "otter native" || normalized === "otter";
 }
 
@@ -49,10 +44,6 @@ export function extractConcreteDeviceHost(address: string): string | null {
   return normalized;
 }
 
-function concreteHostsConflict(left: string | null, right: string | null): boolean {
-  return left !== null && right !== null && left !== right;
-}
-
 function compareDeviceCandidatePriority(left: LoomManagedDevice, right: LoomManagedDevice): number {
   const onlineDiff = Number(Boolean(right.online)) - Number(Boolean(left.online));
   if (onlineDiff !== 0) return onlineDiff;
@@ -72,90 +63,53 @@ function compareDeviceCandidatePriority(left: LoomManagedDevice, right: LoomMana
 
 interface InternalDeviceGroup extends ManagedDeviceGroup {
   isLocalOtter: boolean;
-  knownNames: Set<string>;
 }
 
 export function groupManagedDevices(devices: readonly LoomManagedDevice[]): ManagedDeviceGroup[] {
   const localHost = devices.find((device) => Boolean(device.isLocal));
-  const localHostNormName = localHost ? normalizeManagedDeviceName(localHost.name) : null;
   const candidates = devices.filter((device) => !device.isLocal).slice().sort(compareDeviceCandidatePriority);
   const groups: InternalDeviceGroup[] = [];
+  let localGroup: InternalDeviceGroup | undefined;
 
   for (const device of candidates) {
-    const normalizedName = normalizeManagedDeviceName(device.name);
     const concreteHost = extractConcreteDeviceHost(device.address);
-    const deviceIsLocalOtter =
-      isLocalOtterAddress(device.address) ||
-      (localHostNormName !== null &&
-        device.kind === "computer" &&
-        normalizedName === localHostNormName &&
-        (concreteHost === null || concreteHost === "loopback"));
-
-    const existing = groups.find(
-      (group) =>
-        (group.isLocalOtter && deviceIsLocalOtter) ||
-        (group.primary.kind === device.kind &&
-          group.knownNames.has(normalizedName) &&
-          !concreteHostsConflict(group.concreteHost, concreteHost)),
-    );
+    const deviceIsLocalOtter = isLocalOtterAddress(device.address);
+    const existing = deviceIsLocalOtter ? localGroup : undefined;
     if (!existing) {
-      const knownNames = new Set<string>([normalizedName]);
-      if (deviceIsLocalOtter && localHostNormName) {
-        knownNames.add(localHostNormName);
-      }
       const displayName =
         deviceIsLocalOtter && isGenericOtterFallbackName(device.name) && localHost?.name.trim()
           ? localHost.name.trim()
           : device.name;
-      groups.push({
+      const group = {
         key: device.id,
         primary: { ...device, name: displayName, enabled: device.enabled ?? true },
         members: [device],
         memberIds: [device.id],
-        staleDuplicateIds: [],
         concreteHost,
         isLocalOtter: deviceIsLocalOtter,
-        knownNames,
-      });
+      };
+      groups.push(group);
+      if (deviceIsLocalOtter) localGroup = group;
       continue;
     }
     existing.members.push(device);
     existing.memberIds.push(device.id);
-    existing.knownNames.add(normalizedName);
-    if (deviceIsLocalOtter) {
-      existing.isLocalOtter = true;
-      if (localHostNormName) {
-        existing.knownNames.add(localHostNormName);
-      }
-    }
-    if (!device.online) {
-      existing.staleDuplicateIds.push(device.id);
-    }
-    if (existing.concreteHost === null && concreteHost !== null) {
-      existing.concreteHost = concreteHost;
-    }
     const anyOnline = existing.members.some((member) => Boolean(member.online));
     const anyEnabled = existing.members.some((member) => member.enabled ?? true);
     const preferredName = isGenericOtterFallbackName(existing.primary.name)
       ? existing.members.find((member) => !isGenericOtterFallbackName(member.name))?.name ??
         (existing.isLocalOtter && localHost?.name.trim() ? localHost.name.trim() : existing.primary.name)
       : existing.primary.name;
-    const preferredAddress =
-      extractConcreteDeviceHost(existing.primary.address) !== null
-        ? existing.primary.address
-        : existing.members.find((member) => extractConcreteDeviceHost(member.address) !== null)?.address ??
-          existing.primary.address;
     existing.primary = {
       ...existing.primary,
       name: preferredName,
       online: anyOnline,
       enabled: anyEnabled,
-      address: preferredAddress,
     };
   }
 
   return groups
-    .map(({ isLocalOtter, knownNames: _names, ...publicGroup }) => ({
+    .map(({ isLocalOtter, ...publicGroup }) => ({
       ...publicGroup,
       ...(isLocalOtter ? { isLocalHost: true } : {}),
     }))
@@ -201,7 +155,6 @@ export function groupDevicesForWallWorkbench(devices: readonly LoomManagedDevice
       primary: { ...localHost, enabled: localHost.enabled ?? true },
       members: [localHost],
       memberIds: [localHost.id],
-      staleDuplicateIds: [],
       concreteHost: "loopback",
       isLocalHost: true,
     },
@@ -224,22 +177,12 @@ export function deduplicatePendingDevices(pending: readonly LoomManagedDevice[])
     .filter((device) => !device.isLocal)
     .slice()
     .sort((left, right) => (right.createdAt ?? 0) - (left.createdAt ?? 0) || left.id.localeCompare(right.id));
-  const kept: Array<{ device: LoomManagedDevice; host: string | null }> = [];
-
-  for (const device of sorted) {
-    const normalizedName = normalizeManagedDeviceName(device.name);
-    const host = extractConcreteDeviceHost(device.address);
-    const duplicate = kept.some(
-      (entry) =>
-        entry.device.kind === device.kind &&
-        normalizeManagedDeviceName(entry.device.name) === normalizedName &&
-        !concreteHostsConflict(entry.host, host),
-    );
-    if (!duplicate) {
-      kept.push({ device, host });
-    }
-  }
-  return kept.map((entry) => entry.device);
+  const seen = new Set<string>();
+  return sorted.filter(device => {
+    if (seen.has(device.id)) return false;
+    seen.add(device.id);
+    return true;
+  });
 }
 
 export function selectCanonicalOtterLocaleDevices(devices: readonly LoomManagedDevice[]): LoomManagedDevice[] {

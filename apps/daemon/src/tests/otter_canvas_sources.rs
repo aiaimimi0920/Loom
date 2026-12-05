@@ -15,10 +15,7 @@ fn otter_canvas_sources_and_target_scoping_expose_devices_groups_and_walls() {
     let server = thread::spawn(move || daemon.serve_until(shutdown_rx));
     let _fixture = ConcurrencyTestFixture::new(shutdown_tx, server);
 
-    let png_data_url = format!(
-        "data:image/png;base64,{}",
-        BASE64.encode(test_png_bytes())
-    );
+    let png_data_url = format!("data:image/png;base64,{}", BASE64.encode(test_png_bytes()));
     let session_dir = unique_temp_dir("otter-canvas-target-scope");
     fs::create_dir_all(&session_dir).unwrap();
     let workspace_path = session_dir.join("workspace.json");
@@ -84,6 +81,8 @@ fn otter_canvas_sources_and_target_scoping_expose_devices_groups_and_walls() {
         })),
     );
     assert_eq!(sync_status, 200);
+    let (other_remote_id, _) = wall_http::pair(port, "Remote Studio PC");
+    assert_ne!(other_remote_id, remote_id);
 
     let endpoint_id = format!("tile-{}", "a".repeat(64));
     let output_id = format!("monitor-{}", "b".repeat(64));
@@ -143,6 +142,11 @@ fn otter_canvas_sources_and_target_scoping_expose_devices_groups_and_walls() {
     assert!(devices
         .iter()
         .any(|d| d["id"] == format!("device:{remote_id}") && d["nodeCount"] == 1));
+    assert!(devices.iter().any(|d| {
+        d["id"] == format!("device:{other_remote_id}")
+            && d["isLocal"] == false
+            && d["nodeCount"] == 0
+    }));
     let desktops = sources["desktops"].as_array().unwrap();
     assert!(desktops
         .iter()
@@ -170,6 +174,15 @@ fn otter_canvas_sources_and_target_scoping_expose_devices_groups_and_walls() {
     assert_eq!(remote_canvas["nodes"][0]["id"], "remote-pin-1");
     let preview_url = remote_canvas["nodes"][0]["previewUrl"].as_str().unwrap();
     assert!(preview_url.contains("target=device%3A"));
+
+    let (status, other_canvas) = wall_http::admin(
+        port,
+        "GET",
+        &format!("/v1/hook-bridge/canvas?target=device%3A{other_remote_id}"),
+        None,
+    );
+    assert_eq!(status, 200);
+    assert!(other_canvas["nodes"].as_array().unwrap().is_empty());
 
     let (_, wall_canvas) = wall_http::admin(
         port,

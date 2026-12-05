@@ -232,9 +232,8 @@ fn add_managed_device(
                 .devices
                 .values()
                 .filter(|device| {
-                    !device.is_local
+                    is_explicit_local_otter(device)
                         && device.approval == "approved"
-                        && device.address.eq_ignore_ascii_case("otter://local")
                         && !managed_device_online_state(&store, device, created_at).0
                 })
                 .map(|device| {
@@ -259,7 +258,7 @@ fn add_managed_device(
                     existing.last_seen_at = Some(created_at);
                     existing.session_epoch = existing.session_epoch.saturating_add(1).max(1);
                 }
-                let pruned_ids = store.prune_duplicate_devices(created_at);
+                let pruned_ids = store.prune_duplicate_local_otter(created_at, Some(&existing_id));
                 if let Err(error) = store.persist() {
                     store.devices = snapshot;
                     return Err(error);
@@ -304,12 +303,18 @@ fn add_managed_device(
                 session_epoch: u64::from(approval == "approved"),
             },
         );
-        if approval == "approved" {
-            let _ = store.prune_duplicate_devices(created_at);
-        }
+        let pruned_ids = if approval == "approved" && address.eq_ignore_ascii_case("otter://local")
+        {
+            store.prune_duplicate_local_otter(created_at, Some(&id))
+        } else {
+            Vec::new()
+        };
         if let Err(error) = store.persist() {
             store.devices = snapshot;
             return Err(error);
+        }
+        for id in pruned_ids {
+            store.revoke_device_sessions(&id);
         }
         if approval == "pending" {
             return pairing_receipt(
