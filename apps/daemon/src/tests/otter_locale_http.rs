@@ -8,6 +8,65 @@ fn locale_report_payload() -> Value {
 }
 
 #[test]
+fn otter_connection_native_presence_is_scoped_to_the_reporting_device() {
+    let f = Fixture::new();
+    let (a, a_token) = wall_http::pair(f.port, "Same Otter");
+    let (b, b_token) = wall_http::pair(f.port, "Same Otter");
+    let online = |id: &str| {
+        let (status, body) = wall_http::admin(f.port, "GET", "/v1/devices/hierarchy", None);
+        assert_eq!(status, 200);
+        body["hosts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|host| host["hostId"] == id)
+            .unwrap()["apps"][0]["connected"]
+            == true
+    };
+    assert!(!online(&a), "session issuance alone is not Otter presence");
+    assert!(!online(&b));
+    let uri = "/v1/otter/locale-report";
+    assert_eq!(
+        wall_http::device(f.port, &a_token, "POST", uri, Some(locale_report_payload())).0,
+        200
+    );
+    assert!(online(&a));
+    assert!(
+        !online(&b),
+        "same-name approved device must stay independent"
+    );
+    assert!(!f
+        .devices
+        .lock()
+        .unwrap()
+        .connection_requests
+        .values()
+        .any(|r| r.device_id == a));
+    assert_eq!(
+        wall_http::device(
+            f.port,
+            &a_token,
+            "POST",
+            "/v1/otter/connections/disconnect",
+            Some(json!({}))
+        )
+        .0,
+        200
+    );
+    assert!(!online(&a));
+    assert_eq!(
+        wall_http::device(f.port, &a_token, "POST", uri, Some(locale_report_payload())).0,
+        401
+    );
+    assert_eq!(
+        wall_http::device(f.port, &b_token, "POST", uri, Some(locale_report_payload())).0,
+        200
+    );
+    assert!(!online(&a));
+    assert!(online(&b));
+}
+
+#[test]
 fn otter_locale_http_requires_device_report_and_admin_exact_target() {
     let f = Fixture::new();
     let (id, token) = wall_http::pair(f.port, "Locale owner");

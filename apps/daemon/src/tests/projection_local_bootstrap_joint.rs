@@ -1,5 +1,6 @@
 // Fresh native profile uses only Loom's local manifest; no injected identity or CA.
 use super::*;
+use std::time::{Duration, Instant};
 pub(super) fn manifest(root: &Path, port: u16) -> PathBuf {
     let path = root.join("loom.json");
     let token = test_bound_daemon_token(port).expect("bound daemon control token");
@@ -47,14 +48,25 @@ fn run(remote: bool) {
     let https = Https::enable(port);
     let initial = response(http_request(port, "GET", "/v1/devices", None)).1;
     let manifest = manifest(&root, port);
+    let encoded = https.certificate.as_str().unwrap();
+    let pem = format!("-----BEGIN CERTIFICATE-----\n{encoded}\n-----END CERTIFICATE-----\n");
+    let info = response(http_request(port, "GET", "/v1/otter/identity", None)).1;
     if remote {
-        let encoded = https.certificate.as_str().unwrap();
-        let pem = format!("-----BEGIN CERTIFICATE-----\n{encoded}\n-----END CERTIFICATE-----\n");
-        let info = response(http_request(port, "GET", "/v1/otter/identity", None)).1;
         write_once(
             &root.join("remote-config.json"),
             &serde_json::to_vec(&json!({
                 "schemaVersion":1,"origin":https.origin,"loomId":info["loomId"],"certificatePem":pem
+            }))
+            .unwrap(),
+        );
+    } else {
+        // Simulate an obsolete saved remote binding for the same endpoint, without
+        // changing either the currently verified manifest or the profile key.
+        write_once(
+            &root.join("stale-remote-config.json"),
+            &serde_json::to_vec(&json!({
+                "schemaVersion":1,"origin":https.origin,
+                "loomId":format!("loom-{}", "f".repeat(64)),"certificatePem":pem
             }))
             .unwrap(),
         );
@@ -135,6 +147,7 @@ fn run(remote: bool) {
     assert_eq!(raster.dimensions(), (32, 32));
     assert!(raster.pixels().all(|pixel| pixel.0 == [0, 0, 255, 255]));
     write_once(&root.join("received.png"), &png);
+    check_paired_watermark(port, created["deviceId"].as_str().unwrap(), &target.id);
     write_once(&root.join("read-verified"), b"independent-raster-confirmed");
     assert_eq!(
         wait(&root, "finished.json", &mut child)["sameDeviceAfterReopen"],
@@ -146,13 +159,87 @@ fn run(remote: bool) {
         registry["devices"].as_array().unwrap().len(),
         initial["devices"].as_array().unwrap().len() + 1
     );
-    assert!(registry["devices"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|d| d["id"] == created["deviceId"]));
+    let paired = |body: &Value| {
+        body["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["id"] == created["deviceId"])
+            .map(|d| (d["publicKey"].clone(), d["sessionEpoch"].clone()))
+            .unwrap()
+    };
+    assert!(
+        paired(&registry) == paired(&current),
+        "pairing changed after reconnect"
+    );
     assert!(registry["pending"].as_array().unwrap().is_empty());
     server.finish().unwrap();
-    write_once(&root.join("result.json"),&serde_json::to_vec(&json!({"productionBootstrap":true,"freshIdentity":true,
-        "realHttps":true,"independentPng":true,"sameDeviceAfterReopen":true,"explicitCancel":true,"ordinaryProduct":false,"crossMachine":false})).unwrap());
+    write_once(
+        &root.join("result.json"),
+        &serde_json::to_vec(&json!({"productionBootstrap":true,"freshIdentity":true,
+        "realHttps":true,"independentPng":true,"sameDeviceAfterReopen":true,"explicitCancel":true,
+        "pairedWatermarkApplied":true,"staleLocalBindingRecovered":!remote,
+        "ordinaryProduct":false,"crossMachine":false}))
+        .unwrap(),
+    );
+}
+
+fn check_paired_watermark(port: u16, device: &str, other: &str) {
+    let get = |path| response(http_request(port, "GET", path, None)).1;
+    let path = format!("/v1/devices/{device}/watermark");
+    let other_path = format!("/v1/devices/{other}/watermark");
+    let connected = |id: &str| {
+        get("/v1/devices/hierarchy")["hosts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|host| host["hostId"] == id)
+            .unwrap()["apps"][0]["connected"]
+            == true
+    };
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let ready = loop {
+        let state = get(&path);
+        if state["state"] == "ready" && connected(device) {
+            break state;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "native Otter not connected or watermark receiver not ready"
+        );
+        thread::sleep(Duration::from_millis(15));
+    };
+    assert!(!connected(other));
+    let before = get(&other_path);
+    let mut mark = ready["snapshot"]["mark"].clone();
+    mark["pattern"] = json!("Paired bootstrap {width}");
+    let input = json!({
+        "requestId":"bootstrap-watermark", "receiverGeneration":ready["receiverGeneration"],
+        "expectedRevision":ready["snapshot"]["revision"], "mark":mark
+    });
+    let apply = |id: &str| {
+        response(http_request(
+            port,
+            "POST",
+            &format!("/v1/devices/{id}/watermark-requests"),
+            Some(&input.to_string()),
+        ))
+        .0
+    };
+    assert_eq!(apply(other), 409);
+    assert_eq!(apply(device), 202);
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let after = get(&path);
+        if after["receipts"][0]["status"] == "applied" {
+            assert_eq!(after["snapshot"]["mark"], mark);
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "native watermark did not confirm applied"
+        );
+        thread::sleep(Duration::from_millis(15));
+    }
+    assert_eq!(get(&other_path), before);
 }

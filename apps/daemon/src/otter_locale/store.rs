@@ -21,6 +21,12 @@ impl Store {
             .map(|receiver| receiver.view(now))
     }
 
+    pub(crate) fn is_reporting(&self, device: &str, epoch: u64, now: u64) -> bool {
+        self.receivers
+            .get(device)
+            .is_some_and(|receiver| receiver.epoch == epoch && receiver.active(now))
+    }
+
     pub(super) fn report(
         &mut self,
         device: &str,

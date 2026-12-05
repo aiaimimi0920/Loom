@@ -19,16 +19,23 @@ fn build_devices_hierarchy_response(
         .filter(|device| device.approval == "approved")
     {
         let (online, activity) = managed_device_online_state(&store, device, now);
+        // Native Otter already renews a device-bound receiver lease. Use that
+        // proof for presence without a second pairing request or transport.
+        let reporting = store
+            .locales
+            .is_reporting(&device.id, device.session_epoch, now);
         let otter_connected = online
-            && store.connection_requests.values().any(|connection| {
-                connection.device_id == device.id
-                    && connection.phase == "connected"
-                    && connection.device_epoch == device.session_epoch
-                    && connection.expires_at_ms > now
-            });
+            && (reporting
+                || store.connection_requests.values().any(|connection| {
+                    connection.device_id == device.id
+                        && connection.phase == "connected"
+                        && connection.device_epoch == device.session_epoch
+                        && connection.expires_at_ms > now
+                }));
         let sync = otter_sync::device_sync_state(control_plane_root, &device.id);
         let current_sync = sync.as_ref().filter(|_| otter_connected);
-        let is_otter = device.otter_connected
+        let is_otter = reporting
+            || device.otter_connected
             || device.address.starts_with("otter://")
             || device.address.starts_with("hook://");
         let apps: Vec<Value> = if is_otter {

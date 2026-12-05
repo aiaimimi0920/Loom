@@ -80,6 +80,9 @@ fn locale_requests_are_online_scoped_idempotent_and_never_replayed() {
 fn locale_receiver_takeover_and_epoch_changes_never_transfer_pending_commands() {
     let mut store = Store::default();
     let generation = claim(&mut store, 1);
+    assert!(store.is_reporting("device", 1, 15_000));
+    assert!(!store.is_reporting("device", 1, 15_001));
+    assert!(!store.is_reporting("device", 2, 15_000));
     store
         .request("device", 1, request(&generation, "one", 7), 2)
         .unwrap();
@@ -121,6 +124,7 @@ fn locale_receiver_takeover_and_epoch_changes_never_transfer_pending_commands() 
     assert!(store.view("device", 2, 15_002).is_none());
     store.revoke("device");
     assert!(store.view("device", 1, 15_002).is_none());
+    assert!(!store.is_reporting("device", 1, 15_002));
 }
 
 #[test]
