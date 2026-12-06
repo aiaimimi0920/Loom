@@ -146,7 +146,7 @@ fn local_art_service_http_other_session_cannot_cancel_owner_task() {
 }
 
 #[test]
-fn local_art_service_http_cancel_timeout_and_output_limit_are_terminal() {
+fn local_art_service_http_cancel_and_timeout_are_terminal() {
     let f = Fixture::with_service();
     assert_eq!(f.approve(0, true).0, 200);
     let submit = f.service_submit("call:cancel", json!({"hang":true}), 5000);
@@ -168,13 +168,23 @@ fn local_art_service_http_cancel_timeout_and_output_limit_are_terminal() {
     }
     let timeout = f.service_submit("call:timeout", json!({"hang":true}), 100);
     assert_eq!(f.service("submit", timeout.clone()).0, 200);
-    assert_eq!(
-        f.service_final(&timeout)["error"],
-        "local_art_service_timeout"
-    );
+    let reply = f.service_final(&timeout);
+    assert_eq!(reply["status"], "failed", "{reply}");
+    assert_eq!(reply["error"], "local_art_service_timeout", "{reply}");
+}
+
+#[test]
+fn local_art_service_http_rejects_oversized_terminal_output() {
+    // A runtime that just timed out can be in restart backoff, before any
+    // response reaches the HTTP output limit. Exercise that limit on its own.
+    let f = Fixture::with_service();
+    assert_eq!(f.approve(0, true).0, 200);
     let large = f.service_submit("call:large", json!({"large":true}), 2000);
     assert_eq!(f.service("submit", large.clone()).0, 200);
-    assert_eq!(f.service_final(&large)["error"], "local_art_result_limit");
+    let reply = f.service_final(&large);
+    assert_eq!(reply["status"], "failed", "{reply}");
+    assert_eq!(reply["error"], "local_art_result_limit", "{reply}");
+    assert!(reply.get("output").is_none(), "{reply}");
 }
 
 #[test]
