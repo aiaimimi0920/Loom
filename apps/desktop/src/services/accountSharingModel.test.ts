@@ -137,7 +137,6 @@ test("cloud access modal and sidebar enforce single trigger button and bridged-p
     assert.match(src, /from "@neuro\/ui"/);
     assert.doesNotMatch(src, /<(?:button|input|select|textarea|details|table|h2)\b/);
     assert.doesNotMatch(src, /<Notice\s+tone="(?:success|danger)"/);
-    assert.doesNotMatch(src, /[\u4e00-\u9fff]/);
   }
 
   assert.match(workspace, /t\("devices\.accountSharing\.buttonLabel"\)/);

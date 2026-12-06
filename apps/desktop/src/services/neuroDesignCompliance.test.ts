@@ -30,7 +30,10 @@ test("every settings section and sub-panel icon kind has an explicit SVG branch"
   const model = readSrc("components/settings/settingsModel.tsx");
   const iconFnStart = model.indexOf("export function SettingsSectionIcon");
   assert.ok(iconFnStart >= 0, "SettingsSectionIcon must exist");
-  const iconFnSource = model.slice(iconFnStart, model.indexOf("export function SettingsGroupBand"));
+  const iconFnEnd = model.indexOf("export function SettingsGroupBand", iconFnStart);
+  assert.ok(iconFnEnd > iconFnStart, "SettingsSectionIcon needs a bounded source range");
+  const iconFnSource = model.slice(iconFnStart, iconFnEnd);
+  const branches = iconFnSource.split(/^\s*(?=case\b|default:)/m);
 
   for (const kind of [
     "general",
@@ -46,11 +49,9 @@ test("every settings section and sub-panel icon kind has an explicit SVG branch"
     "cache",
     "about",
   ]) {
-    assert.match(
-      iconFnSource,
-      new RegExp(`case "${kind}":[\\s\\S]*?return <svg \\{\\.\\.\\.iconProps\\}>[\\s\\S]+?<\\/svg>;`),
-      `missing SVG icon branch for "${kind}"`,
-    );
+    const branch = branches.find((source) => source.startsWith(`case "${kind}":`));
+    assert.ok(branch, `missing icon branch for "${kind}"`);
+    assert.match(branch, /:\s*return\s+<svg\s+\{\.\.\.iconProps\}>[\s\S]+?<\/svg>;/, `missing SVG in "${kind}" branch`);
   }
 });
 
@@ -74,13 +75,14 @@ test("zero unmigrated native form or button controls remain outside explicit hos
     if (!allowedRawButtonOwners.has(rel)) {
       assert.doesNotMatch(source, /<button\b/, `raw <button> in ${rel}`);
     }
-    const inputMatches = [...source.matchAll(/<input\b[\s\S]*?\/>/g)];
     if (!allowedHiddenFileInputOwners.has(rel)) {
-      assert.equal(inputMatches.length, 0, `unexpected <input> in ${rel}`);
+      assert.doesNotMatch(source, /<input\b/, `unexpected <input> in ${rel}`);
     } else {
-      assert.equal(inputMatches.length, 1, `expected single hidden file input in ${rel}`);
-      assert.match(inputMatches[0][0], /\bhidden\b/);
-      assert.match(inputMatches[0][0], /\btype="file"/);
+      assert.equal([...source.matchAll(/<input\b/g)].length, 1, `expected single hidden file input in ${rel}`);
+      const input = source.match(/<input\b[\s\S]*?\/>/)?.[0];
+      assert.ok(input, `expected a self-closing file input in ${rel}`);
+      assert.match(input, /\shidden(?=\s|\/)/);
+      assert.match(input, /\stype="file"/);
     }
   }
 });

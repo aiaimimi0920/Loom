@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { uiTextFor } from "../i18n/index.ts";
-import { artWorkspaceItems, nextArtWorkspaceIndex } from "./artHubUi.ts";
 import { appSource, styleSource } from "./artHubUiContractSource.ts";
 
 test("opens local Art creation in a compact accessible dialog", () => {
@@ -81,17 +80,6 @@ test("opens an accessible framework management dialog with version and package u
   );
   assert.match(appSource, /upgradeFrameworkPackage\(baseUrl, frameworkIdentity\(framework\), zipBase64\)/);
   assert.match(styleSource, /\.n-dialog\.loom-framework-dialog \{[\s\S]*?overflow: hidden;/);
-});
-
-test("moves 2-tab Art workspace focus with arrow, Home, and End keys", () => {
-  const count = artWorkspaceItems.length;
-  assert.equal(count, 2);
-  assert.equal(nextArtWorkspaceIndex("ArrowRight", 1, count), 0);
-  assert.equal(nextArtWorkspaceIndex("ArrowLeft", 0, count), 1);
-  assert.equal(nextArtWorkspaceIndex("Home", 1, count), 0);
-  assert.equal(nextArtWorkspaceIndex("End", 0, count), 1);
-  assert.equal(nextArtWorkspaceIndex("Enter", 1, count), null);
-  assert.equal(nextArtWorkspaceIndex("ArrowRight", 0, 0), null);
 });
 
 test("keeps standard creator layout free from legacy shrink-to-content and decorative skins", () => {

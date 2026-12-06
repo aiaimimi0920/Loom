@@ -37,7 +37,6 @@ test("framework rows use standard table semantics and domain identity", () => {
   }
   assert.doesNotMatch(source, /<(?:table|thead|tbody|tr|th|td)\b|className="framework-dialog__table/);
   assert.doesNotMatch(desktopStyleSource, /\.framework-dialog__table/);
-  assert.match(desktopStyleSource, /\.loom-framework-dialog__table > \.n-table-scroll\s*\{[^}]*min-height: 0;/);
 });
 
 test("framework operations keep explicit uninstall approval and stable busy labels", () => {

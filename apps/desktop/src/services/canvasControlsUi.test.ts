@@ -42,6 +42,12 @@ test("single-line studio toolbar exposes live save and saved-workflow actions wi
   assert.match(toolbar, /<optgroup label=\{t\("otter\.toolbar\.devicesGroup"\)\}>/);
   assert.match(toolbar, /<optgroup label=\{t\("otter\.toolbar\.desktopsGroup"\)\}>/);
   assert.match(css, /\.otter-canvas-toolbar__source\s*\{[\s\S]*?flex:\s*1 1 auto;[\s\S]*?flex-wrap:\s*nowrap;/);
+  assert.match(
+    toolbar,
+    /<div className="otter-canvas-toolbar__controls">\s*\{isLive \? \([\s\S]*?className="otter-canvas-save-workflow"/,
+  );
+  assert.match(css, /\.otter-canvas-toolbar__controls \{[^}]*position: relative;[^}]*margin-left: auto;/);
+  assert.match(css, /\.otter-canvas-save-workflow \{[^}]*min-width: 96px;/);
   assert.match(toolbar, /loading=\{saving\}/);
   assert.match(toolbar, /t\("otter\.canvas\.saveWorkflow"\)/);
   assert.match(toolbar, /\{resolvedSaveLabel\}\s*<\/Button>/);
@@ -50,12 +56,19 @@ test("single-line studio toolbar exposes live save and saved-workflow actions wi
   assert.doesNotMatch(toolbar + surface, /saving\.\.\.|adding\.\.\.|processing\.\.\.|hideMinimap/i);
 });
 
-test("floating canvas HUD owns zoom step, fit reset, and minimap toggle over the dark surface", () => {
+test("floating canvas HUD owns zoom step, fit reset, and minimap toggle", () => {
   assert.match(surface, /className="otter-canvas-hud"/);
   assert.match(surface, /aria-label=\{t\("otter\.toolbar\.zoomOut"\)\}/);
   assert.match(surface, /aria-label=\{t\("otter\.toolbar\.zoomIn"\)\}/);
   assert.match(surface, /className="otter-canvas-zoom__value"[\s\S]*?\{Math\.round\(scale \* 100\)\}%\s*<\/Button>/);
   assert.match(surface, /aria-pressed=\{showMinimap\}[\s\S]*?>\s*\{t\("otter\.toolbar\.minimap"\)\}\s*<\/Button>/);
+});
+
+test("canvas clips overflow and stays dark regardless of the shell theme", () => {
+  assert.match(css, /\.otter-canvas-surface \{[^}]*overflow: hidden;[^}]*linear-gradient\(180deg, #080b10, #0b0f16\);/);
+  assert.match(desktopStyleSource, /\.otter-canvas-surface \{[^}]*color-scheme: dark;/);
+  assert.doesNotMatch(desktopStyleSource, /:root\[data-loom-theme="light"\] \.otter-canvas-surface/);
+  assert.match(css, /\.otter-canvas-zoom__value \{[^}]*font-variant-numeric: tabular-nums;/);
 });
 
 test("exposure flags preserve keyed constant editors and exact parameter value semantics", () => {
@@ -81,17 +94,15 @@ test("rename delegates modal lifetime and only submits a nonempty idle form", ()
 });
 
 test("canvas peripheral CSS cannot restyle standard choices, fields, slider or modal", () => {
-  assert.doesNotMatch(css, /\.otter-canvas-(?:param-expose__toggle|rename-dialog|rename-backdrop|workflow-delete)/);
-  assert.doesNotMatch(
-    css,
-    /otter-canvas-zoom__slider(?:\s*\{|:)|accent-color|\.otter-canvas-param-expose__value:disabled/,
-  );
+  assert.doesNotMatch(css, /\.otter-canvas-(?:param-expose__toggle|workflow-delete)/);
+  assert.doesNotMatch(css, /accent-color|\.otter-canvas-param-expose__value:disabled/);
   assert.match(css, /\.otter-canvas-param-expose__row\s*\{[\s\S]*?minmax\(0, 1fr\) minmax\(0, 1fr\)/);
   assert.match(css, /@media \(max-width: 700px\)/);
   assert.doesNotMatch(
     desktopStyleSource,
-    /\.otter-canvas-zoom input\[type=["']range["']\]|\.otter-canvas-minimap-toggle/,
+    /\.otter-canvas-zoom__slider(?:::|:focus|\s*\{|:)|\.otter-canvas-zoom input\[type=["']range["']\]|\.otter-canvas-minimap-toggle/,
   );
+  assert.doesNotMatch(desktopStyleSource, /\.otter-canvas-rename-(?:dialog|backdrop)/);
   assert.match(css, /\.otter-canvas-zoom__value\s*\{[^}]*color: var\(--loom-theme-text\)/);
 });
 

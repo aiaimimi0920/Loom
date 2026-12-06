@@ -3,14 +3,11 @@ use super::*;
 use std::time::{Duration, Instant};
 pub(super) fn manifest(root: &Path, port: u16) -> PathBuf {
     let path = root.join("loom.json");
+    assert!(!path.exists(), "projection fixture requires a fresh manifest");
     let token = test_bound_daemon_token(port).expect("bound daemon control token");
-    let value = json!({
-        "schemaVersion":1, "appId":"loom", "displayName":"Loom", "version":"0.2.2",
-        "pid":std::process::id(), "startedAt":unix_time_millis(),
-        "transport": {"type":"http", "baseUrl":format!("http://127.0.0.1:{port}"), "auth":"bearer", "authToken":token},
-        "capabilities":["ai.chat.v1","loom.runtime.probe.v1"]
-    });
-    write_once(&path, &serde_json::to_vec(&value).unwrap());
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    write_local_capability_manifest(root, address, Some(&token))
+        .expect("publish real Loom discovery for the native projection fixture");
     path
 }
 #[test]

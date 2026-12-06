@@ -104,10 +104,10 @@ node .\scripts\measure-live-relay.mjs `
   --output .\live-relay-sample.json
 ```
 
-Validate the sampler contract with:
+Validate the sampler and comparison contracts with:
 
 ```powershell
-node --test scripts/tests/live-relay-measurement.test.mjs scripts/tests/measure-live-relay.test.mjs
+node --test scripts/tests/live-relay-measurement.test.mjs scripts/tests/measure-live-relay.test.mjs scripts/tests/compare-live-relay.test.mjs
 ```
 
 ## Observation and trigger trust

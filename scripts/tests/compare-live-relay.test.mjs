@@ -75,13 +75,18 @@ test('rejects failed, closed, mixed-codec, reset, offline and multi-viewer evide
     value => { value.report.samples[2].counters.forwardedFrames = 0; },
     value => { value.report.samples[2].counters.failedWrites = 1; },
     value => { value.report.samples[1].elapsedMs = 0; },
-    value => { value.report.samples[1].counters.forwardedBinaryBytes = Number.MAX_VALUE; },
     value => { value.report.samples = []; },
   ];
   for (const mutation of mutations) {
     const [raw, jpeg] = pair(); mutation(jpeg);
-    assert.throws(() => compareLiveRelay(raw, jpeg), undefined, mutation.toString());
+    assert.throws(() => compareLiveRelay(raw, jpeg), { message: 'comparison_input_invalid' }, mutation.toString());
   }
+});
+
+test('rejects counters outside sampler integer bounds with the sampler error', () => {
+  const [raw, jpeg] = pair();
+  jpeg.report.samples[1].counters.forwardedBinaryBytes = Number.MAX_VALUE;
+  assert.throws(() => compareLiveRelay(raw, jpeg), { message: 'measurement_snapshot_invalid' });
 });
 
 test('rejects mismatched observation windows and samples', () => {

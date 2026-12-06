@@ -193,9 +193,12 @@ fn daemon_binary_writes_local_capability_manifest_from_env_var() {
 }
 
 #[test]
-fn daemon_binary_starts_with_ai_gateway_configuration() {
-    let temp_dir = unique_temp_dir("ai-gateway");
+fn daemon_binary_exposes_ai_gateway_configuration_from_environment() {
+    let temp = tempfile::tempdir().expect("isolated Gateway daemon state");
+    let temp_dir = temp.path();
     let manifest_dir = temp_dir.join("capabilities");
+    let gateway_url = "http://127.0.0.1:4200";
+    let gateway_token = "test-gateway-config-token";
     let exe = env!("CARGO_BIN_EXE_loom-daemon");
     let child = ChildGuard::new(
         Command::new(exe)
@@ -205,8 +208,8 @@ fn daemon_binary_starts_with_ai_gateway_configuration() {
             .env("LOOM_CONTROL_PLANE_ROOT", temp_dir.join("control-plane"))
             .env_remove("LOOM_RUN_STORE_PATH")
             .env("LOOM_GATEWAY_MODEL", "test-model")
-            .env("LOOM_GATEWAY_BASE_URL", "http://127.0.0.1:4200")
-            .env("LOOM_GATEWAY_TOKEN", "test-token")
+            .env("LOOM_GATEWAY_BASE_URL", gateway_url)
+            .env("LOOM_GATEWAY_TOKEN", gateway_token)
             .env("LOOM_GATEWAY_TIMEOUT_SECS", "1")
             .env_remove("LOOM_DAEMON_WORKERS")
             .env_remove("LOOM_DAEMON_QUEUE_CAPACITY")
@@ -215,17 +218,21 @@ fn daemon_binary_starts_with_ai_gateway_configuration() {
     );
 
     let manifest = wait_for_manifest(&manifest_dir.join("loom.json"));
+    let transport = &manifest["transport"];
+    let status = http_json_get(
+        transport["baseUrl"].as_str().expect("daemon base URL"),
+        "/v1/ai/status",
+        transport["authToken"].as_str().expect("daemon bearer"),
+    );
     child.stop();
 
-    assert_eq!(manifest["appId"], "loom");
-    assert_eq!(manifest["transport"]["auth"], "bearer");
-    assert!(manifest["transport"]["authToken"]
-        .as_str()
-        .is_some_and(|token| !token.is_empty()));
-    assert!(manifest["transport"]["baseUrl"]
-        .as_str()
-        .expect("base url")
-        .starts_with("http://127.0.0.1:"));
+    assert!(!status.to_string().contains(gateway_token));
+    assert_eq!(status["mode"], "gateway");
+    assert_eq!(status["configured"], true);
+    assert_eq!(status["model"], "test-model");
+    assert_eq!(status["base_url"], gateway_url);
+    assert_eq!(status["timeout_seconds"], 1);
+    assert_eq!(status["has_token"], true);
 }
 
 #[test]

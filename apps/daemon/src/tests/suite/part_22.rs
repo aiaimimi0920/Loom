@@ -233,7 +233,7 @@ fn root_contract_loom_manifest_fixture_matches_current_invokable_capabilities() 
         .as_array()
         .expect("fixture capabilities")
         .iter()
-        .map(|capability| capability.as_str().expect("capability string").to_owned())
+        .map(|capability| capability.as_str().expect("capability string"))
         .collect::<Vec<_>>();
 
     assert_eq!(fixture["schemaVersion"], 1);
@@ -241,13 +241,7 @@ fn root_contract_loom_manifest_fixture_matches_current_invokable_capabilities() 
     assert_eq!(fixture["displayName"], "Loom");
     assert_eq!(fixture["transport"]["type"], "http");
     assert_eq!(fixture["transport"]["auth"], "none");
-    assert_eq!(
-        capabilities,
-        vec![
-            "ai.chat.v1".to_owned(),
-            "loom.runtime.probe.v1".to_owned(),
-        ]
-    );
+    assert_eq!(capabilities, invokable_capability_ids());
 }
 
 #[test]

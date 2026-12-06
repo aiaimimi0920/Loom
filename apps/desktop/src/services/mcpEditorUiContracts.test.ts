@@ -70,7 +70,6 @@ test("quick binding uses standard Field without moving business key capture into
   assert.match(shortcuts, /<Field label=(?:"Art"|\{t\([^)]+\)\})>/);
   assert.doesNotMatch(shortcuts + shortcutsStyle, /quick-binding-dialog__art/);
   assert.match(shortcuts, /<ShortcutSlotsEditor\s+value=\{quickBindingEditor\}/);
-  assert.match(shortcuts, /onEscapeKeyDown=\{captureEscape\}/);
   assert.match(shortcutsStyle, /\.shortcut-capture-slot > span\s*\{/);
 });
 

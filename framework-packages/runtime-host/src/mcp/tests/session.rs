@@ -1,13 +1,11 @@
 // Session fixture process, reuse, and eviction contracts.
 #[test]
+#[ignore = "child fixture launched by runtime-host session tests"]
 fn runtime_mcp_session_pool_fixture_server() {
-    if std::env::var("LOOM_RUNTIME_MCP_POOL_FIXTURE")
-        .ok()
-        .as_deref()
-        != Some("1")
-    {
-        return;
-    }
+    assert_eq!(
+        std::env::var("LOOM_RUNTIME_MCP_POOL_FIXTURE").as_deref(),
+        Ok("1")
+    );
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
     let mut call_count = 0_u64;
@@ -59,6 +57,7 @@ fn repeated_runtime_executions_reuse_initialized_mcp_session() {
     )
     .arg("mcp::tests::runtime_mcp_session_pool_fixture_server")
     .arg("--exact")
+    .arg("--ignored")
     .arg("--nocapture")
     .env("LOOM_RUNTIME_MCP_POOL_FIXTURE", "1");
     let calls = vec![ResolvedCall {
@@ -96,6 +95,7 @@ fn changing_server_config_evicts_the_old_session_before_connecting() {
         )
         .arg("mcp::tests::runtime_mcp_session_pool_fixture_server")
         .arg("--exact")
+        .arg("--ignored")
         .arg("--nocapture")
         .env("LOOM_RUNTIME_MCP_POOL_FIXTURE", "1")
         .env("LOOM_RUNTIME_MCP_POOL_INSTANCE", instance)

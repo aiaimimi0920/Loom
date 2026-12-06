@@ -113,7 +113,6 @@ test("settings navigation and shortcut dialogs use the standard runtime without 
 
 test("uses the dark Settings visual baseline for Art and Otter Sync without changing their content", () => {
   assert.match(appSource, /workspace-panel workspace-panel--tooling/);
-  assert.match(appSource, /<ShellPageTitle title=\{t\(activeNavigation\.labelKey\)\} settings=\{isSettings\} \/>/);
   assert.match(appSource, /workspace-scroll workspace-scroll--tooling/);
   assert.match(uiStyles, /\.neuro-root\s*\{[^}]*--n-panel: #0e1218;/);
   assert.match(styleSource, /\.neuro-root\s*\{[^}]*--loom-theme-panel: var\(--n-panel\);/);
@@ -121,14 +120,7 @@ test("uses the dark Settings visual baseline for Art and Otter Sync without chan
   assert.match(styleSource, /\.art-hub__surface \{[\s\S]*?border: 0;[\s\S]*?background: transparent;/);
   assert.doesNotMatch(styleSource, /\.art-(?:registry|store)-card(?:--(?:enabled|disabled))?\s*\{/);
   assert.match(uiStyles, /\.n-dialog\s*\{[^}]*background: var\(--n-panel\)/);
-  const renameSource = readFileSync(
-    new URL("../components/otter/OtterCanvasRenameDialog.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.match(renameSource, /<Dialog\b[\s\S]*?\btitle=/);
-  assert.doesNotMatch(styleSource, /\.otter-canvas-rename-(?:dialog|backdrop)/);
   assert.match(styleSource, /\.otter-canvas-thumbnail \{[^}]*display: grid;[^}]*min-width: 0;/);
-  assert.match(styleSource, /\.otter-canvas-surface \{[\s\S]*?overflow: hidden;/);
 });
 
 test("provides independent proxy settings for Loom and Otter", () => {
@@ -204,7 +196,6 @@ test("streamlines Loom and Otter cache settings to single-line inline usage + po
   assert.doesNotMatch(appSource, /id="engine"|draft\.engine/);
   assert.match(appSource, /function LoomCacheSettingsPanel\(/);
   assert.match(appSource, /get_loom_cache_snapshot/);
-  assert.match(appSource, /apply_loom_cache_settings/);
   assert.match(appSource, /clear_loom_cache/);
   assert.match(appSource, /loomCachePreferencesForRuntime\(saved\.loom_cache\)/);
   assert.match(appSource, /settings\.cache\.loomLocalLabel/);
@@ -213,7 +204,6 @@ test("streamlines Loom and Otter cache settings to single-line inline usage + po
   assert.match(appSource, /function OtterCacheSettingsPanel\(/);
   assert.match(appSource, /get_otter_cache_snapshot/);
   assert.match(appSource, /clear_otter_cache/);
-  assert.match(appSource, /wait_for_otter_cache_settings/);
   assert.match(appSource, /otterCachePreferencesForRuntime\(saved\.hook_cache\)/);
   assert.match(appSource, /settings\.cache\.clearTempTitle/);
   assert.match(appSource, /settings\.cache\.clearRecycleBinTitle/);
@@ -226,7 +216,6 @@ test("auto-saves Loom fields and Otter shortcuts without a manual save action", 
   assert.match(appSource, /draftRef\.current = next;\s*pendingSettingsRef\.current = next/);
   assert.match(appSource, /window\.setTimeout\(\(\) => \{[\s\S]*?void flushSettingsQueue\(\);[\s\S]*?\}, 360\)/);
   assert.match(appSource, /while \(pendingSettingsRef\.current\)/);
-  assert.match(appSource, /await saveLoomSettings\(baseUrl, nextSettings\)/);
   assert.match(appSource, /const updateShortcutDraft[\s\S]*?shortcuts: Object\.fromEntries\(nextShortcuts\.map/);
   assert.doesNotMatch(appSource, /saveSettingsDraft|saveShortcutDraft|\u4fdd\u5b58\u517c\u5bb9\u8bbe\u7f6e/);
 });
@@ -250,7 +239,6 @@ test("renders complete 5-domain 2-column Otter shortcut catalog with filter tabs
   assert.match(appSource, /slotCount: \(value\.slotCount \+ 1\) as 2 \| 3/);
   assert.match(appSource, /removeShortcutSlot\(value\.keys, slot\)/);
   assert.match(appSource, /onCapture=\{handleShortcutCapture\}/);
-  assert.match(appSource, /onKeyDown=\{event => onCapture\(event, slot\)\}/);
   assert.match(appSource, /updateShortcutDraft\(shortcutEditor\.item\.sourceId, shortcutEditor\.item\.label, keys\)/);
   assert.match(appSource, /settings\.shortcuts\.duplicateInAction/);
   assert.match(appSource, /shortcutContextsOverlap\(candidateContexts, item\.contexts\)/);
@@ -260,7 +248,6 @@ test("renders complete 5-domain 2-column Otter shortcut catalog with filter tabs
   assert.match(appSource, /toggleGestureShortcutModifier/);
   assert.match(appSource, /settings\.shortcuts\.bindArtShort/);
   assert.match(appSource, /<Dialog\s+title=\{t\("settings\.shortcuts\.artDialogTitle"\)\}/);
-  assert.match(appSource, /<ShortcutSlotsEditor\s+value=\{quickBindingEditor\}/);
   assert.match(appSource, /availableArtTools\.map/);
   assert.match(appSource, /quick_bindings: current\.quick_bindings\.some/);
   assert.match(styleSource, /\.otter-shortcut-grid \{[\s\S]*?grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);

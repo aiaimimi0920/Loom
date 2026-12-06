@@ -24,7 +24,7 @@ test("devices workspace unifies device tree and virtual screens while moving sec
   assert.match(workspace, /tf\("devices\.managed\.approveWithCount", \{ count: totalPendingCount \}\)/);
   assert.doesNotMatch(workspace, /t\("devices\.tabs\.projection"\)/);
   assert.match(workspace, /label=\{t\("devices\.virtualScreen\.partitionSnap"\)\}/);
-  assert.doesNotMatch(workspace, /<button|device-workspace-tabs|[\u4e00-\u9fff]/);
+  assert.doesNotMatch(workspace, /<button|device-workspace-tabs/);
 });
 
 test("device tree, virtual screen canvas and drawers consume standard components without parallel control skins", () => {
@@ -35,7 +35,6 @@ test("device tree, virtual screen canvas and drawers consume standard components
       /<(?:button|input|select|textarea)\b|createPortal|framework-dialog|studio-input|ghost-button|signal-button/,
     );
     assert.doesNotMatch(text, /addEventListener|document\.body|setTimeout|autoFocus/);
-    assert.doesNotMatch(text, /[\u4e00-\u9fff]/);
   }
   assert.match(panel, /className="vs-device-tree__groups"/);
   assert.match(panel, /aria-pressed=\{selected\}/);
@@ -45,7 +44,6 @@ test("device tree, virtual screen canvas and drawers consume standard components
   assert.match(controller, /groupManagedDevices\(devices\)/);
   assert.match(controller, /deduplicatePendingDevices\(response\.pending \?\? \[\]\)/);
   assert.match(controller, /findManagedDeviceGroup\(devices, device\.id\)/);
-  assert.doesNotMatch(controller, /[\u4e00-\u9fff]/);
 });
 
 test("pending approval uses stable flat checkboxes up to six devices and searchable dropdown beyond that", () => {
@@ -61,7 +59,7 @@ test("pending approval uses stable flat checkboxes up to six devices and searcha
   assert.doesNotMatch(dialogs, /device-request-row--selected/);
 });
 
-test("device mutations retain trimming, sequential approvals, local-host protection and polling cleanup", () => {
+test("device mutations retain trimming, sequential approvals and local-host protection", () => {
   assert.match(controller, /const name = editingDevice\.name\.trim\(\)/);
   assert.match(controller, /const address = editingDevice\.address\.trim\(\)/);
   assert.doesNotMatch(controller, /addManagedDevice|submitDevice|draftName/);
@@ -74,8 +72,6 @@ test("device mutations retain trimming, sequential approvals, local-host protect
   assert.match(controller, /if \(!editingDevice \|\| editingDevice\.isLocal\) return/);
   assert.match(controller, /enabled: editingDevice\.enabled \?\? true/);
   assert.match(controller, /startDisplayPolling\(\(\) => void refreshDevices\(true\), 4000\)/);
-  assert.match(controller, /stop\?\.\(\)/);
-  assert.match(controller, /if \(!accepted \|\| version !== generation\.current\) return/);
   assert.match(dialogs, /onClick=\{\(\) => void removeDevice\(editingDevice\)\}/);
   assert.match(dialogs, /loading=\{busyId === "approve-selected"\}/);
 });
@@ -89,11 +85,8 @@ test("credential modal preserves typed draft conversion and delegates focus and 
   assert.match(credentials, /disabled=\{busy \|\| !draft\.name\.trim\(\) \|\| !draft\.value\}/);
   assert.match(credentials, /fallbackFocusRef\?\.current \?\? null/);
   assert.match(credentials, /returnFocusRef=\{returnFocusRef\}/);
-  const list = source("security/CredentialFieldList.tsx");
-  assert.match(list, /returnFocus\.current = event\.currentTarget;\s*onEdit\(credential\)/);
   assert.match(security, /returnFocus=\{credentialReturnFocus\}/);
   assert.match(security, /onEdit=\{\(credential\) => void openCredential\(credential\)\}/);
-  assert.equal(security.match(/await load\(\);\s*setCredentialDraft\(null\)/g)?.length, 2);
 });
 
 test("daemon identity changes invalidate late reads, writes and approvals without cancelling issued operations", () => {

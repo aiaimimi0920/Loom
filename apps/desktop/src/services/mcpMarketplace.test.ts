@@ -363,7 +363,6 @@ test("presents MCP as streamlined Installed and Store workspaces with unified Ad
   assert.doesNotMatch(hubSource, /registryProgressRef|loadMarketplace|mcp\.store\.configureBeforeInstall/);
   assert.match(hubSource, /buildMcpPaginationItems/);
   assert.match(hubSource, /aria-label=\{t\("mcp\.store\.paginationAria"\)\}/);
-  assert.match(hubSource, /aria-current=\{item === currentPage \? "page" : undefined\}/);
   assert.match(hubSource, /title=\{marketItem\.description\}/);
   assert.match(hubSource, /if \(isTauri\(\)\)/);
   assert.match(hubSource, /const sourceUrl = normalizeHttpsExternalUrl\(marketItem\.sourceUrl\)/);

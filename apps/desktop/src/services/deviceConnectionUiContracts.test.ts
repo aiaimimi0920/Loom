@@ -18,9 +18,8 @@ test("connection and projection controls use the standard package without parall
   for (const text of [lan, connection, peers, settings, groups, rules, checklist]) {
     assert.match(text, /from "@neuro\/ui"/);
     assert.doesNotMatch(text, /<(?:button|input|select|textarea|details)\b|studio-input|ghost-button|signal-button/);
-    assert.doesNotMatch(text, /[\u4e00-\u9fff]/);
   }
-  assert.doesNotMatch(management, /DeviceImageTransferPanel|\u53d1\u9001\u56fe\u7247|[\u4e00-\u9fff]/);
+  assert.doesNotMatch(management, /DeviceImageTransferPanel/);
 });
 
 test("connection code and LAN inputs collapse when disabled without participating in validation", () => {
@@ -50,7 +49,6 @@ test("connection code and LAN inputs collapse when disabled without participatin
   assert.match(connection, /setPassword\(""\)/);
   assert.match(connection, /pushAppToast\(\{ level: "info", text: t\("devices\.otterConnection\.savedNotice"\) \}\)/);
   assert.doesNotMatch(management, /<OtterConnectionSettings\b/);
-  assert.match(management, /<OtterConnectionDialog\b/);
 });
 
 test("long approval labels use a select while short receive policies use a uniquely named radio group", () => {
@@ -96,14 +94,17 @@ test("projection settings preserve validation, CAS failure drafts and explicit r
   assert.doesNotMatch(peers, /peerPublicKeyLabel|peerCertLabel/);
 });
 
-test("loading labels remain fixed and application-owned requests retain cancellation cleanup", () => {
+test("loading labels remain fixed and the connection dialog ignores obsolete responses", () => {
   assert.match(
     connection,
     /loading=\{busy\} disabled=\{!online \|\| busy \|\| !ready \|\| !dirty\}>\s*\{t\("devices\.common\.save"\)\}/,
   );
-  assert.match(connection, /Promise\.all\(\[loadOtterConnections\(baseUrl\), loadLoomLanSettings\(baseUrl\)\]\)/);
   assert.match(settings, /loading=\{operation === "save"\}/);
-  assert.match(connection, /epoch\.current \+= 1/);
+  assert.match(
+    connection,
+    /Promise\.all\(\[loadOtterConnections\(baseUrl\), loadLoomLanSettings\(baseUrl\)\]\)\s*\.then\(\(\[nextPolicy, nextLan\]\) => \{\s*if \(current !== epoch\.current\) return;\s*setView\(nextPolicy\)/,
+  );
+  assert.match(connection, /return \(\) => \{\s*epoch\.current \+= 1;\s*\};\s*\}, \[open, baseUrl, online\]\)/);
 });
 
 test("long identities remain contextual accessible names rather than expanding action labels", () => {

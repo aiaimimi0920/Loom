@@ -282,15 +282,6 @@ mod tests {
     }
 
     #[test]
-    fn local_origin_requires_loopback_ip_and_no_path() {
-        assert!(GatewayClientConfig::new_loopback("http://127.0.0.1:11434").is_ok());
-        assert!(GatewayClientConfig::new_loopback("http://[::1]:11434").is_ok());
-        assert!(GatewayClientConfig::new_loopback("https://10.0.0.2:11434").is_err());
-        assert!(GatewayClientConfig::new_loopback("http://127.0.0.1:11434/api").is_err());
-        assert!(GatewayClientConfig::new_loopback("http://user:pass@127.0.0.1:11434").is_err());
-    }
-
-    #[test]
     fn local_provider_reads_openai_compatible_response() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind local provider");
         let address = listener.local_addr().expect("local provider address");

@@ -21,17 +21,44 @@
         );
         let running = {
             let mut store = instances.lock().expect("lock Surface store");
-            // A confirmed event moves to pending_events only after approval. Persisting that exact
-            // post-approval shape models a daemon that exits after the worker records Running.
-            let mut running = store
-                .accept_event(&instance_id, event.clone())
-                .expect("persist queued action");
+            let mut running = if confirmation {
+                let (_, request) = store
+                    .await_confirmation(
+                        &instance_id,
+                        event.clone(),
+                        loom_protocol::SurfaceActionRisk::High,
+                    )
+                    .expect("persist confirmation request");
+                let SurfaceConfirmationResolution::Approved { ack, .. } = store
+                    .resolve_confirmation(SurfaceConfirmationDecision {
+                        protocol_version: SURFACE_PROTOCOL_VERSION.to_owned(),
+                        confirmation_id: request.confirmation_id,
+                        instance_id: request.instance_id,
+                        attachment_id: request.attachment_id,
+                        device_id: request.device_id,
+                        approved: true,
+                    })
+                    .expect("approve action before restart")
+                else {
+                    panic!("expected queued action after approval");
+                };
+                ack
+            } else {
+                store
+                    .accept_event(&instance_id, event.clone())
+                    .expect("persist queued action")
+            };
             running.status = SurfaceActionStatus::Running;
             store
                 .update_event_ack(running.clone(), false)
                 .expect("persist pre-restart running ack");
             running
         };
+        drop(instances);
+        let instances = Arc::new(Mutex::new(
+            SurfaceInstanceStore::new(root.join("surface-instances.json"))
+                .expect("reopen persisted Surface store"),
+        ));
 
         let (rx, _subscription) = register_otter_bridge_subscription(
             &hook_bridge.lock().expect("lock bridge").broadcast_hub,

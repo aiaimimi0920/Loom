@@ -453,18 +453,21 @@ mod tests {
     }
 
     #[test]
-    fn oversized_frame_is_rejected_before_allocation() {
-        let broker = ModelBroker::with_handler(|_, _| panic!("must not invoke Gateway")).unwrap();
-        let mut stream = TcpStream::connect(&broker.address).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(2)))
-            .unwrap();
-        stream
-            .write_all(&((MAX_FRAME + 1) as u32).to_be_bytes())
-            .unwrap();
-        let mut byte = [0];
-        assert!(!matches!(stream.read(&mut byte), Ok(1)));
+    fn invalid_frame_length_is_rejected_without_a_body() {
+        for length in [0, (MAX_FRAME + 1) as u32] {
+            let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            client.write_all(&length.to_be_bytes()).unwrap();
+            // Close the write half so an accidental body read returns EOF, not InvalidData.
+            client.shutdown(std::net::Shutdown::Write).unwrap();
+            let error = read_request(&mut server)
+                .err()
+                .expect("reject invalid length header");
+            assert_eq!(error.kind(), std::io::ErrorKind::InvalidData, "{length}");
+        }
     }
+
     #[test]
     fn trickled_frame_cannot_extend_the_absolute_deadline() {
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();

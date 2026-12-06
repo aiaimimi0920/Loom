@@ -28,8 +28,8 @@ const framework = (id: string, qualifiedId?: string, name = qualifiedId || id): 
 });
 
 test("prototype property names are not official framework translations", () => {
-  assert.doesNotThrow(() => officialFrameworkDisplayName("constructor"));
-  assert.doesNotThrow(() => officialFrameworkDisplayName("toString"));
+  assert.equal(officialFrameworkDisplayName("constructor"), null);
+  assert.equal(officialFrameworkDisplayName("toString"), null);
 });
 
 test("resolves localized Art identity and publisher metadata", (context) => {

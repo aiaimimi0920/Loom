@@ -1,30 +1,62 @@
 //! Owned daemon lifecycle and runtime-configuration regressions.
 
 use super::*;
+use std::io::BufRead;
+use std::process::{Child, Command, Stdio};
+
+const OWNED_DAEMON_FIXTURE_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn spawn_ready_owned_daemon_fixture() -> (Child, mpsc::Receiver<()>) {
+    let mut child = Command::new(std::env::current_exe().expect("desktop test executable"))
+        .args([
+            "runtime::tests::owned_daemon_sleep_fixture",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("LOOM_DESKTOP_OWNED_DAEMON_FIXTURE", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn owned daemon fixture");
+    let stdout = child.stdout.take().expect("fixture stdout");
+    let (ready, readiness) = mpsc::channel();
+    let (closed, closure) = mpsc::channel();
+    thread::spawn(move || {
+        let mut lines = std::io::BufReader::new(stdout).lines();
+        for line in lines.by_ref() {
+            if line.expect("fixture stdout line") == "OWNED_DAEMON_READY" {
+                let _ = ready.send(());
+                break;
+            }
+        }
+        for line in lines {
+            line.expect("fixture stdout line after readiness");
+        }
+        let _ = closed.send(());
+    });
+    if let Err(error) = readiness.recv_timeout(OWNED_DAEMON_FIXTURE_TIMEOUT) {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("owned daemon fixture did not become ready: {error}");
+    }
+    (child, closure)
+}
 
 #[test]
 fn desktop_exit_terminates_and_reaps_the_owned_daemon_process() {
     let _guard = ENV_LOCK.lock().expect("environment lock");
     LOOM_EXITING.store(false, Ordering::Release);
     stop_owned_daemon_process();
-    let child =
-        std::process::Command::new(std::env::current_exe().expect("desktop test executable"))
-            .args([
-                "runtime::tests::owned_daemon_sleep_fixture",
-                "--exact",
-                "--nocapture",
-            ])
-            .env("LOOM_DESKTOP_OWNED_DAEMON_FIXTURE", "1")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .expect("spawn owned daemon fixture");
+    let (child, closure) = spawn_ready_owned_daemon_fixture();
     let pid = child.id();
 
     register_owned_daemon_process(child).expect("register owned daemon fixture");
     assert_eq!(owned_daemon_process_id(), Some(pid));
     assert_eq!(stop_owned_daemon_process(), Some(pid));
+    closure
+        .recv_timeout(OWNED_DAEMON_FIXTURE_TIMEOUT)
+        .expect("stopped daemon fixture closed stdout");
     assert_eq!(owned_daemon_process_id(), None);
 }
 
@@ -33,26 +65,17 @@ fn daemon_start_finishing_after_exit_is_reaped_instead_of_registered() {
     let _guard = ENV_LOCK.lock().expect("environment lock");
     LOOM_EXITING.store(false, Ordering::Release);
     stop_owned_daemon_process();
-    let child =
-        std::process::Command::new(std::env::current_exe().expect("desktop test executable"))
-            .args([
-                "runtime::tests::owned_daemon_sleep_fixture",
-                "--exact",
-                "--nocapture",
-            ])
-            .env("LOOM_DESKTOP_OWNED_DAEMON_FIXTURE", "1")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .expect("spawn late daemon fixture");
+    let (child, closure) = spawn_ready_owned_daemon_fixture();
 
     LOOM_EXITING.store(true, Ordering::Release);
     let error = register_owned_daemon_process(child).expect_err("exit rejects late daemon");
+    LOOM_EXITING.store(false, Ordering::Release);
 
     assert!(error.contains("Loom is exiting"));
     assert_eq!(owned_daemon_process_id(), None);
-    LOOM_EXITING.store(false, Ordering::Release);
+    closure
+        .recv_timeout(OWNED_DAEMON_FIXTURE_TIMEOUT)
+        .expect("late daemon fixture closed stdout");
 }
 
 #[test]

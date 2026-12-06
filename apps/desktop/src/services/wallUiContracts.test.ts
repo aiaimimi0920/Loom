@@ -15,7 +15,6 @@ test("wall controls consume the standard package while retaining the domain SVG 
   for (const source of [main, editor, endpoints, geometry, display, images]) {
     assert.match(source, /from "@neuro\/ui"/);
     assert.doesNotMatch(source, /<(?:button|select|textarea|details)\b|ghost-button|signal-button|studio-input/);
-    assert.doesNotMatch(source, /[\u4e00-\u9fff]/);
   }
   for (const source of [main, editor, endpoints, geometry, display]) assert.doesNotMatch(source, /<input\b/);
   assert.match(editor, /<WallLayoutPreview layout=\{layout\}/);

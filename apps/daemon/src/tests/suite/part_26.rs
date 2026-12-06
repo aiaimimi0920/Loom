@@ -22,6 +22,7 @@ fn current_test_binary_mcp_fixture_config_with_env(
         "args": [
             "tests::daemon_mcp_fixture_server",
             "--exact",
+            "--ignored",
             "--nocapture"
         ],
         "env": env,

@@ -276,12 +276,3 @@ export function filterArtStoreEntries(
     );
   });
 }
-
-export function nextArtWorkspaceIndex(key: string, currentIndex: number, workspaceCount: number): number | null {
-  if (workspaceCount <= 0) return null;
-  if (key === "ArrowRight") return (currentIndex + 1) % workspaceCount;
-  if (key === "ArrowLeft") return (currentIndex - 1 + workspaceCount) % workspaceCount;
-  if (key === "Home") return 0;
-  if (key === "End") return workspaceCount - 1;
-  return null;
-}
