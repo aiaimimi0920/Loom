@@ -127,6 +127,10 @@ fn local_art_control_rejects_admin_substitution_signature_and_expired_acquire() 
         admin(f.port, "POST", ART_CONTROL, Some(body.clone())).0,
         403
     );
+    assert_eq!(
+        attach_viewer(&f, viewer_request(&f, grant.clone(), "live:art-control")).0,
+        200
+    );
     for (pointer, bad) in [
         ("/binding/generation", json!(2)),
         ("/binding/deviceId", json!("other")),
@@ -139,10 +143,6 @@ fn local_art_control_rejects_admin_substitution_signature_and_expired_acquire() 
             403
         );
     }
-    assert_eq!(
-        attach_viewer(&f, viewer_request(&f, grant.clone(), "live:art-control")).0,
-        200
-    );
     assert_eq!(art_control(&f, &grant, art_op("acquire", 2)).0, 200);
     let mut expired = f.server_grant(&json!({"grant":grant}));
     expired.issued_at_ms = unix_time_millis() - 10000;

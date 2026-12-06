@@ -77,10 +77,11 @@ mod capability_extension_state_tests {
     fn new_extension_session_resets_the_gesture_epoch() {
         let mut state = ExtensionConnectionState::default();
         assert!(state.record_client_gesture("gesture-0"));
+        assert!(!state.record_client_gesture("gesture-0"));
 
         state.begin_extension_session("extension:new".to_owned(), &[]);
 
-        assert!(state.client_gesture_is_available("gesture-0"));
+        assert!(state.record_client_gesture("gesture-0"));
         assert!(state.extension_session_matches("extension:new"));
     }
 }

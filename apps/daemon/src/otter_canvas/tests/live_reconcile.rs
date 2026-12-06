@@ -466,7 +466,7 @@ fn extracts_port_visibility_and_multi_port_art_anchors() {
                 "w": 320.0,
                 "h": 240.0,
                 "params": {"prompt": "sky", "strength": 0.7, "apiKey": "secret"},
-                "portVisibility": {"prompt": true, "strength": true},
+                "portVisibility": {"prompt": true, "strength": true, "apiKey": true},
                 "outputs": {"output": TINY_PNG_DATA_URL, "mask": TINY_PNG_DATA_URL}
             }
         ],

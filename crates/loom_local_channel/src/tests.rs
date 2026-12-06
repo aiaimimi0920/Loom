@@ -1,4 +1,6 @@
 use super::*;
+use base64::Engine;
+use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
@@ -136,9 +138,19 @@ fn discovery_is_bounded_strict_and_redacts_credentials() {
     }
     let mut bad = discovery.clone();
     bad.certificate_sha256 = "0".repeat(64);
-    assert!(bad.validate().is_err());
-    bad.certificate_der_base64 = "a".repeat(8193);
-    assert!(bad.validate().is_err());
+    assert_eq!(
+        bad.validate().unwrap_err().to_string(),
+        "Bridge certificate pin mismatch"
+    );
+    // Keep the encoding and pin valid so only the size limit rejects this document.
+    let mut oversized = discovery.clone();
+    let bytes = vec![0_u8; 6145];
+    oversized.certificate_der_base64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    oversized.certificate_sha256 = format!("{:x}", Sha256::digest(&bytes));
+    assert_eq!(
+        oversized.validate().unwrap_err().to_string(),
+        "Bridge certificate exceeds limit"
+    );
     let restarted = ServerIdentity::generate(19820).unwrap();
     assert_ne!(discovery.auth_token, restarted.discovery().auth_token);
     assert_ne!(discovery.instance_id, restarted.discovery().instance_id);

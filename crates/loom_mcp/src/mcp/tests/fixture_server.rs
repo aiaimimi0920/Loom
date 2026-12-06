@@ -108,7 +108,11 @@ pub(super) fn run_mcp_fixture_server() {
             "tools/list" if fixture_mode.as_deref() == Some("paged-tools") => {
                 let result = match request["params"].get("cursor") {
                     None => {
-                        serde_json::json!({"tools":[], "nextCursor":" opaque/2 ", "_meta":{"fixture":true}})
+                        serde_json::json!({
+                            "tools": [{"name": "first", "description": "First page"}],
+                            "nextCursor": " opaque/2 ",
+                            "_meta": {"fixture": true}
+                        })
                     }
                     Some(cursor) if cursor == " opaque/2 " => {
                         serde_json::json!({"tools":[{"name":"later","inputSchema":{"type":"object"}}]})

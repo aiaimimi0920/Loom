@@ -72,6 +72,10 @@ fn live_viewer_envelope(session_id: &str, viewer: &str) -> LiveControlEnvelope {
 }
 
 fn encoded_live_frame(id: u64) -> Vec<u8> {
+    encoded_live_frame_with_payload(id, vec![id as u8; 16])
+}
+
+fn encoded_live_frame_with_payload(id: u64, payload: Vec<u8>) -> Vec<u8> {
     LiveBinaryFrame {
         epoch: 1,
         metadata: loom_protocol::LiveFrameMetadata {
@@ -85,7 +89,7 @@ fn encoded_live_frame(id: u64) -> Vec<u8> {
             color_space: loom_protocol::LiveColorSpace::Srgb,
             codec: loom_protocol::LiveCodec::RawBgra,
         },
-        payload: vec![id as u8; 16],
+        payload,
     }
     .encode()
     .expect("encode live fixture frame")

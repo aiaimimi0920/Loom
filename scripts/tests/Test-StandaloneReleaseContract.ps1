@@ -453,7 +453,10 @@ Assert-True (@($defaultPlan.commands | Where-Object { $_.executable -eq "cmd.exe
 $devOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $buildPath -VersionId "internal-standalone-contract" -DevelopmentOnly -NoZip -DryRun 2>&1
 Assert-Equal 0 $LASTEXITCODE "Development dependency plan failed: $($devOutput -join [Environment]::NewLine)"
 $devPlan = ($devOutput -join [Environment]::NewLine) | ConvertFrom-Json
-Assert-True (@($devPlan.commands | Where-Object { $_.executable -eq "node" -and $_.arguments -contains (Join-Path $buildModuleRoot "desktop-deps.mjs") }).Count -eq 1) "Only the development plan may reuse verified desktop dependencies."
+$devDepsPath = Join-Path $buildModuleRoot "desktop-deps.mjs"
+Assert-True (@($devPlan.commands | Where-Object { $_.executable -eq "node" -and $_.arguments -contains $devDepsPath }).Count -eq 1) "The development plan must reuse verified desktop dependencies."
+Assert-True (@($defaultPlan.commands | Where-Object { $_.arguments -contains $devDepsPath }).Count -eq 0) "The formal plan must not use the development dependency helper."
+Assert-True (@($devPlan.commands | Where-Object { $_.arguments -contains "npm ci --no-audit --no-fund --prefer-offline" }).Count -eq 0) "The development plan must not schedule a second, unconditional npm ci."
 $expectedDefaultRoot = [System.IO.Path]::GetFullPath((Join-Path $repoRoot "release\Loom"))
 Assert-Equal -Expected $expectedDefaultRoot -Actual ([string]$defaultPlan.outputRoot) -Message "Default release output must stay under the standalone repository."
 Assert-Equal -Expected (Join-Path $expectedDefaultRoot $versionId) -Actual ([string]$defaultPlan.destination) -Message "Default candidate destination mismatch."

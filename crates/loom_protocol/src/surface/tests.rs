@@ -139,7 +139,7 @@ fn surface_action_contract_round_trips_without_runtime_owned_revisions() {
 }
 
 #[test]
-fn confirmation_contract_binds_host_device_and_attachment_identity() {
+fn confirmation_request_and_decision_serialize_identity_fields() {
     let request = SurfaceConfirmationRequest {
         protocol_version: SURFACE_PROTOCOL_VERSION.to_owned(),
         confirmation_id: "confirmation:one".to_owned(),
@@ -158,6 +158,9 @@ fn confirmation_contract_binds_host_device_and_attachment_identity() {
     let wire = serde_json::to_value(&request).expect("serialize confirmation request");
     assert_eq!(wire["risk"], "high");
     assert_eq!(wire["deviceId"], "device-000-local");
+    assert_eq!(wire["instanceId"], "instance:one");
+    assert_eq!(wire["attachmentId"], "attachment:one");
+    assert_eq!(wire["hookNodeId"], "otter-node:one");
 
     let decision = SurfaceConfirmationDecision {
         protocol_version: SURFACE_PROTOCOL_VERSION.to_owned(),
@@ -168,14 +171,16 @@ fn confirmation_contract_binds_host_device_and_attachment_identity() {
         approved: true,
     };
     validate_surface_confirmation_decision(&decision).expect("valid confirmation decision");
-    assert_eq!(
-        serde_json::to_value(decision).expect("serialize confirmation decision")["approved"],
-        true
-    );
+    let wire = serde_json::to_value(decision).expect("serialize confirmation decision");
+    assert_eq!(wire["confirmationId"], "confirmation:one");
+    assert_eq!(wire["instanceId"], "instance:one");
+    assert_eq!(wire["attachmentId"], "attachment:one");
+    assert_eq!(wire["deviceId"], "device-000-local");
+    assert_eq!(wire["approved"], true);
 }
 
 #[test]
-fn cancellation_contract_binds_request_to_its_device_and_instance() {
+fn cancellation_wire_carries_request_device_and_instance() {
     let request = SurfaceActionCancelRequest {
         protocol_version: SURFACE_PROTOCOL_VERSION.to_owned(),
         instance_id: "instance:one".to_owned(),
@@ -212,7 +217,7 @@ fn patch_operation_uses_camel_case_wire_fields() {
 }
 
 #[test]
-fn result_commit_is_atomic_and_preview_is_separate() {
+fn preview_and_result_commits_use_distinct_wire_fields() {
     let resource = SurfaceResourceDescriptor {
         resource_id: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             .to_owned(),
@@ -257,6 +262,9 @@ fn result_commit_is_atomic_and_preview_is_separate() {
     let preview_json = serde_json::to_value(preview).expect("preview JSON");
     let result_json = serde_json::to_value(result).expect("result JSON");
     assert!(preview_json.get("outputs").is_none());
+    assert_eq!(preview_json["previewRevision"], 3);
+    assert_eq!(preview_json["portId"], "preview");
+    assert!(result_json.get("previewRevision").is_none());
     assert_eq!(result_json["outputs"]["output_size"]["kind"], "value");
     assert_eq!(result_json["resultRevision"], 4);
 }

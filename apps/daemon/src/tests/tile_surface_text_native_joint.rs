@@ -157,7 +157,8 @@ mod text {
             f.root.join("text-request.json"),
         )
         .unwrap();
-        f.phase(&mut child, "tile-text-submitted.json");
+        let submitted = f.phase(&mut child, "tile-text-submitted.json");
+        assert_eq!(submitted["keyboardActivation"], false, "{submitted}");
         let expected_text = expected
             .as_str()
             .map(str::to_owned)

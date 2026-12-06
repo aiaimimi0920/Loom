@@ -22,7 +22,7 @@ const jsonResponse = (value: unknown) => new Response(JSON.stringify(value), {
 test("capability client exposes the complete explicit lifecycle", async (context) => {
   const originalFetch = globalThis.fetch;
   context.after(() => { globalThis.fetch = originalFetch; });
-  const requests: Array<{ path: string; body: unknown }> = [];
+  const requests: Array<{ url: string; method: string; body: unknown }> = [];
   const qualifiedId = "publisher.example/text-tools";
   const digestV1 = "1".repeat(64);
   const digestV2 = "2".repeat(64);
@@ -41,7 +41,7 @@ test("capability client exposes the complete explicit lifecycle", async (context
   globalThis.fetch = async (input, init) => {
     const path = new URL(String(input)).pathname;
     const body = init?.body ? JSON.parse(String(init.body)) : null;
-    requests.push({ path, body });
+    requests.push({ url: String(input), method: init?.method ?? "GET", body });
     if (path.endsWith("/catalog/install")) {
       return jsonResponse({ package: { qualifiedId, version: "2.0.0", digest: digestV2 } });
     }
@@ -65,22 +65,20 @@ test("capability client exposes the complete explicit lifecycle", async (context
   await rollbackCapability(baseUrl, qualifiedId);
   await uninstallCapability(baseUrl, qualifiedId);
 
-  assert.deepEqual(requests.map((request) => request.path), [
-    "/v1/capability-plugins/install",
-    `/v1/capability-plugins/${encodeURIComponent(qualifiedId)}/approve`,
-    `/v1/capability-plugins/${encodeURIComponent(qualifiedId)}/enable`,
-    `/v1/capability-plugins/${encodeURIComponent(qualifiedId)}/disable`,
-    "/v1/capability-plugins/catalog/install",
-    `/v1/capability-plugins/${encodeURIComponent(qualifiedId)}/approve`,
-    `/v1/capability-plugins/${encodeURIComponent(qualifiedId)}/upgrade`,
-    `/v1/capability-plugins/${encodeURIComponent(qualifiedId)}/rollback`,
-    `/v1/capability-plugins/${encodeURIComponent(qualifiedId)}/uninstall`,
+  const installPath = `${baseUrl}/v1/capability-plugins`;
+  const pluginPath = `${installPath}/publisher.example%2Ftext-tools`;
+  assert.deepEqual(requests, [
+    { url: `${installPath}/install`, method: "POST", body: { zipBase64: "data:application/zip;base64,AA==" } },
+    { url: `${pluginPath}/approve`, method: "POST", body: { digest: digestV1, permissions: ["hook.notice.show"] } },
+    { url: `${pluginPath}/enable`, method: "POST", body: { digest: digestV1 } },
+    { url: `${pluginPath}/disable`, method: "POST", body: {} },
+    { url: `${installPath}/catalog/install`, method: "POST", body: { qualifiedId } },
+    { url: `${pluginPath}/approve`, method: "POST",
+      body: { digest: digestV2, permissions: ["hook.notice.show", "hook.unit.attachments.read"] } },
+    { url: `${pluginPath}/upgrade`, method: "POST", body: { digest: digestV2 } },
+    { url: `${pluginPath}/rollback`, method: "POST", body: {} },
+    { url: `${pluginPath}/uninstall`, method: "POST", body: {} },
   ]);
-  assert.deepEqual(requests[5].body, {
-    digest: digestV2,
-    permissions: ["hook.notice.show", "hook.unit.attachments.read"],
-  });
-  assert.deepEqual(requests[6].body, { digest: digestV2 });
 });
 
 test("capability clients normalize absent list fields", async (context) => {
@@ -100,41 +98,4 @@ test("capability clients normalize absent list fields", async (context) => {
     configured: false,
     packages: [],
   });
-});
-
-test("capability lifecycle paths encode qualified identities and preserve exact grants", async (context) => {
-  const originalFetch = globalThis.fetch;
-  context.after(() => { globalThis.fetch = originalFetch; });
-  const requests: Array<{ url: string; body: unknown }> = [];
-  globalThis.fetch = async (input, init) => {
-    requests.push({
-      url: String(input),
-      body: init?.body ? JSON.parse(String(init.body)) : null,
-    });
-    return jsonResponse({
-      plugin: {
-        qualifiedId: "publisher.example/text-tools",
-        publisherId: "publisher.example",
-        packageId: "text-tools",
-        name: "Text Tools",
-        description: "",
-        enabledIntent: true,
-        status: "active",
-        runtimeFailures: { count: 0 },
-        requestedPermissions: [],
-        versions: [],
-      },
-    });
-  };
-
-  const qualifiedId = "publisher.example/text-tools";
-  const digest = "a".repeat(64);
-  const permissions = ["hook.notice.show", "hook.unit.attachments.write"];
-  await approveCapabilityPermissions("http://127.0.0.1:46321", qualifiedId, digest, permissions);
-  await enableCapability("http://127.0.0.1:46321", qualifiedId, digest);
-
-  assert.match(requests[0].url, /publisher\.example%2Ftext-tools\/approve$/);
-  assert.deepEqual(requests[0].body, { digest, permissions });
-  assert.match(requests[1].url, /publisher\.example%2Ftext-tools\/enable$/);
-  assert.deepEqual(requests[1].body, { digest });
 });

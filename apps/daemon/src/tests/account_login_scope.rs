@@ -26,15 +26,13 @@ fn account_login_http_denies_projection_devices_and_unauthenticated_callers() {
     assert_eq!(status, 200);
     assert_eq!(view["status"], "signed_out");
     assert_eq!(admin(port, "/v1/account/logout", json!({})).0, 200);
-    assert_eq!(
-        admin(
-            port,
-            "/v1/account/start",
-            json!({"origin":"https://platform.example", "deviceName":""})
-        )
-        .0,
-        400
+    let empty_name = admin(
+        port,
+        "/v1/account/start",
+        json!({"origin":"https://platform.example", "deviceName":""}),
     );
+    assert_eq!(empty_name.0, 400);
+    assert_eq!(error_code(&empty_name), "account_device_name_invalid");
     server.finish().unwrap();
 }
 

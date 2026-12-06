@@ -1,9 +1,9 @@
-    #[test]
-    fn error_art_preview_prefers_local_src_over_upstream_input() {
-        let root = test_root("error-art-local-preview");
-        let session = write_session(
-            &root,
-            r#"{
+#[test]
+fn error_art_preview_prefers_local_src_over_upstream_input() {
+    let root = test_root("error-art-local-preview");
+    let session = write_session(
+        &root,
+        r#"{
               "stickers": [
                 {
                   "id":"upstream",
@@ -30,45 +30,45 @@
                 }
               ]
             }"#,
-        );
-        let images = session.parent().expect("session parent").join("images");
-        fs::write(images.join("upstream-square.png"), b"upstream").expect("write upstream");
-        fs::write(images.join("failed-art-error.png"), b"art-error").expect("write art error");
-        let expected_art =
-            fs::canonicalize(images.join("failed-art-error.png")).expect("canonical art error");
+    );
+    let images = session.parent().expect("session parent").join("images");
+    fs::write(images.join("upstream-square.png"), b"upstream").expect("write upstream");
+    fs::write(images.join("failed-art-error.png"), b"art-error").expect("write art error");
+    let expected_art =
+        fs::canonicalize(images.join("failed-art-error.png")).expect("canonical art error");
 
-        let document = OtterCanvasDocument::read(&session).expect("normalize error art preview");
+    let document = OtterCanvasDocument::read(&session).expect("normalize error art preview");
 
-        assert_eq!(
+    assert_eq!(
             document.preview_path("failed-art"),
             Some(expected_art.as_path()),
             "when Otter stores a failed Art node's own local preview/error image, Loom must keep that preview instead of falling back to the upstream input image",
         );
-    }
+}
 
-    #[test]
-    fn error_art_preview_prefers_realistic_src_only_shape_over_upstream_input() {
-        let root = test_root("error-art-realistic-shape");
-        let session_dir = root.join("com.yamiyu.hook");
-        let image_dir = session_dir.join("images");
-        fs::create_dir_all(&image_dir).expect("create image dir");
-        let upstream_path = fs::canonicalize({
-            let path = image_dir.join("upstream.png");
-            fs::write(&path, b"upstream").expect("write upstream");
-            path
-        })
-        .expect("canonical upstream");
-        let failed_art_path = fs::canonicalize({
-            let path = image_dir.join("failed-art.png");
-            fs::write(&path, b"art-error").expect("write art error");
-            path
-        })
-        .expect("canonical art error");
+#[test]
+fn error_art_preview_prefers_realistic_src_only_shape_over_upstream_input() {
+    let root = test_root("error-art-realistic-shape");
+    let session_dir = root.join("com.yamiyu.hook");
+    let image_dir = session_dir.join("images");
+    fs::create_dir_all(&image_dir).expect("create image dir");
+    let upstream_path = fs::canonicalize({
+        let path = image_dir.join("upstream.png");
+        fs::write(&path, b"upstream").expect("write upstream");
+        path
+    })
+    .expect("canonical upstream");
+    let failed_art_path = fs::canonicalize({
+        let path = image_dir.join("failed-art.png");
+        fs::write(&path, b"art-error").expect("write art error");
+        path
+    })
+    .expect("canonical art error");
 
-        let session = write_session(
-            &root,
-            &format!(
-                r#"{{
+    let session = write_session(
+        &root,
+        &format!(
+            r#"{{
                   "workflowId":"otter-error-preview",
                   "stickers":[
                     {{
@@ -102,37 +102,37 @@
                     }}
                   ]
                 }}"#,
-                upstream_src = upstream_path.to_string_lossy().replace('\\', "\\\\"),
-                failed_art_src = failed_art_path.to_string_lossy().replace('\\', "\\\\"),
-            ),
-        );
+            upstream_src = upstream_path.to_string_lossy().replace('\\', "\\\\"),
+            failed_art_src = failed_art_path.to_string_lossy().replace('\\', "\\\\"),
+        ),
+    );
 
-        let document =
-            OtterCanvasDocument::read(&session).expect("normalize realistic error art preview");
-        let failed_art = document
-            .snapshot
-            .nodes
-            .iter()
-            .find(|node| node.id == "failed-art")
-            .expect("failed-art node");
+    let document =
+        OtterCanvasDocument::read(&session).expect("normalize realistic error art preview");
+    let failed_art = document
+        .snapshot
+        .nodes
+        .iter()
+        .find(|node| node.id == "failed-art")
+        .expect("failed-art node");
 
-        assert_eq!(failed_art.status, "error");
-        assert!(failed_art.minified);
-        assert_eq!(
+    assert_eq!(failed_art.status, "error");
+    assert!(failed_art.minified);
+    assert_eq!(
             document.preview_path("failed-art"),
             Some(failed_art_path.as_path()),
             "a realistic Otter Art-node shape that only carries local src must still keep its own failed preview instead of falling back to the upstream input image",
         );
-    }
+}
 
-    #[test]
-    fn sticker_preview_prefers_local_baked_preview_when_annotation_state_exists() {
-        let root = test_root("sticker-local-baked-preview");
-        let local_baked_preview = "data:image/png;base64,LOCAL_BAKED_PREVIEW";
-        let session = write_session(
-            &root,
-            &format!(
-                r##"{{
+#[test]
+fn sticker_preview_prefers_local_baked_preview_when_annotation_state_exists() {
+    let root = test_root("sticker-local-baked-preview");
+    let local_baked_preview = "data:image/png;base64,LOCAL_BAKED_PREVIEW";
+    let session = write_session(
+        &root,
+        &format!(
+            r##"{{
                   "stickers": [
                     {{
                       "id":"upstream",
@@ -170,30 +170,30 @@
                     }}
                   ]
                 }}"##
-            ),
-        );
-        let images = session.parent().expect("session parent").join("images");
-        fs::write(images.join("upstream-square.png"), b"upstream").expect("write upstream");
-        fs::write(images.join("target-rect.png"), b"target").expect("write target");
+        ),
+    );
+    let images = session.parent().expect("session parent").join("images");
+    fs::write(images.join("upstream-square.png"), b"upstream").expect("write upstream");
+    fs::write(images.join("target-rect.png"), b"target").expect("write target");
 
-        let document = OtterCanvasDocument::read(&session).expect("normalize local baked preview");
+    let document = OtterCanvasDocument::read(&session).expect("normalize local baked preview");
 
-        assert_eq!(
+    assert_eq!(
             document.preview_source("target"),
             Some(&OtterCanvasPreviewSource::DataUrl(local_baked_preview.to_owned())),
             "a sticker with persisted annotation state must prefer its own baked preview over the raw upstream image input",
         );
-    }
+}
 
-    #[test]
-    fn sticker_preview_prefers_local_baked_preview_through_detached_chain() {
-        let root = test_root("sticker-detached-chain-preview");
-        let baked_preview_b = "data:image/png;base64,LOCAL_B";
-        let baked_preview_c = "data:image/png;base64,LOCAL_C";
-        let session = write_session(
-            &root,
-            &format!(
-                r##"{{
+#[test]
+fn sticker_preview_prefers_local_baked_preview_through_detached_chain() {
+    let root = test_root("sticker-detached-chain-preview");
+    let baked_preview_b = "data:image/png;base64,LOCAL_B";
+    let baked_preview_c = "data:image/png;base64,LOCAL_C";
+    let session = write_session(
+        &root,
+        &format!(
+            r##"{{
                   "stickers": [
                     {{
                       "id":"a",
@@ -269,38 +269,37 @@
                     }}
                   ]
                 }}"##
-            ),
-        );
-        let images = session.parent().expect("session parent").join("images");
-        fs::write(images.join("a.png"), b"a").expect("write a");
-        fs::write(images.join("b.png"), b"b").expect("write b");
-        fs::write(images.join("c.png"), b"c").expect("write c");
+        ),
+    );
+    let images = session.parent().expect("session parent").join("images");
+    fs::write(images.join("a.png"), b"a").expect("write a");
+    fs::write(images.join("b.png"), b"b").expect("write b");
+    fs::write(images.join("c.png"), b"c").expect("write c");
 
-        let document =
-            OtterCanvasDocument::read(&session).expect("normalize detached chain preview");
+    let document = OtterCanvasDocument::read(&session).expect("normalize detached chain preview");
 
-        assert_eq!(
+    assert_eq!(
             document.preview_source("c"),
             Some(&OtterCanvasPreviewSource::DataUrl(baked_preview_c.to_owned())),
             "when a downstream sticker already carries its own baked propagated preview, Loom must not recurse all the way back to ancestor raw inputs",
         );
-    }
+}
 
-    #[test]
-    fn resolves_tauri_asset_url_previews_from_the_clipboard_cache_root() {
-        let root = test_root("asset-url-clipboard-cache");
-        let cache = root.join("com.yamiyu.hook").join("clipboard_cache");
-        fs::create_dir_all(&cache).expect("create clipboard cache");
-        let image_path = cache.join("Otter capture 1.png");
-        fs::write(&image_path, b"capture-bytes").expect("write cache image");
+#[test]
+fn resolves_tauri_asset_url_previews_from_the_clipboard_cache_root() {
+    let root = test_root("asset-url-clipboard-cache");
+    let cache = root.join("com.yamiyu.hook").join("clipboard_cache");
+    fs::create_dir_all(&cache).expect("create clipboard cache");
+    let image_path = cache.join("Otter capture 1.png");
+    fs::write(&image_path, b"capture-bytes").expect("write cache image");
 
-        // No filePath fallback: resolution must decode the URL, including the space.
-        let canonical_image = fs::canonicalize(&image_path).expect("canonicalize image");
-        let encoded = encode_asset_url_path(&canonical_image.to_string_lossy());
-        let session = write_session(
-            &root,
-            &format!(
-                r#"{{
+    // No filePath fallback: resolution must decode the URL, including the space.
+    let canonical_image = fs::canonicalize(&image_path).expect("canonicalize image");
+    let encoded = encode_asset_url_path(&canonical_image.to_string_lossy());
+    let session = write_session(
+        &root,
+        &format!(
+            r#"{{
                   "stickers": [
                     {{
                       "id":"capture",
@@ -311,119 +310,121 @@
                   ],
                   "links": []
                 }}"#,
-            ),
-        );
+        ),
+    );
 
-        let document = OtterCanvasDocument::read(&session).expect("normalize asset url preview");
-        let node = &document.snapshot.nodes[0];
+    let document = OtterCanvasDocument::read(&session).expect("normalize asset url preview");
+    let node = &document.snapshot.nodes[0];
 
-        assert!(
-            node.preview_available,
-            "asset-url preview from clipboard_cache should resolve"
-        );
-        assert!(node
-            .preview_url
-            .as_deref()
-            .expect("preview url")
-            .starts_with("/v1/hook-bridge/canvas/nodes/capture/preview?v="));
-        assert_eq!(
-            document.preview_path("capture"),
-            Some(canonical_image.as_path())
-        );
+    assert!(
+        node.preview_available,
+        "asset-url preview from clipboard_cache should resolve"
+    );
+    assert!(node
+        .preview_url
+        .as_deref()
+        .expect("preview url")
+        .starts_with("/v1/hook-bridge/canvas/nodes/capture/preview?v="));
+    assert_eq!(
+        document.preview_path("capture"),
+        Some(canonical_image.as_path())
+    );
+}
+
+#[test]
+fn data_url_limit_is_checked_from_encoded_length_before_decode() {
+    assert!(preview_data_url_is_within_limit_for(
+        "data:image/png;base64,AAAA",
+        3,
+    ));
+    assert!(!preview_data_url_is_within_limit_for(
+        "data:image/png;base64,AAAA",
+        2,
+    ));
+    assert!(preview_data_url_is_within_limit_for(
+        "data:image/png;base64,AAA=",
+        2,
+    ));
+    assert!(!preview_data_url_is_within_limit_for(
+        "data:image/png;base64,AAAAA",
+        20,
+    ));
+
+    let oversized_header = format!("data:image/{};base64,AA", "x".repeat(128));
+    assert!(!preview_data_url_is_within_limit_for(&oversized_header, 3,));
+}
+
+#[test]
+fn connected_image_input_index_preserves_first_image_edge_precedence() {
+    let links = vec![
+        OtterCanvasSessionLink {
+            from_unit_id: "text".to_owned(),
+            to_unit_id: "target".to_owned(),
+            to_port_id: Some("prompt".to_owned()),
+        },
+        OtterCanvasSessionLink {
+            from_unit_id: "first".to_owned(),
+            to_unit_id: "target".to_owned(),
+            to_port_id: Some("image".to_owned()),
+        },
+        OtterCanvasSessionLink {
+            from_unit_id: "second".to_owned(),
+            to_unit_id: "target".to_owned(),
+            to_port_id: Some("input_image".to_owned()),
+        },
+    ];
+
+    let index = connected_image_inputs(&links);
+
+    assert_eq!(index.get("target").copied(), Some("first"));
+}
+
+#[test]
+fn preview_chain_depth_is_bounded_without_poisoning_shallower_cache_entries() {
+    let mut raw_nodes = HashMap::new();
+    raw_nodes.insert(
+        "node-0".to_owned(),
+        serde_json::json!({
+            "id": "node-0",
+            "previewSrc": "data:image/png;base64,AAAA"
+        }),
+    );
+    let mut links = Vec::new();
+    for index in 1..=MAX_PREVIEW_CHAIN_DEPTH + 1 {
+        let node_id = format!("node-{index}");
+        raw_nodes.insert(node_id.clone(), serde_json::json!({ "id": node_id }));
+        links.push(OtterCanvasSessionLink {
+            from_unit_id: format!("node-{}", index - 1),
+            to_unit_id: format!("node-{index}"),
+            to_port_id: Some("image".to_owned()),
+        });
     }
+    let image_inputs = connected_image_inputs(&links);
+    let mut cache = HashMap::new();
 
-    #[test]
-    fn data_url_limit_is_checked_from_encoded_length_before_decode() {
-        assert!(preview_data_url_is_within_limit_for(
-            "data:image/png;base64,AAAA",
-            3,
-        ));
-        assert!(!preview_data_url_is_within_limit_for(
-            "data:image/png;base64,AAAA",
-            2,
-        ));
-        assert!(preview_data_url_is_within_limit_for(
-            "data:image/png;base64,AAA=",
-            2,
-        ));
-        assert!(!preview_data_url_is_within_limit_for(
-            "data:image/png;base64,AAAAA",
-            20,
-        ));
+    let limited = resolve_effective_preview_source(
+        &format!("node-{}", MAX_PREVIEW_CHAIN_DEPTH + 1),
+        &raw_nodes,
+        &image_inputs,
+        Path::new("."),
+        &[],
+        &mut cache,
+        &mut HashSet::new(),
+        0,
+    );
+    assert!(limited.source.is_none());
+    assert!(limited.depth_limited);
 
-        let oversized_header = format!("data:image/{};base64,AA", "x".repeat(128));
-        assert!(!preview_data_url_is_within_limit_for(
-            &oversized_header,
-            3,
-        ));
-    }
-
-    #[test]
-    fn connected_image_input_index_preserves_first_edge_precedence() {
-        let links = vec![
-            OtterCanvasSessionLink {
-                from_unit_id: "first".to_owned(),
-                to_unit_id: "target".to_owned(),
-                to_port_id: Some("image".to_owned()),
-            },
-            OtterCanvasSessionLink {
-                from_unit_id: "second".to_owned(),
-                to_unit_id: "target".to_owned(),
-                to_port_id: Some("input_image".to_owned()),
-            },
-        ];
-
-        let index = connected_image_inputs(&links);
-
-        assert_eq!(index.get("target").copied(), Some("first"));
-    }
-
-    #[test]
-    fn preview_chain_depth_is_bounded_without_poisoning_shallower_cache_entries() {
-        let mut raw_nodes = HashMap::new();
-        raw_nodes.insert(
-            "node-0".to_owned(),
-            serde_json::json!({
-                "id": "node-0",
-                "previewSrc": "data:image/png;base64,AAAA"
-            }),
-        );
-        let mut links = Vec::new();
-        for index in 1..=MAX_PREVIEW_CHAIN_DEPTH + 1 {
-            let node_id = format!("node-{index}");
-            raw_nodes.insert(node_id.clone(), serde_json::json!({ "id": node_id }));
-            links.push(OtterCanvasSessionLink {
-                from_unit_id: format!("node-{}", index - 1),
-                to_unit_id: format!("node-{index}"),
-                to_port_id: Some("image".to_owned()),
-            });
-        }
-        let image_inputs = connected_image_inputs(&links);
-        let mut cache = HashMap::new();
-
-        let limited = resolve_effective_preview_source(
-            &format!("node-{}", MAX_PREVIEW_CHAIN_DEPTH + 1),
-            &raw_nodes,
-            &image_inputs,
-            Path::new("."),
-            &[],
-            &mut cache,
-            &mut HashSet::new(),
-            0,
-        );
-        assert!(limited.source.is_none());
-        assert!(limited.depth_limited);
-
-        let within_limit = resolve_effective_preview_source(
-            &format!("node-{MAX_PREVIEW_CHAIN_DEPTH}"),
-            &raw_nodes,
-            &image_inputs,
-            Path::new("."),
-            &[],
-            &mut cache,
-            &mut HashSet::new(),
-            0,
-        );
-        assert!(within_limit.source.is_some());
-        assert!(!within_limit.depth_limited);
-    }
+    let within_limit = resolve_effective_preview_source(
+        &format!("node-{MAX_PREVIEW_CHAIN_DEPTH}"),
+        &raw_nodes,
+        &image_inputs,
+        Path::new("."),
+        &[],
+        &mut cache,
+        &mut HashSet::new(),
+        0,
+    );
+    assert!(within_limit.source.is_some());
+    assert!(!within_limit.depth_limited);
+}

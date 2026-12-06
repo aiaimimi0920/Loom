@@ -229,6 +229,11 @@ fn settings_persist_mcp_limits_and_global_art_update_policy() {
     assert_eq!(saved_settings.mcp.request_timeout_seconds, 120);
     assert_eq!(saved_settings.mcp.memory_limit_bytes, 1024 * 1024 * 1024);
     assert_eq!(saved_settings.network.loom.mode, "disabled");
+    let reopened = LoomSettingsStore::new(root.join("settings.json"));
+    assert_eq!(
+        serde_json::to_value(&reopened.settings).unwrap(),
+        serde_json::to_value(&saved_settings).unwrap()
+    );
     assert_eq!(
         parse_runtime_log_level(&saved_settings.system.loom_log_level),
         RuntimeLogLevel::Error
@@ -299,7 +304,11 @@ fn art_store_latest_requests_resolve_to_a_cataloged_exact_version() {
         "1.0.0"
     );
     assert!(resolve_art_store_package_version(Some(&catalog), "missing", None).is_err());
-    assert!(resolve_art_store_package_version(None, "canonical-art", Some("latest")).is_err());
+    assert_eq!(
+        resolve_art_store_package_version(Some(&catalog), "canonical-art", Some("latest"))
+            .unwrap_err(),
+        "store package `canonical-art` target version is invalid"
+    );
 }
 
 #[test]
@@ -363,7 +372,7 @@ fn otter_receives_full_settings_after_settings_or_shortcut_updates() {
         register_otter_bridge_subscription(&hub, vec![HOOK_EVENT_SETTINGS_UPDATED.to_owned()]);
 
     let mut settings = LoomSettings::default();
-    settings.general.theme = "dark".to_owned();
+    settings.general.theme = "light".to_owned();
     let body = serde_json::to_string(&settings).expect("settings body");
     put_settings(&body, &settings_store, &hook_bridge).expect("save settings");
     let settings_event: Value = serde_json::from_str(
@@ -374,7 +383,7 @@ fn otter_receives_full_settings_after_settings_or_shortcut_updates() {
     assert_eq!(settings_event["method"], HOOK_EVENT_SETTINGS_UPDATED);
     assert_eq!(
         settings_event["params"]["settings"]["general"]["theme"],
-        "dark"
+        "light"
     );
 
     let shortcut = LoomShortcutConfig {
@@ -395,13 +404,14 @@ fn otter_receives_full_settings_after_settings_or_shortcut_updates() {
             .expect("shortcut settings event"),
     )
     .expect("shortcut settings json");
+    assert_eq!(shortcut_event["method"], HOOK_EVENT_SETTINGS_UPDATED);
     assert_eq!(
         shortcut_event["params"]["settings"]["shortcuts"]["capture"]["keys"],
         "Alt+9 / F8"
     );
     assert_eq!(
         shortcut_event["params"]["settings"]["general"]["theme"],
-        "dark"
+        "light"
     );
 
     fs::remove_dir_all(root).expect("cleanup");

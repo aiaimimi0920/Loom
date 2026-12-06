@@ -309,7 +309,7 @@ mod tests {
 
         // A JPEG is identified from its magic bytes, which is all the pass-through needs — this crate
         // is built with the PNG decoder only, so the old re-encoding path could not read one at all.
-        let jpeg_path = root.join("photo.jpg");
+        let jpeg_path = root.join("photo.png");
         let jpeg_bytes = [
             0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01, 0x01, 0x00,
             0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xD9,
@@ -320,6 +320,10 @@ mod tests {
         assert_eq!(jpeg.mime_type, "image/jpeg");
         assert!(!jpeg.re_encoded);
         assert!(jpeg.data_url.starts_with("data:image/jpeg;base64,"));
+        assert_eq!(
+            decode_data_url_bytes(&jpeg.data_url).expect("decode jpeg payload"),
+            jpeg_bytes,
+        );
         fs::remove_dir_all(root).expect("cleanup fixture");
     }
 
@@ -328,7 +332,7 @@ mod tests {
         let error = decode_image_base64_to_rgba8("data:image/png;base64,not-valid")
             .expect_err("invalid base64 fails");
 
-        assert!(error.to_string().contains("decode"));
+        assert!(matches!(error, ImageIoError::Decode(_)));
     }
 
     #[test]
@@ -349,10 +353,12 @@ mod tests {
     }
 
     #[test]
-    fn a_kilobyte_scale_payload_reads_as_a_base64_image() {
-        let payload = BASE64.encode(vec![0x5Au8; 4096]);
-
-        assert!(looks_like_base64_image_payload(&payload));
+    fn unlabelled_base64_heuristic_requires_the_minimum_encoded_length() {
+        let minimum = MIN_UNLABELLED_BASE64_IMAGE_LENGTH;
+        assert!(!looks_like_base64_image_payload(
+            &"Wlpa".repeat((minimum - 4) / 4)
+        ));
+        assert!(looks_like_base64_image_payload(&"Wlpa".repeat(minimum / 4)));
     }
 
     #[test]

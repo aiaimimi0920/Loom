@@ -17,11 +17,14 @@ fn declared_dependency_must_match_the_mcp_package_and_version() {
     )
     .unwrap();
 
-    assert!(
-        validate_declared_dependency(&config, &ArtDependencies::default())
+    for missing in [
+        ArtDependencies::default(),
+        declared_dependency("neuro.official/other", "=2.9.0"),
+    ] {
+        assert!(validate_declared_dependency(&config, &missing)
             .unwrap_err()
-            .contains("found 0")
-    );
+            .contains("found 0"));
+    }
     assert!(validate_declared_dependency(
         &config,
         &declared_dependency("neuro.official/stock-api", "=2.9.1")
@@ -69,7 +72,7 @@ fn undecidable_requirements_are_left_to_the_authoritative_checker() {
 }
 
 #[test]
-fn resolved_version_outside_the_declared_range_is_rejected() {
+fn resolved_server_must_match_the_declared_identity_and_version_range() {
     let mut config = multi_call_config();
     config.server_id = "fixture".to_owned();
     config.package_id = "publisher.test/fixture".to_owned();
@@ -78,6 +81,17 @@ fn resolved_version_outside_the_declared_range_is_rejected() {
     let mut resolved = resolved_server();
     resolved.version = "0.1.9".to_owned();
     validate_resolved_server(&config, &resolved).unwrap();
+
+    let expected = std::mem::replace(&mut resolved.id, "other-server".to_owned());
+    assert!(validate_resolved_server(&config, &resolved)
+        .unwrap_err()
+        .contains("resolved MCP server `other-server` does not match"));
+    resolved.id = expected;
+    let expected = std::mem::replace(&mut resolved.package_id, "publisher.test/other".to_owned());
+    assert!(validate_resolved_server(&config, &resolved)
+        .unwrap_err()
+        .contains("resolved MCP package `publisher.test/other` does not match"));
+    resolved.package_id = expected;
 
     resolved.version = "0.2.0".to_owned();
     let error = validate_resolved_server(&config, &resolved).unwrap_err();

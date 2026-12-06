@@ -202,5 +202,12 @@ fn an_expiry_tick_writes_only_when_something_expired() {
         "an expiry that changed the document must be written"
     );
     assert!(store.pending_confirmations().is_empty());
+    drop(store);
+    let reopened = SurfaceInstanceStore::new(&path).expect("reopen after expiry");
+    assert!(reopened.pending_confirmations().is_empty());
+    assert_eq!(
+        reopened.event_ack(&record.descriptor.instance_id, &event.event_id),
+        Some(expired[0].clone())
+    );
     let _ = fs::remove_dir_all(path.parent().expect("parent"));
 }

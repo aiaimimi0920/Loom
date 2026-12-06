@@ -183,7 +183,7 @@ fn plugin_trust_routes_add_list_and_revoke_publishers() {
 }
 
 #[test]
-fn plugin_credential_routes_never_return_secret_values() {
+fn plugin_credential_save_and_list_hide_secrets_but_reveal_returns_one() {
     let root = unique_temp_dir("plugin-credential-routes");
     let body = serde_json::to_string(&json!({
         "name": "api_key",

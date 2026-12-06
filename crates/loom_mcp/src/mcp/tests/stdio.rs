@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-pub(super) fn stdio_client_initializes_and_lists_tools_against_fixture_server() {
+fn stdio_client_initializes_lists_and_calls_fixture_tools() {
     let _guard = ProcessConfigTestGuard::capture();
     let config = current_test_binary_fixture_config();
     let mut client = StdioMcpClient::spawn(&config).expect("spawn fixture MCP server");
@@ -15,6 +15,11 @@ pub(super) fn stdio_client_initializes_and_lists_tools_against_fixture_server() 
     assert_eq!(init["serverInfo"]["version"], "0.1.0");
     assert_eq!(tools["tools"][0]["name"], "echo");
     assert_eq!(tools["tools"][0]["description"], "Echo arguments");
+    let result = client
+        .call_tool("echo", serde_json::json!({ "text": "hello loom" }))
+        .expect("call echo tool");
+    assert_eq!(result["content"][0]["type"], "text");
+    assert_eq!(result["content"][0]["text"], "hello loom");
 }
 
 #[test]
@@ -28,7 +33,13 @@ fn stdio_tool_discovery_follows_opaque_cursors_and_preserves_catalog_metadata() 
         .unwrap();
     assert_eq!(
         result,
-        serde_json::json!({"tools":[{"name":"later","inputSchema":{"type":"object"}}],"_meta":{"fixture":true}})
+        serde_json::json!({
+            "tools": [
+                {"name": "first", "description": "First page"},
+                {"name": "later", "inputSchema": {"type": "object"}}
+            ],
+            "_meta": {"fixture": true}
+        })
     );
     client.close().unwrap();
 }
@@ -69,20 +80,6 @@ pub(super) fn stdio_initialize_reports_bounded_no_common_revision_error() {
     assert!(message.len() < 1024);
 }
 
-#[test]
-pub(super) fn stdio_client_calls_fixture_tool_and_returns_structured_content() {
-    let _guard = ProcessConfigTestGuard::capture();
-    let config = current_test_binary_fixture_config();
-    let mut client = StdioMcpClient::spawn(&config).expect("spawn fixture MCP server");
-
-    client.initialize().expect("initialize MCP fixture");
-    let result = client
-        .call_tool("echo", serde_json::json!({ "text": "hello loom" }))
-        .expect("call echo tool");
-
-    assert_eq!(result["content"][0]["type"], "text");
-    assert_eq!(result["content"][0]["text"], "hello loom");
-}
 #[test]
 pub(super) fn stdio_client_times_out_and_terminates_hung_server() {
     let _guard = ProcessConfigTestGuard::capture();

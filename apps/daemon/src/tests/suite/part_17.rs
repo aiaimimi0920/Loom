@@ -322,9 +322,10 @@ fn daemon_otter_bridge_accepts_versioned_surface_subscriptions() {
         .expect("send Surface subscribe");
     let response = read_otter_bridge_json(&mut subscriber);
     assert_eq!(response["status"], "succeeded");
+    assert_eq!(response["requestId"], "subscribe-surface");
     assert_eq!(
-        response["data"]["events"][0],
-        loom_protocol::SURFACE_EVENT_SNAPSHOT
+        response["data"]["events"],
+        json!(loom_protocol::SURFACE_EVENT_METHODS)
     );
 
     drop(subscriber);

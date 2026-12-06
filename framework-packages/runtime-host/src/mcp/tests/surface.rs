@@ -64,32 +64,47 @@ fn surface_action_binding_cannot_target_a_disabled_parameter() {
 }
 
 #[test]
-fn surface_binding_distinguishes_null_from_a_missing_path() {
+fn surface_binding_falls_back_only_when_the_first_path_is_missing() {
+    let argument_names = [
+        "nullValue",
+        "falseValue",
+        "zeroValue",
+        "emptyValue",
+        "missing",
+    ];
+    let action = McpSurfaceActionConfig {
+        arguments: argument_names
+            .into_iter()
+            .map(|name| {
+                (
+                    name.to_owned(),
+                    McpArgumentBinding {
+                        from: vec![format!("payload.{name}"), "authoritativeState.value".into()],
+                    },
+                )
+            })
+            .collect(),
+        ..Default::default()
+    };
     let invocation = json!({
         "payload": {
             "nullValue": null,
             "falseValue": false,
             "zeroValue": 0,
             "emptyValue": ""
-        }
+        },
+        "authoritativeState": {"value": "fallback"}
     });
     assert_eq!(
-        value_at_binding_path(&invocation, "payload.nullValue"),
-        Some(&Value::Null)
+        Value::Object(resolve_surface_argument_bindings(&action, &invocation).unwrap()),
+        json!({
+            "nullValue": null,
+            "falseValue": false,
+            "zeroValue": 0,
+            "emptyValue": "",
+            "missing": "fallback"
+        })
     );
-    assert_eq!(
-        value_at_binding_path(&invocation, "payload.falseValue"),
-        Some(&json!(false))
-    );
-    assert_eq!(
-        value_at_binding_path(&invocation, "payload.zeroValue"),
-        Some(&json!(0))
-    );
-    assert_eq!(
-        value_at_binding_path(&invocation, "payload.emptyValue"),
-        Some(&json!(""))
-    );
-    assert_eq!(value_at_binding_path(&invocation, "payload.missing"), None);
 }
 
 #[test]

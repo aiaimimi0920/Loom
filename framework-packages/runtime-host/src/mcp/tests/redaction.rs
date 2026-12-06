@@ -45,9 +45,12 @@ fn successful_nested_results_redact_raw_url_and_base64_credentials() {
 
     redactor.redact_value(&mut value);
 
-    let encoded = value.to_string();
-    assert!(!encoded.contains("secret value/+"));
-    assert!(!encoded.contains("secret%20value%2F%2B"));
-    assert!(!encoded.contains(&BASE64.encode(b"secret value/+")));
-    assert_eq!(value["ordinary"], "secret value differs");
+    assert_eq!(
+        value,
+        json!({
+            "raw": "echo [REDACTED]",
+            "nested": ["[REDACTED]", "[REDACTED]", "[REDACTED]"],
+            "ordinary": "secret value differs"
+        })
+    );
 }

@@ -17,7 +17,10 @@ fn stopping_an_inactive_bridge_preserves_unrelated_art_request() {
     clear_otter_canvas_runtime_state(Some(&other_images));
     drop(runtime);
     fs::remove_dir_all(root).unwrap();
-    assert!(!was_cancelled, "an inactive bridge cancelled another runtime's Art request");
+    assert!(
+        !was_cancelled,
+        "an inactive bridge cancelled another runtime's Art request"
+    );
 }
 
 #[test]
@@ -127,7 +130,7 @@ fn local_bridge_rotates_identity_revokes_discovery_and_excludes_status_secrets()
 }
 
 #[test]
-fn local_bridge_manifest_failure_never_leaves_a_started_listener() {
+fn local_bridge_manifest_failure_does_not_publish_worker_state() {
     let _guard = lock_ignoring_poison(&ENV_LOCK);
     let root = unique_temp_dir("local-bridge-publication-failure");
     let runtime = test_daemon_runtime_from_config(&root, DaemonConfig::localhost(0));
@@ -209,27 +212,47 @@ fn local_bridge_daemon_shutdown_revokes_identity_and_joins_connections() {
     // Keep failure cleanup deterministic even when testing an unfixed daemon.
     stop_test_otter_bridge(&runtime);
     assert!(revoked, "daemon shutdown retained bridge discovery");
-    assert!(reconnect.is_err(), "daemon shutdown retained bridge listener");
+    assert!(
+        reconnect.is_err(),
+        "daemon shutdown retained bridge listener"
+    );
     drop(runtime);
     fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn local_bridge_stop_interrupts_authenticated_fragment_trickle() {
-    use tungstenite::protocol::frame::{coding::{Data, OpCode}, Frame};
+    use tungstenite::protocol::frame::{
+        coding::{Data, OpCode},
+        Frame,
+    };
     let _guard = lock_ignoring_poison(&ENV_LOCK);
     let root = unique_temp_dir("local-bridge-stop-trickle");
     let runtime = test_daemon_runtime_from_config(&root, DaemonConfig::localhost(0));
     start_test_otter_bridge(&runtime, r#"{"port":0}"#);
-    let mut socket = loom_local_channel::connect(&test_bridge_discovery(&root), Duration::from_secs(2)).unwrap();
+    let mut socket =
+        loom_local_channel::connect(&test_bridge_discovery(&root), Duration::from_secs(2)).unwrap();
     let (ready_tx, ready_rx) = mpsc::channel();
     let sender = thread::spawn(move || {
         for index in 0..100 {
-            let opcode = if index == 0 { Data::Text } else { Data::Continue };
-            if socket.send(tungstenite::Message::Frame(Frame::message(vec![b'x'], OpCode::Data(opcode), false))).is_err() {
+            let opcode = if index == 0 {
+                Data::Text
+            } else {
+                Data::Continue
+            };
+            if socket
+                .send(tungstenite::Message::Frame(Frame::message(
+                    vec![b'x'],
+                    OpCode::Data(opcode),
+                    false,
+                )))
+                .is_err()
+            {
                 break;
             }
-            if index == 0 { let _ = ready_tx.send(()); }
+            if index == 0 {
+                let _ = ready_tx.send(());
+            }
             thread::sleep(Duration::from_millis(20));
         }
     });
@@ -241,7 +264,10 @@ fn local_bridge_stop_interrupts_authenticated_fragment_trickle() {
     sender.join().unwrap();
     drop(runtime);
     fs::remove_dir_all(root).unwrap();
-    assert!(elapsed < Duration::from_secs(1), "stop waited for peer fragments: {elapsed:?}");
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "stop waited for peer fragments: {elapsed:?}"
+    );
 }
 
 #[test]
@@ -253,7 +279,14 @@ fn local_bridge_stop_publication_failure_still_closes_listener() {
     let discovery = test_bridge_discovery(&root);
     let blocked = root.join("directory-not-manifest");
     fs::create_dir(&blocked).unwrap();
-    runtime.hook_bridge.lock().unwrap().discovery.as_mut().unwrap().path = blocked;
+    runtime
+        .hook_bridge
+        .lock()
+        .unwrap()
+        .discovery
+        .as_mut()
+        .unwrap()
+        .path = blocked;
     assert!(stop_otter_bridge(&runtime.hook_bridge, &runtime.shared_images).is_err());
     assert!(runtime.hook_bridge.lock().unwrap().worker.is_none());
     assert!(runtime.hook_bridge.lock().unwrap().port.is_none());

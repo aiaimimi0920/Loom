@@ -57,7 +57,7 @@ fn local_art_trigger_lifecycle_preserves_deadlines_and_reclaims_expired_payload(
     }
 }
 #[test]
-fn local_art_trigger_lifecycle_disconnect_stop_and_close_reject_late_ack() {
+fn local_art_trigger_lifecycle_disconnect_and_close_reject_late_ack() {
     let t = TriggerFixture::new();
     t.ready();
     let id = t.send(t.op("claim")).1["deliveryId"].clone();
@@ -80,8 +80,6 @@ fn local_art_trigger_lifecycle_disconnect_stop_and_close_reject_late_ack() {
         .unwrap();
     assert_eq!(t.send(t.op("claim")).0, 409);
     assert_eq!(t.ack(&id, "no_result").0, 409);
-    assert_eq!(t.send(t.op("stop")).0, 200);
-    assert_eq!(t.ack(&id, "no_result").0, 409);
     let mut close = phase_seven_close_envelope(ART_TRIGGER_SESSION, 4);
     if let LiveControlMessage::SessionEnd(end) = &mut close.message {
         end.ended_by_device_id = t.source.clone();
@@ -90,6 +88,27 @@ fn local_art_trigger_lifecycle_disconnect_stop_and_close_reject_late_ack() {
     assert_eq!(t.send(t.op("inspect")).0, 404);
     let state = t.f.live_sessions.lock_state().unwrap();
     assert!(state[ART_TRIGGER_SESSION].local_art_triggers.0.is_empty());
+}
+
+#[test]
+fn local_art_trigger_stop_invalidates_an_active_claim_and_prevents_rearm() {
+    let t = TriggerFixture::new();
+    t.ready();
+    let (status, claim) = t.send(t.op("claim"));
+    assert_eq!(status, 200, "{claim}");
+    assert!(claim["delivery"].is_object());
+    let id = claim["deliveryId"].as_str().expect("active delivery ID");
+    assert_eq!(t.inspect()["status"], "claimed");
+
+    let (status, stopped) = t.send(t.op("stop"));
+    assert_eq!(status, 200, "{stopped}");
+    assert_eq!(stopped["status"], "stopped");
+    assert_eq!(stopped["reason"], "user_stopped");
+    assert_eq!(t.ack(&json!(id), "no_result").0, 409);
+    t.observe(3, 0.);
+    t.observe(4, 100.);
+    assert_eq!(t.inspect()["status"], "stopped");
+    assert_eq!(t.send(t.op("claim")).0, 409);
 }
 #[test]
 fn local_art_trigger_lifecycle_uses_original_source_freshness_confidence_and_stability() {

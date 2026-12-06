@@ -182,20 +182,24 @@ fn persisted_cache_settings_ignore_oversized_files() {
     let previous_loom = std::env::var("LOOM_CONTROL_PLANE_ROOT").ok();
     std::env::set_var("HOOK_APPDATA_DIR", &root);
     std::env::set_var("LOOM_CONTROL_PLANE_ROOT", &root);
-    fs::write(
-        root.join("app-settings.json"),
-        vec![b' '; MAX_SETTINGS_FILE_BYTES as usize + 1],
-    )
-    .expect("write oversized Otter settings");
+    let otter_settings = root.join("app-settings.json");
     let loom_settings = root.join("settings").join("settings.json");
     fs::create_dir_all(loom_settings.parent().expect("settings parent"))
         .expect("create settings dir");
-    fs::write(
-        &loom_settings,
-        vec![b' '; MAX_SETTINGS_FILE_BYTES as usize + 1],
-    )
-    .expect("write oversized Loom settings");
+    let mut otter_json = br#"{"cache":{"recycleBinMaxEntries":50,"recycleBinRetentionDays":30,"tempCacheMaxBytes":0,"tempCacheRetentionDays":0}}"#.to_vec();
+    let mut loom_json = br#"{"general":{"minimize_to_tray":true},"loom_cache":{"art_cache_max_bytes":0,"art_cache_retention_days":30,"framework_temp_retention_days":3}}"#.to_vec();
+    otter_json.resize(MAX_SETTINGS_FILE_BYTES as usize, b' ');
+    loom_json.resize(MAX_SETTINGS_FILE_BYTES as usize, b' ');
+    fs::write(&otter_settings, &otter_json).expect("write valid Otter settings at the limit");
+    fs::write(&loom_settings, &loom_json).expect("write valid Loom settings at the limit");
+    assert!(read_otter_persisted_cache_settings().is_some());
+    assert!(read_loom_persisted_cache_settings().is_some());
+    assert!(read_loom_persisted_general_settings().is_some());
 
+    otter_json.push(b' ');
+    loom_json.push(b' ');
+    fs::write(&otter_settings, otter_json).expect("write oversized valid Otter settings");
+    fs::write(&loom_settings, loom_json).expect("write oversized valid Loom settings");
     assert_eq!(read_otter_persisted_cache_settings(), None);
     assert_eq!(read_loom_persisted_cache_settings(), None);
     assert_eq!(read_loom_persisted_general_settings(), None);
@@ -212,7 +216,8 @@ fn destructive_cache_validation_rejects_relative_and_protected_roots() {
         validate_destructive_cache_root(&std::env::temp_dir().join("child").join("..")).is_err()
     );
     let protected = std::env::temp_dir();
-    let error = clear_directory_contents(&protected).expect_err("temp root must be protected");
+    let error =
+        validate_destructive_cache_root(&protected).expect_err("temp root must be protected");
     assert!(error.contains("Refusing to clean"), "{error}");
 
     let root = unique_temp_dir("cache-file-root");
@@ -283,10 +288,20 @@ fn loom_cache_snapshot_and_clear_preserve_installed_art_and_workflow_data() {
     assert!(art_version.join("manifest.json").is_file());
     assert!(workflow.is_file());
 
-    fs::write(art_cache.join("old.bin"), vec![3_u8; 4]).expect("write first cache file");
-    fs::write(art_cache.join("new.bin"), vec![4_u8; 4]).expect("write second cache file");
+    let old = art_cache.join("old.bin");
+    let new = art_cache.join("new.bin");
+    fs::write(&old, [3_u8; 4]).expect("write old cache file");
+    fs::write(&new, [4_u8; 4]).expect("write new cache file");
+    let new_modified = fs::metadata(&new).unwrap().modified().unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&old)
+        .expect("open old cache file")
+        .set_modified(new_modified - Duration::from_secs(60))
+        .expect("set old cache modification time");
     prune_cache_roots(std::slice::from_ref(&art_cache), 5, 0).expect("enforce Art cache limit");
-    assert!(directory_usage(&art_cache).expect("read pruned cache").0 <= 5);
+    assert!(!old.exists());
+    assert_eq!(fs::read(new).expect("keep newer cache file"), [4_u8; 4]);
     assert!(art_version.join("manifest.json").is_file());
 
     for source in [

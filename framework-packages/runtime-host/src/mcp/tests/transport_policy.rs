@@ -82,31 +82,56 @@ fn stdio_command_art_dir_expansion_is_absolute_and_anchored() {
 }
 
 #[test]
-fn remote_destinations_do_not_expand_local_path_placeholders() {
+fn remote_execution_rejects_local_path_templates_arguments_and_environment() {
+    let dir = ManifestFixtureDir::create();
+    fs::write(
+        dir.0.join("manifest.json"),
+        json!({
+            "metadata": {
+                "dependencies": {
+                    "mcpServers": [{"id": "publisher.test/fixture", "version": "=1.0.0"}]
+                },
+                "mcp": {
+                    "serverId": "fixture",
+                    "packageId": "publisher.test/fixture",
+                    "version": "=1.0.0",
+                    "toolName": "echo",
+                    "arguments": {}
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
     let mut request = request();
-    request.art_dir = if cfg!(windows) {
-        PathBuf::from(r"C:\private\art")
-    } else {
-        PathBuf::from("/private/art")
-    };
+    request.art_dir = dir.0.clone();
     let mut config = resolved_server();
     config.transport = "streamable-http".to_owned();
     config.command.clear();
-    config.url = "https://example.test/{artDir}/mcp".to_owned();
-    config.args = vec!["{tempDir}/secret".to_owned()];
-    request.context.mcp_server = Some(config);
+    config.credential_env.clear();
+    config.url = "https://127.0.0.1:1/{artDir}/mcp".to_owned();
+    request.context.mcp_server = Some(config.clone());
+    let error = execute(&request, &dir.0).unwrap_err();
+    assert!(error.contains("template"), "{error}");
+    assert!(!error.contains(&*dir.0.to_string_lossy()));
 
-    let resolved = request.context.mcp_server.as_ref().unwrap();
-    assert_eq!(resolved.url, "https://example.test/{artDir}/mcp");
+    config.url = "https://127.0.0.1:1/mcp".to_owned();
+    config.args = vec!["{tempDir}/unused".to_owned()];
+    request.context.mcp_server = Some(config.clone());
+    let error = execute(&request, &dir.0).unwrap_err();
     assert!(
-        McpServerConfig::remote("remote", "Remote", resolved.url.clone())
-            .validate()
-            .unwrap_err()
-            .to_string()
-            .contains("template")
+        error.contains("must not declare process arguments"),
+        "{error}"
     );
-    assert!(!resolved
-        .url
-        .contains(request.art_dir.to_string_lossy().as_ref()));
-    assert_eq!(resolved.args, vec!["{tempDir}/secret"]);
+
+    config.args.clear();
+    config
+        .env
+        .insert("LOOM_TEST_VALUE".into(), "fixture".into());
+    request.context.mcp_server = Some(config);
+    let error = execute(&request, &dir.0).unwrap_err();
+    assert!(
+        error.contains("must not declare process environment"),
+        "{error}"
+    );
 }

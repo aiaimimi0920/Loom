@@ -52,18 +52,16 @@ fn public_pairing_returns_only_submitted_identity_receipt() {
             2,
             "public receipt must not carry registry metadata"
         );
-        let entries = receipt["pending"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .chain(receipt["devices"].as_array().unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            entries.len(),
-            1,
-            "public registration must not enumerate peers"
-        );
-        let entry = entries[0];
+        let (bucket, other_bucket, approval) = if matches!(state, "new" | "pending") {
+            ("pending", "devices", "pending")
+        } else {
+            ("devices", "pending", "approved")
+        };
+        let [entry] = receipt[bucket].as_array().unwrap().as_slice() else {
+            panic!("public registration must return exactly the submitted identity");
+        };
+        assert!(receipt[other_bucket].as_array().unwrap().is_empty());
+        assert_eq!(entry["approval"], approval);
         let mut fields = entry
             .as_object()
             .unwrap()

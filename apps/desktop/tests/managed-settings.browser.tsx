@@ -30,6 +30,12 @@ async function read(app: string) {
   return response.json();
 }
 function check(ok: boolean, reason: string) { if (!ok) throw Error(reason); }
+function canonicalJson(value: unknown) {
+  return JSON.stringify(value, (_key, item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
+    return Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]));
+  });
+}
 async function tea() {
   const first = await page("tea"), stale = await page("tea");
   const realFetch = first.win.fetch.bind(first.win);
@@ -69,7 +75,7 @@ async function voice(app: "hook" | "talk") {
   initial.config.trigger.toggle_shortcut = "Ctrl+Alt+9";
   initial.config.provider.mock_transcript = transcript;
   check(latest.document.revision === 2 && ui.revision() === 2
-    && JSON.stringify(latest.config) === JSON.stringify(initial.config), `${app} save changed unrelated configuration`);
+    && canonicalJson(latest.config) === canonicalJson(initial.config), `${app} save changed unrelated configuration`);
   const reopened = await page(app);
   check(reopened.field("provider.mock_transcript").value === transcript
     && reopened.field("provider.endpoint").value === "", `${app} did not round-trip text and null fields`);

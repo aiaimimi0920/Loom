@@ -157,41 +157,62 @@ mod tests {
 
         assert_eq!(document.revision, 1);
         assert!(created);
-        assert!(root.join("tea.json").exists());
-        let (reread, reread_created) = store
+        assert_eq!(
+            document.config,
+            json!({
+                "notifications_enabled": true,
+                "human_ticket_default_approval_policy": "human_before_execute",
+                "hook_ticket_default_approval_policy": "plan_only"
+            })
+        );
+        let (reread, reread_created) = FileDocumentStore::new(&root)
             .read_or_create(ManagedAppId::Tea, &registry)
             .expect("read Tea document");
-        assert_eq!(reread.revision, 1);
         assert!(!reread_created);
+        assert_eq!(reread, document);
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn write_validated_rejects_stale_revision() {
+    fn write_validated_persists_normalized_config_and_rejects_stale_edits() {
         let root =
             std::env::temp_dir().join(format!("loom-config-conflict-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let store = FileDocumentStore::new(&root);
         let registry = built_in_registry();
-        let (_document, created) = store
+        let (document, created) = store
             .read_or_create(ManagedAppId::Tea, &registry)
             .expect("create");
         assert!(created);
 
+        let mut changed = document.config.clone();
+        changed["notifications_enabled"] = json!(false);
+        changed["ignored_fixture_field"] = json!("not persisted by Tea adapter");
+        let written = store
+            .write_validated(ManagedAppId::Tea, document.revision, changed, &registry)
+            .expect("write valid config");
+        let mut expected = document.config.clone();
+        expected["notifications_enabled"] = json!(false);
+        assert_eq!(written.config, expected);
+        assert_eq!(written.revision, document.revision + 1);
+        let path = root.join("tea.json");
+        let persisted = std::fs::read(&path).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<ManagedConfigDocument>(&persisted).unwrap(),
+            written
+        );
+
         let error = store
             .write_validated(
                 ManagedAppId::Tea,
-                99,
-                json!({
-                    "notifications_enabled": false,
-                    "human_ticket_default_approval_policy": "human_before_execute",
-                    "hook_ticket_default_approval_policy": "plan_only"
-                }),
+                document.revision,
+                document.config,
                 &registry,
             )
             .expect_err("stale write fails");
 
         assert_eq!(error.code(), ManagedConfigErrorCode::RevisionConflict);
+        assert_eq!(std::fs::read(path).unwrap(), persisted);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

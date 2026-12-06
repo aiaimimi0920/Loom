@@ -135,7 +135,11 @@ fn reconcile_clears_stale_persisted_edges_when_live_chrome_layer_reports_no_link
     };
 
     let reconciled = OtterCanvasDocument::reconcile_with_live_windows(Some(&base), &probe).unwrap();
+    assert_eq!(base.snapshot.edges[0].id, "stale-link");
     assert!(reconciled.snapshot.edges.is_empty());
+    let mut ids: Vec<_> = reconciled.snapshot.nodes.iter().map(|node| node.id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["pin-a", "pin-b"]);
     assert!(reconciled
         .snapshot
         .nodes

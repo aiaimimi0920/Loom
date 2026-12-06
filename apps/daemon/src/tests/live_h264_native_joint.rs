@@ -64,17 +64,17 @@ fn h264_native_joint(reconnect: bool, control_reconnect: bool, source_reconnect:
     .unwrap();
     let spawn = |test: &str, variable: &str, input: &PathBuf, prefix: &str| {
         let mut command = Command::new(&executable);
-        if wgc {
-            command.env("OTTER_LIVE_WGC_JOINT", "1");
-        }
-        if reconnect {
-            command.env("OTTER_LIVE_MEDIA_RECOVERY_JOINT", "1");
-        }
-        if control_reconnect {
-            command.env("OTTER_LIVE_CONTROL_RECOVERY_JOINT", "1");
-        }
-        if source_reconnect {
-            command.env("OTTER_LIVE_SOURCE_RECOVERY_JOINT", "1");
+        for (mode, enabled) in [
+            ("OTTER_LIVE_WGC_JOINT", wgc),
+            ("OTTER_LIVE_MEDIA_RECOVERY_JOINT", reconnect),
+            ("OTTER_LIVE_CONTROL_RECOVERY_JOINT", control_reconnect),
+            ("OTTER_LIVE_SOURCE_RECOVERY_JOINT", source_reconnect),
+        ] {
+            if enabled {
+                command.env(mode, "1");
+            } else {
+                command.env_remove(mode);
+            }
         }
         joint::Otter(
             command

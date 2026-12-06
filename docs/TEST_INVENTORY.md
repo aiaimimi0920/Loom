@@ -2,6 +2,8 @@
 
 Use this map to choose the owner of a regression test before adding, moving, or
 removing it. See [the development manual](DEVELOPMENT.md) for completion gates.
+The [case-by-case review ledger](TEST_REVIEW.md) tracks examined cases and the
+remaining work separately from this inventory.
 
 | Test surface | Discovery and entry points | Coverage that must stay separate |
 | --- | --- | --- |

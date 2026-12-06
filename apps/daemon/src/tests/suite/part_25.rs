@@ -1,7 +1,9 @@
 // Loom daemon tests fragment 25; included into the shared crate test module.
 #[test]
 fn daemon_requires_tls_and_bearer_auth_for_non_loopback_routes() {
-    let plaintext_error = LoomDaemon::bind(DaemonConfig::bind_host("0.0.0.0", 0))
+    let plaintext_error = LoomDaemon::bind(
+        DaemonConfig::bind_host("0.0.0.0", 0).with_bearer_token("local-token"),
+    )
         .err()
         .expect("non-loopback daemon binds require an authenticated TLS terminator");
     assert!(plaintext_error
@@ -67,7 +69,7 @@ fn daemon_requires_tls_and_bearer_auth_for_non_loopback_routes() {
         "unauthorized_events=[omitted]"
     );
 
-    let public_health = http_get(address.port(), "/health");
+    let public_health = http_get_without_auth(address.port(), "/health");
     assert!(
         public_health.starts_with("HTTP/1.1 200 OK"),
         "public_health=[omitted]"
@@ -268,7 +270,7 @@ fn a_request_arriving_one_byte_at_a_time_is_still_split_at_its_first_header_term
 }
 
 #[test]
-fn a_large_body_is_read_in_few_reads_and_handed_over_without_a_copy_per_layer() {
+fn a_large_body_is_read_in_few_reads_and_reuses_the_buffer_in_the_parser() {
     let body = "b".repeat(200_000);
     let raw = format!(
         "POST /v1/surfaces/resources HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
@@ -285,7 +287,9 @@ fn a_large_body_is_read_in_few_reads_and_handed_over_without_a_copy_per_layer() 
         "expected at most {expected_reads} reads, took {}",
         reader.reads
     );
+    let allocation = bytes.as_ptr();
     let request = ParsedHttpRequest::from_raw(bytes);
+    assert_eq!(request.body.as_ptr(), allocation);
     assert_eq!(request.body.len(), body.len());
     assert_eq!(request.body, body);
 }
@@ -356,13 +360,16 @@ fn a_trickling_request_is_rejected_when_it_outlives_the_read_deadline() {
 }
 
 #[test]
-fn a_read_is_abandoned_once_the_daemon_starts_draining() {
-    // Shutdown must not wait on a client that may never finish sending, so a draining reader
-    // stops before its next read rather than seeing the request through.
-    let head = "POST /v1/invoke HTTP/1.1\r\nContent-Length: 4096\r\n\r\n";
-    let mut reader = TricklingReader::new(head, Duration::from_millis(1));
+fn an_already_draining_daemon_does_not_read_from_the_client() {
+    struct Unreadable;
+    impl Read for Unreadable {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            panic!("a draining daemon must not read from the client")
+        }
+    }
+
     let deadline = Instant::now() + Duration::from_millis(MAX_REQUEST_READ_MILLIS);
-    let outcome = read_http_request_until(&mut reader, deadline, &AtomicBool::new(true))
+    let outcome = read_http_request_until(&mut Unreadable, deadline, &AtomicBool::new(true))
         .expect("read the request");
     assert!(
         matches!(outcome, HttpReadOutcome::Empty),

@@ -10,7 +10,8 @@ fn capability_catalog_is_disabled_until_an_official_source_is_configured() {
     fs::create_dir_all(&root).expect("control root");
     let daemon = test_daemon_runtime(&root, None);
 
-    let (status, body) = list_capability_catalog(&root, &daemon.hook_bridge).expect("catalog response");
+    let (status, body) =
+        list_capability_catalog(&root, &daemon.hook_bridge).expect("catalog response");
     assert_eq!(status, 200);
     let body: Value = serde_json::from_str(&body).expect("catalog JSON");
     assert_eq!(body["configured"], false);
@@ -23,7 +24,10 @@ fn capability_catalog_is_disabled_until_an_official_source_is_configured() {
     )
     .expect("catalog install response");
     assert_eq!(status, 404);
-    assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["error"]["code"], "capability_catalog_not_found");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["error"]["code"],
+        "capability_catalog_not_found"
+    );
 
     drop(daemon);
     remove_test_dir(&root);
@@ -52,7 +56,9 @@ fn signed_catalog_route_installs_a_digest_pinned_package() {
             revoked: false,
         });
     }
-    trust.write_atomic(&root.join("plugin-trust.json")).expect("trust store");
+    trust
+        .write_atomic(&root.join("plugin-trust.json"))
+        .expect("trust store");
 
     let package = capability_api_fixture(&root, &package_key);
     let sbom = br#"{"bomFormat":"CycloneDX","specVersion":"1.5"}"#.to_vec();
@@ -84,8 +90,8 @@ fn signed_catalog_route_installs_a_digest_pinned_package() {
         .extension_capable_clients
         .store(1, Ordering::SeqCst);
 
-    let (status, listed) = list_capability_catalog(&root, &daemon.hook_bridge)
-        .expect("signed catalog response");
+    let (status, listed) =
+        list_capability_catalog(&root, &daemon.hook_bridge).expect("signed catalog response");
     assert_eq!(status, 200, "{listed}");
     let listed: Value = serde_json::from_str(&listed).unwrap();
     assert_eq!(listed["configured"], true);
@@ -118,7 +124,7 @@ fn signed_catalog_route_installs_a_digest_pinned_package() {
 }
 
 #[test]
-fn capability_list_reports_bounded_installed_disk_usage() {
+fn capability_list_reports_disk_usage_for_the_installed_plugin() {
     let root = unique_temp_dir("capability-disk-usage");
     fs::create_dir_all(&root).expect("control root");
     let key = loom_plugin_security::generate_signing_key("release-1");
@@ -129,10 +135,13 @@ fn capability_list_reports_bounded_installed_disk_usage() {
         public_key: key.public_key.clone(),
         revoked: false,
     });
-    trust.write_atomic(&root.join("plugin-trust.json")).expect("trust store");
+    trust
+        .write_atomic(&root.join("plugin-trust.json"))
+        .expect("trust store");
     let archive = capability_api_fixture(&root, &key);
     let (status, _) = install_capability_plugin(
-        &json!({ "zipBase64": format!("data:application/zip;base64,{}", BASE64.encode(archive)) }).to_string(),
+        &json!({ "zipBase64": format!("data:application/zip;base64,{}", BASE64.encode(archive)) })
+            .to_string(),
         &root,
     )
     .expect("install response");
@@ -141,13 +150,18 @@ fn capability_list_reports_bounded_installed_disk_usage() {
     let (status, body) = list_capability_plugins(&root).expect("capability list");
     assert_eq!(status, 200);
     let body: Value = serde_json::from_str(&body).expect("capability list JSON");
-    assert!(body["diskBytesByPlugin"]["publisher.example/api-fixture"].as_u64().unwrap() > 0);
+    assert!(
+        body["diskBytesByPlugin"]["publisher.example/api-fixture"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
 
     remove_test_dir(&root);
 }
 
 #[test]
-fn enabled_capability_is_restored_after_daemon_restart() {
+fn enabled_capability_is_restored_when_the_runtime_reopens_its_registry() {
     let _guard = lock_ignoring_poison(&ENV_LOCK);
     let root = unique_temp_dir("capability-restart");
     fs::create_dir_all(&root).expect("control root");
@@ -164,7 +178,8 @@ fn enabled_capability_is_restored_after_daemon_restart() {
         .expect("trust store");
     let archive = capability_api_fixture(&root, &key);
     let (_, installed) = install_capability_plugin(
-        &json!({ "zipBase64": format!("data:application/zip;base64,{}", BASE64.encode(archive)) }).to_string(),
+        &json!({ "zipBase64": format!("data:application/zip;base64,{}", BASE64.encode(archive)) })
+            .to_string(),
         &root,
     )
     .expect("install response");
@@ -192,10 +207,13 @@ fn enabled_capability_is_restored_after_daemon_restart() {
     drop(first);
 
     let restarted = build_capability_runtime(&root).expect("rebuild capability runtime");
-    let (_, snapshot) = capability_extension_snapshot(&restarted)
-        .expect("restarted extension snapshot");
+    let (_, snapshot) =
+        capability_extension_snapshot(&restarted).expect("restarted extension snapshot");
     let snapshot: Value = serde_json::from_str(&snapshot).unwrap();
-    assert_eq!(snapshot["snapshot"]["plugins"][0]["id"], "publisher.example/api-fixture");
+    assert_eq!(
+        snapshot["snapshot"]["plugins"][0]["id"],
+        "publisher.example/api-fixture"
+    );
     restarted.deactivate_all();
     remove_test_dir(&root);
 }
@@ -213,11 +231,14 @@ fn permission_expansion_requires_new_digest_approval_after_restart() {
         public_key: key.public_key.clone(),
         revoked: false,
     });
-    trust.write_atomic(&root.join("plugin-trust.json")).expect("trust store");
+    trust
+        .write_atomic(&root.join("plugin-trust.json"))
+        .expect("trust store");
 
     let v1 = capability_api_fixture(&root, &key);
     let (_, installed_v1) = install_capability_plugin(
-        &json!({ "zipBase64": format!("data:application/zip;base64,{}", BASE64.encode(v1)) }).to_string(),
+        &json!({ "zipBase64": format!("data:application/zip;base64,{}", BASE64.encode(v1)) })
+            .to_string(),
         &root,
     )
     .expect("install v1");
@@ -250,7 +271,8 @@ fn permission_expansion_requires_new_digest_approval_after_restart() {
     ];
     let v2 = capability_api_fixture_version(&root, &key, "2.0.0", &expanded_permissions);
     let (_, installed_v2) = install_capability_plugin(
-        &json!({ "zipBase64": format!("data:application/zip;base64,{}", BASE64.encode(v2)) }).to_string(),
+        &json!({ "zipBase64": format!("data:application/zip;base64,{}", BASE64.encode(v2)) })
+            .to_string(),
         &root,
     )
     .expect("install v2");
@@ -364,11 +386,9 @@ fn capability_catalog_fixture(
             disk_bytes: package.len() as u64 * 2,
         }],
     };
-    let signature = loom_plugin_security::sign_message(
-        catalog_key,
-        &serde_json::to_vec(&payload).unwrap(),
-    )
-    .expect("catalog signature");
+    let signature =
+        loom_plugin_security::sign_message(catalog_key, &serde_json::to_vec(&payload).unwrap())
+            .expect("catalog signature");
     serde_json::to_vec(&CapabilityCatalogDocument {
         signed: payload,
         signature: CapabilityCatalogSignature {

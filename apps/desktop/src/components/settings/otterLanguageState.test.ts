@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Catalogs, setLanguage } from "../../i18n/index.ts";
-import { enSettings } from "../../locales/en/settings.ts";
-import { zhHansSettings } from "../../locales/zh-Hans/settings.ts";
+import { setLanguage } from "../../i18n/index.ts";
 import type { LoomManagedDevice } from "../../services/loomApi/otterTypes.ts";
 import type { OtterLocaleState } from "../../services/loomApi/otterLocaleTypes.ts";
 import {
@@ -30,9 +28,7 @@ const device = (): LoomManagedDevice => ({
   approval: "approved", createdAt: 1, enabled: true, locale: locale(),
 });
 
-test("settings locale shards stay complete and synchronized across English and Simplified Chinese", () => {
-  const settingsCatalog = new Catalogs([enSettings], [zhHansSettings]);
-  assert.doesNotThrow(() => settingsCatalog.validateCompleteness());
+test("locale names retain their autonyms and pass through unknown tags", () => {
   assert.equal(localeDisplayName("en"), "English");
   assert.equal(localeDisplayName("zh-Hans"), "\u7b80\u4f53\u4e2d\u6587");
   assert.equal(localeDisplayName("custom-tag"), "custom-tag");
@@ -61,7 +57,7 @@ test("elapsed requests become unknown, not failed, and late exact receipts can r
   assert.equal(observeLocaleRequest(unknown, locale(), 15_100).status, "applied");
 });
 
-test("receiver replacement and conflict never auto-retry or manufacture success", (context) => {
+test("receiver replacement leaves the outcome unknown and conflict remains terminal", (context) => {
   context.after(() => setLanguage("en"));
   setLanguage("en");
   assert.equal(observeLocaleRequest(tracked(), { ...locale(), receiverGeneration: "replacement" }, 100).status, "unknown");
@@ -84,7 +80,7 @@ test("request deadlines use bounded remaining lifetime, never the server wall cl
   }, 1000).status, "unknown");
 });
 
-test("only approved, enabled, active receivers with a supported protocol accept edits", (context) => {
+test("locale edits require an approved, enabled, active receiver with no pending request", (context) => {
   context.after(() => setLanguage("en"));
   setLanguage("en");
   assert.equal(localeUnavailableReason(device(), true), null);

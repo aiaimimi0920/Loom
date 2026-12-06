@@ -36,9 +36,18 @@ fn each_packaged_host_has_a_fixed_identity_even_without_manifest_args() {
 #[test]
 fn standalone_host_remains_selectable() {
     let host = env!("CARGO_BIN_EXE_loom-framework-runtime-host");
-    assert!(health(host, &[])["output"]["frameworkId"].is_null());
-    assert_eq!(
-        health(host, &["--framework-id", "process"])["output"]["frameworkId"],
-        "process"
-    );
+    for (args, expected) in [
+        (&[][..], Value::Null),
+        (&["--framework-id", "process"][..], Value::from("process")),
+    ] {
+        let reply = health(host, args);
+        assert_eq!(reply["status"], "success", "{reply}");
+        assert_eq!(reply["output"]["healthy"], true, "{reply}");
+        assert_eq!(reply["output"]["command"], "self_test", "{reply}");
+        assert_eq!(
+            reply["output"].get("frameworkId"),
+            Some(&expected),
+            "{reply}"
+        );
+    }
 }

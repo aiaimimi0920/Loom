@@ -30,38 +30,38 @@ const framework = (
 });
 
 test("builds the four built-in authoring execution contracts", () => {
-  const fixtures: Array<[string, Record<string, unknown>, string]> = [
-    ["process", { runtimeCommand: "ffmpeg", runtimeArgs: "-i\ninput file\noutput" }, "framework_art"],
-    ["cloud_api", { endpoint: "https://api.example.com/v1", method: "post" }, "cloud_api"],
-    ["mcp", { serverId: "search", toolName: "query" }, "mcp"],
-    ["workflow", { workflowId: "workflow-demo" }, "workflow"],
+  const fixtures: Array<[string, Record<string, unknown>, object]> = [
+    ["process", { runtimeCommand: "ffmpeg", runtimeArgs: "-i\ninput file\noutput" },
+      { type: "framework_art", framework: "publisher.test/process" }],
+    ["cloud_api", { endpoint: "https://api.example.com/v1", method: "post" },
+      { type: "cloud_api", endpoint: "https://api.example.com/v1", method: "POST", headers: "{}", body: "{}" }],
+    ["mcp", { serverId: "search", toolName: "query" }, { type: "mcp", serverId: "search", toolName: "query" }],
+    ["workflow", { workflowId: "workflow-demo" }, { type: "workflow", workflowId: "workflow-demo" }],
   ];
-  for (const [id, values, executionType] of fixtures) {
+  for (const [id, values, execution] of fixtures) {
     const built = buildAuthoredArtPackage(framework(id, []), {
       id: `${id}-art`,
       name: "",
       description: "",
       values,
     });
-    assert.equal(built.tool.execution?.type, executionType);
+    assert.deepEqual(built.tool.execution, execution);
     assert.equal(
       (built.tool.metadata as { dependencies: { framework: string } }).dependencies.framework,
       `publisher.test/${id}`,
     );
-    if (id === "process") {
-      assert.deepEqual(built.tool.execution, {
-        type: "framework_art",
-        framework: "publisher.test/process",
-      });
-      assert.deepEqual(built.runtime, {
+    assert.deepEqual(built.runtime, id === "process"
+      ? {
         protocolVersion: "loom.art.runtime.v1",
         entry: { command: "ffmpeg", args: ["-i", "input file", "output"] },
-      });
-    }
+      } : undefined);
   }
 });
 
 test("third-party framework requires and emits an isolated runtime manifest", () => {
+  assert.throws(() => buildAuthoredArtPackage(framework("custom", []), {
+    id: "custom-art", name: "Custom", description: "", values: {},
+  }), /runtimeCommand/);
   const built = buildAuthoredArtPackage(
     framework("custom", [
       { id: "runtimeCommand", label: "Runtime", type: "string", required: true },

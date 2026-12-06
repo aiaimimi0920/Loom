@@ -69,7 +69,10 @@ mod projection_http {
         assert_eq!(received["revision"], 3);
         assert_eq!(received["snapshot"]["imageBase64"], png(12).image_base64);
         let current = json!({"projectionId": envelope.projection_id, "knownRevision": 3});
-        assert!(b.post(port, "read", current).1["snapshot"].is_null());
+        let (status, unchanged) = b.post(port, "read", current);
+        assert_eq!(status, 200);
+        assert_eq!(unchanged["revision"], 3);
+        assert_eq!(unchanged.get("snapshot"), Some(&serde_json::Value::Null));
         assert_eq!(
             a.post(port, "update", update(&envelope, 1, &png(99))).0,
             409

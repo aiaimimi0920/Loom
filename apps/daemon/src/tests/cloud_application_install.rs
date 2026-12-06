@@ -100,6 +100,11 @@ fn cloud_install_complete_loom_file_and_run_packaged_daemon() {
             .output()
             .unwrap();
             assert!(output.status.success());
+            let old_label = old.download["label"].as_str().expect("previous version label");
+            assert_eq!(
+                std::str::from_utf8(&output.stdout).unwrap().trim(),
+                format!("loom-daemon {}", old_label.trim_start_matches('V'))
+            );
             previous_state = Some(installed);
         }
     }
@@ -110,13 +115,16 @@ fn cloud_install_complete_loom_file_and_run_packaged_daemon() {
     assert!(directory
         .join("runtime/download-engine/loom_aria2.dll")
         .is_file());
-    assert!(directory.join("packages/frameworks/process.zip").is_file());
+    assert_eq!(state["version"], label);
     let output = std::process::Command::new(directory.join("runtime/loom-daemon.exe"))
         .arg("--version")
         .output()
         .unwrap();
     assert!(output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("0.2.2"));
+    assert_eq!(
+        std::str::from_utf8(&output.stdout).unwrap().trim(),
+        format!("loom-daemon {}", label.trim_start_matches('V'))
+    );
     if let Some(previous) = &previous_state {
         let old_entry = PathBuf::from(previous["entry"].as_str().unwrap());
         assert!(old_entry.is_file());

@@ -17,25 +17,34 @@ fn stale_generation_cannot_replace_preview_or_formal_result() {
         width: Some(2),
         height: Some(2),
     };
+    let preview = SurfacePreviewCommit {
+        protocol_version: SURFACE_PROTOCOL_VERSION.to_owned(),
+        instance_id: instance_id.clone(),
+        request_id: "request:one".to_owned(),
+        generation,
+        preview_revision: 1,
+        port_id: "preview".to_owned(),
+        value: SurfacePortValue::Resource {
+            resource: resource.clone(),
+        },
+    };
     store
-        .commit_preview(
-            &instance_id,
-            SurfacePreviewCommit {
-                protocol_version: SURFACE_PROTOCOL_VERSION.to_owned(),
-                instance_id: instance_id.clone(),
-                request_id: "request:one".to_owned(),
-                generation,
-                preview_revision: 1,
-                port_id: "preview".to_owned(),
-                value: SurfacePortValue::Resource {
-                    resource: resource.clone(),
-                },
-            },
-        )
+        .commit_preview(&instance_id, preview.clone())
         .expect("commit preview");
     store
         .begin_generation(&instance_id, Some(generation))
         .expect("begin newer generation");
+    let before = store.get(&instance_id).expect("newer generation record");
+    assert!(matches!(
+        store.commit_preview(
+            &instance_id,
+            SurfacePreviewCommit {
+                preview_revision: preview.preview_revision + 1,
+                ..preview
+            }
+        ),
+        Err(SurfaceStoreError::Conflict(_))
+    ));
     let result = SurfaceResultCommit {
         protocol_version: SURFACE_PROTOCOL_VERSION.to_owned(),
         instance_id: instance_id.clone(),
@@ -49,11 +58,13 @@ fn stale_generation_cannot_replace_preview_or_formal_result() {
         store.commit_result(&instance_id, result),
         Err(SurfaceStoreError::Conflict(_))
     ));
-    assert!(store
-        .get(&instance_id)
-        .expect("record")
-        .latest_result
-        .is_none());
+    let after = store.get(&instance_id).expect("record");
+    assert_eq!(
+        after.descriptor.preview_revision,
+        before.descriptor.preview_revision
+    );
+    assert_eq!(after.latest_preview, before.latest_preview);
+    assert!(after.latest_result.is_none());
     let _ = fs::remove_dir_all(path.parent().expect("parent"));
 }
 

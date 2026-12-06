@@ -107,7 +107,7 @@ fn local_capability_manifest_atomic_write_replaces_existing_token() {
 }
 
 #[test]
-fn loopback_daemon_survives_an_unwritable_discovery_manifest() {
+fn discovery_manifest_error_policy_distinguishes_loopback_and_non_loopback() {
     handle_capability_manifest_error(
         "127.0.0.1:38191".parse().expect("loopback address"),
         anyhow::anyhow!("simulated access denied"),
@@ -159,7 +159,7 @@ fn daemon_writes_bearer_local_capability_manifest_and_requires_auth_when_configu
     let (shutdown_tx, shutdown_rx) = mpsc::channel();
     let server = thread::spawn(move || daemon.serve_until(shutdown_rx).expect("serve daemon"));
 
-    let public_health = http_get(address.port(), "/health");
+    let public_health = http_get_without_auth(address.port(), "/health");
     assert!(
         public_health.starts_with("HTTP/1.1 200 OK"),
         "public_health=[omitted]"
@@ -271,7 +271,7 @@ fn daemon_reports_default_tea_configuration_claim() {
 }
 
 #[test]
-fn daemon_reports_managed_tea_configuration_claim_from_env() {
+fn daemon_reports_managed_tea_configuration_claim_with_owner_and_schema() {
     let _guard = lock_ignoring_poison(&ENV_LOCK);
     let previous_apps = std::env::var("LOOM_MANAGED_CONFIG_APPS").ok();
     let previous_base = std::env::var("LOOM_SETTINGS_BASE_URL").ok();
@@ -279,32 +279,6 @@ fn daemon_reports_managed_tea_configuration_claim_from_env() {
     std::env::set_var("LOOM_SETTINGS_BASE_URL", "http://127.0.0.1:8765/settings");
 
     let root = unique_temp_dir("claims-tea-managed");
-    let runtime = test_daemon_runtime_from_config(&root, DaemonConfig::localhost(0));
-    let response = expect_json_text_route_response(
-        route_request(
-            &runtime,
-            &parsed_request("GET", "/v1/configuration/claims?app=tea", &[], None),
-        ),
-        200,
-    );
-
-    assert_eq!(response["app"], "tea");
-    assert_eq!(response["managed"], true);
-    assert_eq!(response["panel_url"], "http://127.0.0.1:8765/settings/tea");
-
-    restore_env("LOOM_MANAGED_CONFIG_APPS", previous_apps);
-    restore_env("LOOM_SETTINGS_BASE_URL", previous_base);
-    fs::remove_dir_all(root).expect("cleanup");
-}
-
-#[test]
-fn daemon_claim_response_includes_owner_source_and_schema_version() {
-    let _guard = lock_ignoring_poison(&ENV_LOCK);
-    let previous_apps = std::env::var("LOOM_MANAGED_CONFIG_APPS").ok();
-    let previous_base = std::env::var("LOOM_SETTINGS_BASE_URL").ok();
-    std::env::set_var("LOOM_MANAGED_CONFIG_APPS", "tea");
-    std::env::set_var("LOOM_SETTINGS_BASE_URL", "http://127.0.0.1:8765/settings");
-    let root = unique_temp_dir("claims-tea-owner-source");
     let runtime = test_daemon_runtime_from_config(&root, DaemonConfig::localhost(0));
     let response = expect_json_text_route_response(
         route_request(
@@ -381,12 +355,33 @@ fn daemon_configuration_api_reads_writes_and_rejects_stale_revisions() {
                 "PUT",
                 "/v1/configuration/apps/tea",
                 &[],
-                Some(r#"{"expected_revision":1,"config":{"notifications_enabled":true}}"#),
+                Some(
+                    r#"{"expected_revision":1,"config":{
+                        "notifications_enabled":true,
+                        "human_ticket_default_approval_policy":"human_before_execute",
+                        "hook_ticket_default_approval_policy":"plan_only"
+                    }}"#,
+                ),
             ),
         ),
         409,
     );
     assert_eq!(stale["error"]["code"], "revision_conflict");
+    let current = expect_json_text_route_response(
+        route_request(
+            &runtime,
+            &parsed_request("GET", "/v1/configuration/apps/tea", &[], None),
+        ),
+        200,
+    );
+    assert_eq!(current["document"]["revision"], 2);
+    let config = &current["config"];
+    assert_eq!(config["notifications_enabled"], false);
+    assert_eq!(
+        config["human_ticket_default_approval_policy"],
+        "manual_only"
+    );
+    assert_eq!(config["hook_ticket_default_approval_policy"], "plan_only");
 
     drop(runtime);
     fs::remove_dir_all(control_plane_root).expect("cleanup control plane");

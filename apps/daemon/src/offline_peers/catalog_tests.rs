@@ -44,9 +44,21 @@ fn sign(key: &SigningKeyDocument, proof: &mut CatalogProof) {
 fn offline_catalog_signature_binds_device_metadata_and_purpose() {
     let (peer, key, mut proof) = fixture();
     assert!(proof.verify(&peer, &proof.challenge).is_ok());
-    proof.devices[0].name = "Forged name".to_owned();
+    let original = std::mem::replace(&mut proof.devices[0].name, "Forged name".to_owned());
     assert!(proof.verify(&peer, &proof.challenge).is_err());
-    proof.signature = sign_message(&key, &proof.challenge.message("response")).unwrap();
+    proof.devices[0].name = original;
+    assert!(proof.verify(&peer, &proof.challenge).is_ok());
+
+    let valid_prefix = proof.challenge.message("catalog-response");
+    let valid_message = proof
+        .message()
+        .unwrap_or_else(|_| panic!("catalog message"));
+    let payload_digest = valid_message
+        .strip_prefix(valid_prefix.as_slice())
+        .expect("catalog-specific signature domain");
+    let mut wrong_purpose = proof.challenge.message("response");
+    wrong_purpose.extend_from_slice(payload_digest);
+    proof.signature = sign_message(&key, &wrong_purpose).unwrap();
     assert!(proof.verify(&peer, &proof.challenge).is_err());
 }
 

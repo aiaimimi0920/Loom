@@ -13,7 +13,15 @@ fn command_lines_are_bounded_strict_utf8_and_require_newline() {
         .is_some());
     assert!(read_command(&mut &b"{\"op\":\"close\"}"[..]).is_err());
     assert!(read_command(&mut &b"\xff\n"[..]).is_err());
-    assert!(read_command(&mut vec![b' '; MAX_LINE as usize + 1].as_slice()).is_err());
+    let mut oversized = br#"{"op":"close"}"#.to_vec();
+    oversized.resize(MAX_LINE as usize - 1, b' ');
+    oversized.push(b'\n');
+    assert_eq!(
+        read_command(&mut oversized.as_slice()).unwrap(),
+        Some(json!({"op":"close"}))
+    );
+    oversized.insert(oversized.len() - 1, b' ');
+    assert!(read_command(&mut oversized.as_slice()).is_err());
     for value in [0, 150_001] {
         assert!(deadline(&json!({"timeoutMs":value})).is_err());
     }

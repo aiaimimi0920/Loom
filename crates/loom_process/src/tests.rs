@@ -278,13 +278,17 @@ fn supervised_process_does_not_inherit_host_secrets() {
     let result = std::panic::catch_unwind(|| {
         let mut spec = if cfg!(windows) {
             let mut spec = ProcessSpec::new("cmd.exe");
-            spec.args = vec!["/C".to_owned(), "echo %LOOM_DAEMON_TOKEN%".to_owned()];
+            spec.args = vec![
+                "/D".to_owned(),
+                "/C".to_owned(),
+                "if not defined LOOM_DAEMON_TOKEN (echo isolated) else (exit /b 1)".to_owned(),
+            ];
             spec
         } else {
             let mut spec = ProcessSpec::new("sh");
             spec.args = vec![
                 "-c".to_owned(),
-                "printf '%s' \"$LOOM_DAEMON_TOKEN\"".to_owned(),
+                "test -z \"${LOOM_DAEMON_TOKEN+x}\" && printf isolated".to_owned(),
             ];
             spec
         };
@@ -296,11 +300,8 @@ fn supervised_process_does_not_inherit_host_secrets() {
         None => std::env::remove_var("LOOM_DAEMON_TOKEN"),
     }
     let output = result.expect("supervised secret probe");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        !stdout.contains(SECRET),
-        "child inherited host secret: {stdout:?}"
-    );
+    assert!(output.status.success(), "child environment probe failed");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "isolated");
 }
 
 #[test]

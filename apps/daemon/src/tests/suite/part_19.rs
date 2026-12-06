@@ -16,7 +16,10 @@ fn daemon_otter_bridge_rejects_removed_fixed_enhancement_methods() {
             })
             .to_string(),
         );
-        assert_eq!(response["status"], "failed", "method={method} response={response}");
+        assert_eq!(
+            response["status"], "failed",
+            "method={method} response={response}"
+        );
         assert_eq!(response["error"]["code"], "invalid_otter_request");
     }
 
@@ -142,7 +145,7 @@ fn formal_image_output_falls_back_to_inline_when_shared_memory_is_unavailable() 
         panic!("failed shared memory must produce an inline resource")
     };
     assert_eq!(mime, "image/png");
-    assert!(!data_base64.starts_with("data:"));
+    assert_eq!(BASE64.decode(&data_base64).unwrap(), test_png_bytes());
     assert_eq!(width, Some(1));
     assert_eq!(height, Some(1));
 }
@@ -166,6 +169,7 @@ fn otter_art_result_preserves_all_declared_output_ports_and_transport() {
     let store = Arc::new(Mutex::new(SharedImageStore::new()));
 
     let websocket = otter_art_result_outputs(&tool, &result, &store, false);
+    assert_eq!(websocket.len(), 2);
     assert!(matches!(
         websocket.get("output_image"),
         Some(OtterArtPortValue::InlineResource { .. })
@@ -180,6 +184,7 @@ fn otter_art_result_preserves_all_declared_output_ports_and_transport() {
         native.get("output_image"),
         Some(OtterArtPortValue::SharedMemory { .. })
     ));
+    assert_eq!(native.get("score"), websocket.get("score"));
     assert_eq!(native.len(), 2);
 }
 

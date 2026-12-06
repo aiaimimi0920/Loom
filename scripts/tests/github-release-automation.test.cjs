@@ -157,29 +157,37 @@ test("publication refuses an existing draft or published release", async () => {
   }
 });
 
-test("verified draft publishes only after exact asset comparison", async () => {
+test("verified draft publishes only after exact asset comparison and tag verification", async (t) => {
   const root = makePackage("V1.2.3");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const expected = publication.collectExpectedAssets(root, "V1.2.3");
-  let published = false;
+  const assets = expected.map((item, id) => ({
+    id, name: item.name, size: item.bytes,
+    digest: `sha256:${crypto.createHash("sha256").update(fs.readFileSync(item.path)).digest("hex")}`,
+  }));
+  const updates = [];
   const github = {
-    paginate: async () => expected.map((item, id) => ({
-      id, name: item.name, size: item.bytes,
-      digest: `sha256:${crypto.createHash("sha256").update(fs.readFileSync(item.path)).digest("hex")}`,
-    })),
+    paginate: async () => assets,
     rest: { git: gitRef(), repos: {
       getRelease: async () => ({ data: { draft: true, tag_name: "V1.2.3" } }),
       listReleaseAssets() {},
-      updateRelease: async ({ draft }) => { published = draft === false; },
+      updateRelease: async (update) => { updates.push(update); },
     } },
   };
   const args = { github, owner: "owner", repo: "repo", releaseId: "42", tag: "V1.2.3", sourceCommit, packageDirectory: root };
+  const valid = assets[0];
+  assets[0] = { ...valid, digest: `sha256:${"0".repeat(64)}` };
+  await assert.rejects(publication.publishVerifiedDraft(args), {
+    message: `GitHub draft asset digest mismatch: ${valid.name}`,
+  });
+  assert.deepEqual(updates, []);
+  assets[0] = valid;
   github.rest.git = gitRef("c".repeat(40));
   await assert.rejects(publication.publishVerifiedDraft(args), /tag moved/);
-  assert.equal(published, false);
+  assert.deepEqual(updates, []);
   github.rest.git = gitRef();
   await publication.publishVerifiedDraft(args);
-  assert.equal(published, true);
-  fs.rmSync(root, { recursive: true, force: true });
+  assert.deepEqual(updates, [{ owner: "owner", repo: "repo", release_id: 42, draft: false, make_latest: "legacy" }]);
 });
 
 test("release recovery retries only the first transient-boundary failure", () => {

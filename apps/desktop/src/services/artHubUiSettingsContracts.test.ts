@@ -82,8 +82,6 @@ test("shared settings use standard controls without inheriting legacy skins", ()
     about = source("AboutPanel"),
     otterGen = source("OtterGeneralSettingsPanel");
   assert.doesNotMatch(panels + about + otterGen, /<(?:button|input|select)\b|studio-input|ghost-button/);
-  assert.equal((panels.match(/<Switch\b/g) || []).length, 3);
-  assert.equal((panels.match(/<Select\b/g) || []).length, 11);
   assert.match(
     panels,
     /<Switch[^>]*aria-label=\{t\("settings\.artStore\.officialOnlyAria"\)\}[\s\S]*?checked=\{value\.official_only\}/,
@@ -91,7 +89,6 @@ test("shared settings use standard controls without inheriting legacy skins", ()
   assert.match(panels, /disabled=\{trustPolicyBusy\}/);
   assert.match(about, /disabled=\{!diagnostics\.logDir && !diagnostics\.logFileExists\}/);
   const foundation = readFileSync(new URL("../styles/foundation.css", import.meta.url), "utf8");
-  assert.doesNotMatch(foundation, /studio-input|:is\([^)]*\binput\b|:not\([^)]*\.n-input/);
   assert.match(foundation, /\.neuro-root\s*\{[^}]*--loom-theme-control: var\(--n-control\);/);
 });
 

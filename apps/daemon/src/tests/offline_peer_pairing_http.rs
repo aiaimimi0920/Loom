@@ -1,5 +1,5 @@
 #[test]
-fn offline_peer_ip_pairing_approval_rejection_and_live_bridge() {
+fn offline_peer_ip_pairing_approval_establishes_the_live_bridge() {
     let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let ra = ProjectionRoot::new();
     let rb = ProjectionRoot::new();

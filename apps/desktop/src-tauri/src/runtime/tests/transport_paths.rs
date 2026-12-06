@@ -201,11 +201,13 @@ fn http_response_parser_enforces_status_length_headers_and_body_bounds() {
 
 #[test]
 fn bounded_http_reader_stops_after_the_configured_response_limit() {
-    let mut response = b"HTTP/1.1 200 OK\r\n\r\n".to_vec();
-    response.extend_from_slice(&vec![0_u8; MAX_DAEMON_RESPONSE_HEADER_BYTES + 9]);
-    let error = read_bounded_http_response(&mut std::io::Cursor::new(response), "/preview", 8)
+    let body_limit = 8;
+    let total_limit = MAX_DAEMON_RESPONSE_HEADER_BYTES + b"\r\n\r\n".len() + body_limit;
+    let mut reader = std::io::Cursor::new(vec![b'x'; total_limit * 2]);
+    let error = read_bounded_http_response(&mut reader, "/preview", body_limit)
         .expect_err("oversized response must fail");
     assert!(error.contains("-byte body limit"), "{error}");
+    assert_eq!(reader.position(), (total_limit + 1) as u64);
 }
 
 #[test]
@@ -257,7 +259,7 @@ fn daemon_json_transport_rejects_non_json_content_type() {
 }
 
 #[test]
-fn binary_transport_derives_mime_from_bytes_instead_of_response_header() {
+fn binary_transport_recognizes_raster_signature_instead_of_trusting_response_header() {
     let _guard = ENV_LOCK.lock().expect("env lock");
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind image fixture");
     let _origin = TestDaemonOrigin::bind(&listener);
@@ -275,7 +277,7 @@ fn binary_transport_derives_mime_from_bytes_instead_of_response_header() {
         &format!("http://127.0.0.1:{}", address.port()),
         "/preview.png",
     )
-    .expect("valid PNG body must be accepted");
+    .expect("body with PNG signature must be accepted");
     server.join().expect("join image fixture");
     assert_eq!(body, b"\x89PNG\r\n\x1a\nrest");
 }
@@ -298,18 +300,6 @@ fn binary_transport_rejects_non_raster_body_despite_image_header() {
     let error = http_get_binary(&format!("http://{address}"), "/preview").unwrap_err();
     server.join().unwrap();
     assert!(error.contains("supported raster image"));
-}
-
-#[test]
-fn daemon_sidecar_path_uses_packaged_runtime_directory() {
-    let desktop_exe = std::path::Path::new(r"C:\apps\Loom\Loom.exe");
-
-    let daemon_path = daemon_sidecar_path_for_exe(desktop_exe);
-
-    assert_eq!(
-        daemon_path,
-        std::path::PathBuf::from(r"C:\apps\Loom\runtime\loom-daemon.exe")
-    );
 }
 
 #[test]

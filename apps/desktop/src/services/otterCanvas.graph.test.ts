@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { parseWorkflowYamlLite } from "./workflowStudio.ts";
 
 import {
   buildSubWorkflowYaml,
@@ -61,13 +62,20 @@ test("isEdgeHighlighted requires both endpoints", () => {
 });
 
 test("buildSubWorkflowYaml emits members with upstream needs and drops outside edges", () => {
-  const yaml = buildSubWorkflowYaml(pipeline, connectedNodeIds(pipeline, "a"), "my-pipe");
-  assert.match(yaml, /name: 'my-pipe'/);
-  assert.match(yaml, /uses: 'sticker'/);
-  assert.ok(!yaml.includes("uses: 'screenshot'"));
-  assert.match(yaml, /uses: 'resize'/);
-  assert.match(yaml, /uses: 'ocr'/);
-  assert.ok(!yaml.includes("lonely"));
+  const graph: OtterCanvasSnapshot = {
+    ...pipeline,
+    edges: [...pipeline.edges, {
+      id: "outside", sourceNodeId: "lonely", sourcePortId: "output_image",
+      targetNodeId: "b", targetPortId: "outside_image",
+    }],
+  };
+  const yaml = buildSubWorkflowYaml(graph, new Set(["a", "b"]), "my-pipe");
+  const workflow = parseWorkflowYamlLite(yaml);
+  assert.equal(workflow.name, "my-pipe");
+  assert.deepEqual(workflow.nodes, [
+    { id: "a", uses: "sticker", needs: [], with: {} },
+    { id: "resize", uses: "resize", needs: ["a"], with: { image: "${{ nodes.a.outputs.output_image }}" } },
+  ]);
 });
 
 test("buildSubWorkflowYaml prefers daemon workflow export metadata", () => {

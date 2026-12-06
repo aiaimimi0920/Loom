@@ -176,48 +176,52 @@ mod tests {
 
     #[test]
     fn mcp_stdio_forwards_jsonrpc_and_skips_202_notifications() {
+        const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#;
+        const INITIALIZED: &str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+        const RESULT: &str =
+            r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}"#;
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock mcp server");
         let addr = listener.local_addr().expect("addr");
         let server = thread::spawn(move || {
-            for idx in 0..2 {
+            for (expected, status, body) in [
+                (INITIALIZE, "200 OK", RESULT),
+                (INITIALIZED, "202 Accepted", r#"{"ignored":true}"#),
+            ] {
                 let (mut sock, _) = listener.accept().expect("accept");
-                let mut acc = Vec::new();
-                let mut chunk = [0u8; 256];
-                while !acc.windows(4).any(|w| w == b"\r\n\r\n") {
-                    let n = sock.read(&mut chunk).expect("read");
-                    if n == 0 {
+                sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut reader = BufReader::new(&sock);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(line, "POST /mcp HTTP/1.1\r\n");
+                let mut authenticated = false;
+                let mut content_length = None;
+                loop {
+                    line.clear();
+                    assert!(reader.read_line(&mut line).unwrap() > 0);
+                    if line == "\r\n" {
                         break;
                     }
-                    acc.extend_from_slice(&chunk[..n]);
+                    authenticated |=
+                        line == "Authorization: Bearer loom_mcp_test_secret_token_123456\r\n";
+                    if let Some(value) = line.strip_prefix("Content-Length: ") {
+                        content_length = Some(value.trim().parse::<usize>().unwrap());
+                    }
                 }
-                let text = String::from_utf8_lossy(&acc);
-                assert!(text.starts_with("POST /mcp HTTP/1.1\r\n"));
-                assert!(
-                    text.contains("Authorization: Bearer loom_mcp_test_secret_token_123456\r\n")
-                );
-                if idx == 0 {
-                    let body =
-                        r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}"#;
-                    write!(
-                        sock,
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
-                    )
-                    .unwrap();
-                } else {
-                    write!(
-                        sock,
-                        "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                    )
-                    .unwrap();
-                }
+                assert!(authenticated);
+                assert_eq!(content_length, Some(expected.len()));
+                let mut received = vec![0; expected.len()];
+                reader.read_exact(&mut received).unwrap();
+                assert_eq!(received, expected.as_bytes());
+                write!(
+                    sock,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
             }
         });
 
-        let input = concat!(
-            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n",
-            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n"
-        );
+        let input = format!("{INITIALIZE}\n{INITIALIZED}\n");
         let mut out = Vec::new();
         run_mcp_stdio_bridge(
             Cursor::new(input.as_bytes()),
@@ -229,9 +233,6 @@ mod tests {
         server.join().expect("server thread");
 
         let rendered = String::from_utf8(out).expect("utf8");
-        assert_eq!(
-            rendered.trim(),
-            r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}"#
-        );
+        assert_eq!(rendered, format!("{RESULT}\n"));
     }
 }

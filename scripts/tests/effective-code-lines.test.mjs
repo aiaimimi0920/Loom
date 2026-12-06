@@ -70,7 +70,7 @@ test("counts PowerShell here-strings and ignores comments", () => {
 });
 
 test("treats Python docstrings as documentation and assigned triples as code", () => {
-  const source = `#!/usr/bin/env python\n"""module docs\ncontinued docs\n"""\ndef value():\n    """function docs"""\n    payload = """first\n+# payload data\n+"""\n    return payload  # tail\n`;
+  const source = `#!/usr/bin/env python\n"""module docs\ncontinued docs\n"""\ndef value():\n    """function docs"""\n    payload = """first\n# payload data\n"""\n    return payload  # tail\n`;
   assert.equal(countEffectiveLines(source, "python"), 5);
 });
 
@@ -112,7 +112,7 @@ test("ratchet permits only untouched oversized baseline files", () => {
   assert.equal(unchanged.violations.length, 0);
   assert.equal(unchanged.warnings.length, 1);
 
-  const changed = evaluateRows([{ ...original, effectiveLines: 899, sourceSha256: "changed" }], baseline, new Map(), "ratchet");
+  const changed = evaluateRows([{ ...original, sourceSha256: "changed" }], baseline, new Map(), "ratchet");
   assert.match(changed.violations[0], /changed before reaching 700/);
 
   const strict = evaluateRows([original], baseline, new Map(), "strict");
@@ -168,17 +168,18 @@ test("exception validation rejects stale, expired, and over-limit records", () =
   );
 });
 
-test("repository scan excludes declared generated paths and rejects symlink inputs", (context) => {
+test("repository scan excludes generated paths and does not follow directory links", (context) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "effective-lines-"));
   context.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, "src"));
   fs.mkdirSync(path.join(root, "target"));
   fs.writeFileSync(path.join(root, "src", "kept.ts"), "// comment\nconst kept = 1;\n", "utf8");
   fs.writeFileSync(path.join(root, "target", "ignored.ts"), "const ignored = 1;\n", "utf8");
+  fs.symlinkSync(path.join(root, "target"), path.join(root, "src", "linked"), process.platform === "win32" ? "junction" : "dir");
   const result = scanRepository(root, policy);
   assert.deepEqual(result.rows.map((entry) => entry.path), ["src/kept.ts"]);
   assert.equal(result.rows[0].effectiveLines, 1);
-  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.diagnostics, ["src/linked: symbolic links and junctions are not scanned"]);
 });
 
 test("repository scan hashes LF and CRLF source identically", (context) => {

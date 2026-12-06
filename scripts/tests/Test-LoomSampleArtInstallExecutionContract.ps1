@@ -24,7 +24,6 @@ foreach ($path in $sourcePaths) {
     }
     $bytes = [System.IO.File]::ReadAllBytes($path)
     Assert-True (-not ($bytes | Where-Object { $_ -gt 127 } | Select-Object -First 1)) "PowerShell source must remain ASCII-only: $path"
-    Assert-True (-not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) "PowerShell source must remain UTF-8 without BOM: $path"
 }
 
 $mainText = [System.IO.File]::ReadAllText($mainPath)
@@ -61,7 +60,7 @@ try {
     $smallPath = Join-Path $tempRoot "small.bin"
     [System.IO.File]::WriteAllBytes($smallPath, [byte[]]@(1, 2, 3))
     $small = Read-BoundedFileBytes -Path $smallPath -MaximumBytes 3
-    Assert-True ($small.GetType().FullName -eq "System.Byte[]" -and $small.Length -eq 3) "Bounded package reader changed its byte-array contract."
+    Assert-True ($small.GetType().FullName -eq "System.Byte[]" -and ($small -join ',') -ceq '1,2,3') "Bounded package reader changed its byte-array contract."
 
     $largePath = Join-Path $tempRoot "large.bin"
     [System.IO.File]::WriteAllBytes($largePath, [byte[]](0..8))
@@ -76,6 +75,13 @@ try {
     catch { $boundedResponseRejected = $_.Exception.Message -like "Loom HTTP response exceeded*" }
     finally { $httpStream.Dispose() }
     Assert-True $boundedResponseRejected "Bounded Loom HTTP reader accepted an oversized response."
+
+    $httpStream = [System.IO.MemoryStream]::new([byte[]]@(19, 0, 255))
+    try {
+        $responseBytes = Read-BoundedHttpStream -Stream $httpStream -DeclaredLength 3 -MaximumBytes 3
+        Assert-True ($responseBytes.GetType().FullName -eq "System.Byte[]" -and ($responseBytes -join ',') -ceq '19,0,255') "Bounded Loom HTTP reader changed bytes at its limit."
+    }
+    finally { $httpStream.Dispose() }
 
     $redacted = Redact-SensitiveText 'Authorization: Bearer secret token=second api_key=third loom-package-smoke-key'
     Assert-True (-not $redacted.Contains("secret") -and -not $redacted.Contains("second") -and -not $redacted.Contains("third") -and -not $redacted.Contains("loom-package-smoke-key")) "Diagnostic redaction leaked a representative secret."

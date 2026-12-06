@@ -67,7 +67,9 @@ fn wall_surface_http_grants_are_ephemeral_and_cannot_escape_through_surface_rout
         2
     );
     let body = json!({"view":state["view"],"snapshotRevision":state["snapshot"]["revision"]});
-    assert!(fixture.call("state", body.clone()).1["snapshot"].is_null());
+    let (status, unchanged) = fixture.call("state", body.clone());
+    assert_eq!(status, 200, "{unchanged}");
+    assert!(unchanged["snapshot"].is_null());
     let (_, outsider) = pair(fixture.port, "Other Art tile");
     assert_eq!(
         device(
@@ -102,16 +104,21 @@ fn wall_surface_http_grants_are_ephemeral_and_cannot_escape_through_surface_rout
         .0,
         403
     );
-    let (_, stream) = device(
+    let (status, stream) = device(
         fixture.port,
         &fixture.token,
         "GET",
         "/v1/surfaces/stream?after=0&timeoutMs=0",
         None,
     );
-    assert!(!stream
-        .to_string()
-        .contains(state["view"]["attachmentId"].as_str().unwrap()));
+    assert_eq!(status, 200, "{stream}");
+    assert!(!stream["messages"]
+        .as_array()
+        .expect("Surface stream message list")
+        .iter()
+        .any(|message| message
+            .to_string()
+            .contains(state["view"]["attachmentId"].as_str().unwrap())));
     assert_eq!(fixture.call("close", json!({"view":state["view"]})).0, 200);
     let source = fixture.source();
     assert_eq!(source["attachments"].as_object().unwrap().len(), 1);
@@ -127,6 +134,14 @@ fn wall_surface_http_layout_rebind_discards_old_requests_and_preserves_source() 
     let mut fixture = WallSurfaceFixture::new();
     let old = fixture.open();
     fixture.acknowledge(1);
+    let (status, ack) = fixture.call("event", fixture.event(&old, 1));
+    assert_eq!(status, 202, "{ack}");
+    assert_eq!(ack["status"], "awaiting_confirmation");
+    let (status, pending) = fixture.call("state", json!({"view":old["view"]}));
+    assert_eq!(status, 200, "{pending}");
+    let confirmation_id = pending["confirmations"][0]["confirmationId"]
+        .as_str()
+        .expect("pending old view confirmation");
     fixture.layout["revision"] = json!(3);
     fixture.layout["placements"][0]["sourceCrop"] =
         json!({"x":0.2,"y":0.1,"width":0.6,"height":0.8});
@@ -143,7 +158,20 @@ fn wall_surface_http_layout_rebind_discards_old_requests_and_preserves_source() 
     fixture.binding["revision"] = json!(3);
     let current = fixture.open();
     assert_eq!(current["snapshot"]["authoritativeState"]["value"], 7);
+    assert_eq!(current["confirmations"], json!([]));
     assert_eq!(fixture.call("event", fixture.event(&old, 1)).0, 403);
+    assert_eq!(
+        fixture
+            .call(
+                "confirmation",
+                json!({
+                    "view":old["view"], "placementId":"art", "pixel":{"x":100,"y":100},
+                    "confirmationId":confirmation_id, "approved":true
+                })
+            )
+            .0,
+        403
+    );
     assert_eq!(fixture.call("close", json!({"view":old["view"]})).0, 200);
     assert_eq!(
         fixture.call("state", json!({"view":current["view"]})).0,

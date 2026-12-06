@@ -232,6 +232,8 @@ fn surface_instance_routes_keep_preview_and_formal_results_separate() {
 
 #[test]
 fn surface_resource_route_is_content_addressed_and_returns_original_bytes() {
+    use sha2::{Digest, Sha256};
+
     let root = unique_temp_dir("surface-resource-route");
     let runtime = test_daemon_runtime_from_config(&root, DaemonConfig::localhost(0));
     let bytes = b"surface-resource-fixture";
@@ -252,8 +254,8 @@ fn surface_resource_route_is_content_addressed_and_returns_original_bytes() {
     let resource_id = lease["resource"]["resourceId"]
         .as_str()
         .expect("resource id");
-    assert!(resource_id.starts_with("sha256:"));
-    let digest = resource_id.trim_start_matches("sha256:");
+    let digest = format!("{:x}", Sha256::digest(bytes));
+    assert_eq!(resource_id, format!("sha256:{digest}"));
     let lease_id = lease["leaseId"].as_str().expect("lease id");
     match route_request(
         &runtime,
@@ -289,6 +291,19 @@ fn surface_resource_route_is_content_addressed_and_returns_original_bytes() {
     )
     .expect("release Surface resource lease");
     assert_eq!(status, 204);
+    let released = expect_json_text_route_response(
+        route_request(
+            &runtime,
+            &parsed_request(
+                "GET",
+                &format!("/v1/surfaces/resources/{digest}"),
+                &[("X-Loom-Surface-Lease", lease_id)],
+                None,
+            ),
+        ),
+        403,
+    );
+    assert_eq!(released["error"]["code"], "surface_resource_lease_rejected");
 
     let shared_body = json!({
         "kind": "image",

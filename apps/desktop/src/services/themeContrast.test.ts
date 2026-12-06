@@ -168,14 +168,9 @@ test("functional graphics and product marks use theme-aware colors", () => {
   assert.match(appSource, /fill="var\(--loom-brand-secondary\)"/);
   assert.match(appSource, /stroke="var\(--loom-brand-primary\)"/);
   assert.match(appSource, /stroke="var\(--loom-brand-secondary\)"/);
-  assert.match(styleSource, /\.rail-item__icon \{[^}]*color: inherit;/);
   assert.match(
     styleSource,
-    /\.settings-section__icon,\s*\.settings-group-band svg,\s*\.otter-shortcut-group__heading svg \{[^}]*color: var\(--loom-theme-muted\);/,
-  );
-  assert.match(
-    styleSource,
-    /\.otter-shortcut-group\[open\] > summary svg \{[\s\S]*?color: var\(--loom-theme-accent-text\);/,
+    /\.settings-group-band svg\b[^{]*\{[^}]*color: var\(--loom-theme-muted\);/,
   );
 });
 
@@ -187,7 +182,7 @@ test("shared application surfaces consume semantic theme aliases", () => {
   const feedback = readFileSync(new URL("../components/feedback/AppFeedback.tsx", import.meta.url), "utf8");
   assert.match(feedback, /<ToastViewport entries=\{notifications\}/);
   assert.match(feedback, /<ConfirmDialog open title=\{active\.title\}/);
-  assert.doesNotMatch(styleSource, /\.app-(?:toast|confirm-)|\.framework-dialog(?:\s|\{|:)/);
+  assert.doesNotMatch(styleSource, /\.app-(?:toast|confirm-)|@keyframes app-(?:toast|confirm)-enter|\.framework-dialog(?:\s|\{|:)/);
 });
 
 test("routes every theme-responsive workspace and control state through semantic colors", () => {

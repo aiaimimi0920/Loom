@@ -60,16 +60,15 @@ fn targeted_delivery_is_private_durable_and_receipted_by_receiver_only() {
         .as_array()
         .unwrap()
         .is_empty());
+    let inbox = target.post(port, "inbox", json!({"policy": "confirm"}));
+    assert_eq!(inbox.0, 200);
+    assert_eq!(inbox.1["invitations"][0]["envelope"], json!(envelope));
+    assert_eq!(inbox.1["invitations"][0]["delivery"]["status"], "accepted");
     assert_eq!(
         target
             .post(port, "accept", acceptance(&envelope, "receiver"))
             .0,
         200
-    );
-    assert_eq!(
-        target.post(port, "inbox", json!({"policy": "confirm"})).1["invitations"][0]["delivery"]
-            ["status"],
-        "accepted"
     );
     assert_eq!(target.post(port, "receipt", displayed.clone()).0, 200);
     assert_eq!(target.post(port, "receipt", displayed).0, 200);

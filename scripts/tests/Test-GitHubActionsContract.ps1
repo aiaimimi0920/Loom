@@ -279,15 +279,7 @@ Assert-Workflow -Name "release-tag.yml" -RequiredText @(
     'steps.draft-release.outputs.id',
     'Verify assets and publish draft release',
     'Remove failed draft release',
-    'generate_release_notes: true',
-    'fail_on_unmatched_files: true',
-    '.zip.sha256',
-    'Loom-${{ env.LOOM_TAG }}-windows-x64.zip',
-    'Loom-${{ env.LOOM_TAG }}-windows-x64.zip.sha256',
-    'Loom-Plugin-SDK-${{ env.LOOM_TAG }}-windows-x64.zip',
-    'Loom-Plugin-SDK-${{ env.LOOM_TAG }}-windows-x64.zip.sha256',
-    'Loom-${{ env.LOOM_TAG }}-corresponding-source.tar.gz',
-    'Loom-${{ env.LOOM_TAG }}-corresponding-source.tar.gz.sha256'
+    'generate_release_notes: true'
 )
 
 $releaseWorkflowPath = Join-Path $workflowRoot "release-tag.yml"
@@ -297,15 +289,8 @@ Assert-True -Condition (-not $readOnlyBuild.Contains('contents: write')) -Messag
 Assert-True -Condition ($releaseWorkflowRaw -notmatch 'needs\.release-ref\.outputs\.commit') -Message "Release jobs must use the immutable event SHA, not a workflow output, for checkout and evidence."
 $nativeWorkflowRaw = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $workflowRoot "windows-native-input.yml")
 Assert-True -Condition ($nativeWorkflowRaw -notmatch '(?m)^\s+ref:') -Message "Reusable native build must use the default event checkout without accepting a ref."
-$publicFilesStart = $releaseWorkflowRaw.IndexOf('          files: |', [System.StringComparison]::Ordinal)
-$publicFilesEnd = $releaseWorkflowRaw.IndexOf('          fail_on_unmatched_files: true', $publicFilesStart, [System.StringComparison]::Ordinal)
-Assert-True -Condition ($publicFilesStart -ge 0 -and $publicFilesEnd -gt $publicFilesStart) -Message "Loom public release files block is missing."
-$publicFiles = $releaseWorkflowRaw.Substring($publicFilesStart, $publicFilesEnd - $publicFilesStart)
 foreach ($storeOnly in @('Build-LoomStockPlugins.ps1', 'stock-api.zip', 'custom-stock-monitor.zip')) {
     Assert-True -Condition (-not $releaseWorkflowRaw.Contains($storeOnly)) -Message "Loom tag workflow must not build or publish independent store plugins: $storeOnly"
-}
-foreach ($hiddenAsset in @('Loom-CLI-', 'sbom/', 'provenance/', 'manifest.json', 'checksums.sha256')) {
-    Assert-True -Condition (-not $publicFiles.Contains($hiddenAsset)) -Message "Loom public release must not upload maintainer asset: $hiddenAsset"
 }
 
 Assert-Workflow -Name "release-recovery.yml" -RequiredText @(

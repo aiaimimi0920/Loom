@@ -59,17 +59,22 @@ class CiPreviousFailuresTests(unittest.TestCase):
                     {
                         "jobs": [
                             {"id": 201, "name": "Windows full validation", "conclusion": "failure"},
-                            {"id": 202, "name": "Linux Rust validation", "conclusion": "success"},
+                            {"id": 202, "name": "Linux Rust validation", "conclusion": "failure"},
+                            {"id": 203, "name": "Windows full validation", "conclusion": "success"},
+                            {"id": 204, "name": "Unrelated job", "conclusion": "failure"},
                         ]
                     }
                 ).encode("utf-8")
             if path == "jobs/201/logs":
                 return b"FAIL [ 0.2s] (1/3) loom_mcp::loom_mcp mcp::tests::rejects_invalid_frame\n"
+            if path == "jobs/202/logs":
+                return b"TIMEOUT [ 1.0s] (1/1) loom_process::loom_process tests::reaps_hung_tree\n"
             raise AssertionError(f"unexpected path: {path}")
 
         self.assertEqual(
             mod.previous(sha, read=fake_read),
-            "(binary_id(=loom_mcp::loom_mcp) & test(=mcp::tests::rejects_invalid_frame))",
+            "(binary_id(=loom_mcp::loom_mcp) & test(=mcp::tests::rejects_invalid_frame)) | "
+            "(binary_id(=loom_process::loom_process) & test(=tests::reaps_hung_tree))",
         )
         self.assertEqual(mod.previous("0" * 40, read=fake_read), "")
         self.assertEqual(mod.previous("not-a-sha", read=fake_read), "")

@@ -6,14 +6,24 @@ mod live_jpeg_tests {
 
     #[test]
     fn live_h264_real_socket_rejects_video_on_both_old_profiles_before_storage() {
-        for offer in ["loom.live.v1", "loom.live.jpeg.v1,loom.live.v1"] {
+        for (offer, expected_protocol) in [
+            ("loom.live.v1", loom_protocol::LIVE_PROTOCOL_VERSION),
+            (
+                "loom.live.jpeg.v1,loom.live.v1",
+                loom_protocol::LIVE_JPEG_PROTOCOL_VERSION,
+            ),
+        ] {
             let daemon = TestDaemon::new();
-            let (mut source, _) = daemon.connect("source", "device-source", offer);
+            let (mut source, selected_protocol) = daemon.connect("source", "device-source", offer);
+            assert_eq!(selected_protocol, expected_protocol);
             let bytes = super::live_h264_continuity_tests::frame(1, true);
             // Valid C1 syntax: failure must not depend on malformed payload rejection.
             assert!(LiveBinaryFrame::decode(&bytes).is_ok());
             source.send(tungstenite::Message::Binary(bytes)).unwrap();
-            assert!(matches!(source.read(), Ok(tungstenite::Message::Close(_)) | Err(tungstenite::Error::ConnectionClosed)));
+            assert!(matches!(
+                source.read(),
+                Ok(tungstenite::Message::Close(_)) | Err(tungstenite::Error::ConnectionClosed)
+            ));
             assert_eq!(daemon.store.lock_state().unwrap()[SESSION].last_frame_id, 0);
         }
     }
@@ -57,7 +67,12 @@ mod live_jpeg_tests {
             }
         }
 
-        pub(super) fn connect(&self, role: &str, device: &str, offer: &'static str) -> (Socket, String) {
+        pub(super) fn connect(
+            &self,
+            role: &str,
+            device: &str,
+            offer: &'static str,
+        ) -> (Socket, String) {
             use tungstenite::client::IntoClientRequest;
             use tungstenite::http::header::{AUTHORIZATION, SEC_WEBSOCKET_PROTOCOL};
             let mut request = format!("ws://127.0.0.1:{}/v1/live/media?sessionId=live%3Ajpeg&role={role}&deviceId={device}", self.port)
@@ -266,11 +281,15 @@ mod live_jpeg_tests {
             .send(tungstenite::Message::Binary(raw.clone()))
             .unwrap();
         assert_eq!(read_frame(&mut viewer), raw);
-        source
-            .send(tungstenite::Message::Binary(FIXTURE.to_vec()))
-            .unwrap();
+        let mut jpeg = FIXTURE.to_vec();
+        jpeg[16..24].copy_from_slice(&2_u64.to_be_bytes());
+        assert!(LiveBinaryFrame::decode(&jpeg).is_ok());
+        source.send(tungstenite::Message::Binary(jpeg)).unwrap();
         let reply = source.read();
-        assert!(matches!(reply, Ok(tungstenite::Message::Close(_)) | Err(_)));
+        assert!(matches!(
+            reply,
+            Ok(tungstenite::Message::Close(_)) | Err(tungstenite::Error::ConnectionClosed)
+        ));
         assert_eq!(daemon.store.get(SESSION).unwrap().published_frames, 1);
     }
 

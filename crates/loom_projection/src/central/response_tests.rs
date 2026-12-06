@@ -1,8 +1,7 @@
 use super::operation::CentralOperation;
 use super::response::{server_error, validate};
 use crate::{
-    AccountSession, CentralResponse, Content, Envelope, EnvelopeSignature, Identity, InitialImage,
-    Peer, Record, Source, Status, View, PROTOCOL,
+    AccountSession, CentralResponse, Envelope, Identity, InitialImage, Peer, Record, Status, View,
 };
 use ed25519_dalek::SigningKey;
 
@@ -167,54 +166,45 @@ fn server_errors_keep_known_codes_and_hide_unknown_details() {
 }
 
 #[test]
-fn malformed_projection_response_is_rejected() {
+fn projection_read_rejects_invalid_id_and_tampered_signed_nonce_independently() {
     let source = identity("00000000-0000-4000-8000-000000000003", "account:fixture");
-    let envelope = invitation(&source);
-    let mut response = CentralResponse::Projection {
-        view: View {
-            record: Record {
-                envelope: Envelope {
-                    protocol: PROTOCOL.to_owned(),
-                    projection_id: "projection:bad".to_owned(),
-                    server_origin: ORIGIN.to_owned(),
-                    source: Source {
-                        device_id: source.session().device_id.clone(),
-                        account_id: source.session().account_id.clone(),
-                        public_key: source.session().public_key.clone(),
-                        session_id: envelope.source.session_id.clone(),
-                        unit_id: envelope.source.unit_id.clone(),
-                        revision: 1,
-                    },
-                    content: Content {
-                        kind: "sticker".to_owned(),
-                        digest: "a".repeat(64),
-                    },
-                    expires_at_ms: envelope.expires_at_ms,
-                    nonce: "b".repeat(32),
-                    signature: EnvelopeSignature {
-                        algorithm: "ed25519".to_owned(),
-                        key_id: source.session().device_id.clone(),
-                        value: "bad".to_owned(),
-                    },
-                },
-                ..record(&source)
-            },
-            available: false,
-            authorized_until_ms: NOW,
-            peer: None,
-        },
+    let original = record(&source);
+    let operation = CentralOperation::Read {
+        projection_id: original.envelope.projection_id.clone(),
     };
-    assert_eq!(
+    let check = |record| {
         validate(
-            &mut response,
-            &CentralOperation::Read {
-                projection_id: envelope.projection_id,
+            &mut CentralResponse::Projection {
+                view: View {
+                    record,
+                    available: false,
+                    authorized_until_ms: NOW,
+                    peer: None,
+                },
             },
+            &operation,
             &source,
             NOW,
         )
-        .unwrap_err()
-        .code,
+    };
+    check(original.clone()).expect("valid signed record");
+
+    let mut bad_id = original.clone();
+    bad_id.envelope.projection_id = "projection:bad".to_owned();
+    assert_eq!(
+        check(bad_id).unwrap_err().code,
+        "projection_invalid_invitation"
+    );
+
+    let mut bad_signature = original;
+    let new_digit = if bad_signature.envelope.nonce.starts_with('a') {
+        "b"
+    } else {
+        "a"
+    };
+    bad_signature.envelope.nonce.replace_range(..1, new_digit);
+    assert_eq!(
+        check(bad_signature).unwrap_err().code,
         "projection_invalid_invitation"
     );
 }

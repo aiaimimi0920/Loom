@@ -1,10 +1,13 @@
 use super::*;
 
 #[test]
-fn relay_streams_large_object_when_receiver_temporarily_applies_backpressure() {
-    const SIZE: usize = 80_000_000;
+fn relay_forwards_bytes_before_the_upstream_body_completes() {
+    const PREFIX: &[u8] = b"available now";
+    const SUFFIX: &[u8] = b"available after the client reads";
+    const SIZE: usize = PREFIX.len() + SUFFIX.len();
     let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
     let remote = format!("http://{}/selected", upstream.local_addr().unwrap());
+    let (release, released) = std::sync::mpsc::channel();
     let worker = thread::spawn(move || {
         let (mut stream, _) = upstream.accept().unwrap();
         stream
@@ -21,17 +24,13 @@ fn relay_streams_large_object_when_receiver_temporarily_applies_backpressure() {
             assert!(request.len() < 8192);
         }
         write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: {SIZE}\r\nConnection: close\r\n\r\n").unwrap();
-        let block = [37u8; 65536];
-        let mut remaining = SIZE;
-        while remaining > 0 {
-            let count = remaining.min(block.len());
-            stream.write_all(&block[..count]).unwrap();
-            remaining -= count;
-        }
+        stream.write_all(PREFIX).unwrap();
+        released.recv_timeout(Duration::from_secs(5)).unwrap();
+        stream.write_all(SUFFIX).unwrap();
     });
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
-        .timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(10))
         .build()
         .unwrap();
     let relay = Relay::start(
@@ -44,18 +43,13 @@ fn relay_streams_large_object_when_receiver_temporarily_applies_backpressure() {
     .unwrap();
     let mut response = client.get(&relay.url).send().unwrap();
     assert_eq!(response.status(), 200);
-    thread::sleep(Duration::from_millis(250));
-    let mut total = 0;
-    let mut block = [0u8; 65536];
-    loop {
-        let count = response.read(&mut block).unwrap();
-        if count == 0 {
-            break;
-        }
-        total += count;
-        assert!(block[..count].iter().all(|byte| *byte == 37));
-    }
-    assert_eq!(total, SIZE);
+    let mut prefix = [0; PREFIX.len()];
+    response.read_exact(&mut prefix).unwrap();
+    assert_eq!(prefix, PREFIX);
+    release.send(()).unwrap();
+    let mut suffix = Vec::new();
+    response.read_to_end(&mut suffix).unwrap();
+    assert_eq!(suffix, SUFFIX);
     drop(relay);
     worker.join().unwrap();
 }
@@ -105,6 +99,7 @@ fn relay_forwards_only_selected_object_and_range_with_host_credentials() {
         .send()
         .unwrap();
     assert_eq!(response.status(), 206);
+    assert_eq!(response.headers()["content-range"], "bytes 1-3/4");
     assert_eq!(response.text().unwrap(), "bcd");
     drop(relay);
     worker.join().unwrap();

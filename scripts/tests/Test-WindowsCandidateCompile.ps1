@@ -20,6 +20,7 @@ $global:LoomTestRules.Add($preexisting)
 $global:LoomTestRules.Add($ruleAlreadySet)
 $global:LoomTestAddCount = 0
 $global:LoomTestFailAt = 0
+$global:LoomTestBuildCount = 0
 function Get-MpComputerStatus { [pscustomobject]@{ RealTimeProtectionEnabled = $true; OnAccessProtectionEnabled = $true } }
 function Get-MpPreference { [pscustomobject]@{ ExclusionPath = $global:LoomTestRules.ToArray() } }
 function Add-MpPreference {
@@ -41,8 +42,16 @@ function Assert-Clean {
         throw 'Temporary configuration leaked or replaced existing entries'
     }
 }
+function Assert-UnmodifiedBuild {
+    $global:LoomTestBuildCount++
+    Assert-Clean
+}
 
-& $subject -Build { if ($global:LoomTestRules.Count -ne 5) { throw 'Missing scoped rules during compile' } }
+& $subject -Build {
+    $global:LoomTestBuildCount++
+    if ($global:LoomTestRules.Count -ne 5) { throw 'Missing scoped rules during compile' }
+}
+if ($global:LoomTestBuildCount -ne 1) { throw 'Scoped compile did not run exactly once' }
 Assert-Clean
 try {
     & $subject -Build { throw 'Mock compile failure' }
@@ -52,14 +61,17 @@ try {
 }
 Assert-Clean
 $global:LoomTestFailAt = $global:LoomTestAddCount + 2
-& $subject -Build { Assert-Clean }
+& $subject -Build { Assert-UnmodifiedBuild }
+if ($global:LoomTestBuildCount -ne 2) { throw 'Compile did not run exactly once after Defender setup failure' }
 Assert-Clean
 $before = $global:LoomTestAddCount
 $env:GITHUB_EVENT_NAME = 'pull_request'
-& $subject -Build { Assert-Clean }
+& $subject -Build { Assert-UnmodifiedBuild }
+if ($global:LoomTestBuildCount -ne 3) { throw 'PR compile did not run exactly once' }
 $env:GITHUB_EVENT_NAME = 'push'
 $env:RUNNER_ENVIRONMENT = 'self-hosted'
-& $subject -Build { Assert-Clean }
+& $subject -Build { Assert-UnmodifiedBuild }
+if ($global:LoomTestBuildCount -ne 4) { throw 'Self-hosted compile did not run exactly once' }
 if ($global:LoomTestAddCount -ne $before) { throw 'Untrusted or self-hosted run modified Defender' }
 
 Remove-Item -LiteralPath $subject

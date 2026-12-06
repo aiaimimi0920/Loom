@@ -186,7 +186,7 @@ mod live_media_diagnostics_tests {
     }
 
     #[test]
-    fn live_media_diagnostics_follow_real_websocket_writes_and_independent_viewers() {
+    fn live_media_diagnostics_count_socket_writes_across_sequential_viewers() {
         let store = Arc::new(store());
         store
             .publish_frame("live:metrics", "device-source", encoded_live_frame(1))

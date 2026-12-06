@@ -49,21 +49,27 @@ test("fixed native revisions refresh only changed channels; reconnect refreshes 
   await h.tick(state({ workflowRevision: "1" }));
   assert.equal(workflows.length, 2);
   assert.equal(caps, 1);
+  await h.tick(state({ workflowRevision: "1", capabilitiesRevision: "1" }));
+  assert.equal(workflows.length, 2);
+  assert.equal(caps, 2);
   await h.tick(state({ connected: false }));
-  assert.equal(caps, 1);
+  assert.equal(workflows.length, 2);
+  assert.equal(caps, 2);
   await h.tick(state({ epoch: "2" }));
   assert.equal(workflows.length, 3);
-  assert.equal(caps, 2);
+  assert.equal(caps, 3);
   h.client.dispose();
   assert.equal(h.timers.size, 0);
 });
 
 test("unsupported channels do not create work; last unsubscribe cancels polling", async () => {
   const h = harness();
-  h.client.subscribe("loom.extension.command.invoke", () => assert.fail());
+  let unsupported = 0;
+  h.client.subscribe("loom.extension.command.invoke", () => { unsupported += 1; });
   assert.equal(h.reads(), 0);
   const stop = h.client.subscribe(WORKFLOW, () => {});
   await settle();
+  assert.equal(unsupported, 0);
   assert.equal(h.timers.size, 1);
   stop();
   assert.equal(h.timers.size, 0);
@@ -79,33 +85,40 @@ test("one in-flight IPC read, late response fenced across unsubscribe and resubs
     schedule: (callback) => { scheduled = callback; return 1 as unknown as ReturnType<typeof setTimeout>; },
     cancel: () => { scheduled = undefined; },
   });
-  const stop = client.subscribe(WORKFLOW, () => assert.fail("retired listener"));
-  client.subscribe(CAPS, () => {} )();
+  let retired = 0;
+  const stop = client.subscribe(WORKFLOW, () => { retired += 1; });
+  client.subscribe(CAPS, () => {})();
   stop();
   let fresh = 0;
   client.subscribe(WORKFLOW, () => { fresh += 1; });
   assert.equal(reads, 1);
   resolve(state());
   await settle();
+  assert.equal(retired, 0);
   assert.equal(fresh, 0);
   scheduled?.();
   assert.equal(reads, 2);
   resolve(state({ epoch: "2" }));
   await settle();
+  assert.equal(retired, 0);
   assert.equal(fresh, 1);
   client.dispose();
 });
 
 test("dispose fences pending IPC completion and never schedules another poll", async () => {
   let resolve!: (value: OtterBridgeSubscriptionState) => void;
+  let scheduled = 0;
+  let events = 0;
   const client = createOtterBridgeBrowserClient({
     readState: () => new Promise((done) => { resolve = done; }),
-    schedule: () => { throw new Error("poll scheduled after dispose"); },
+    schedule: () => { scheduled += 1; return 1; },
   });
-  client.subscribe(WORKFLOW, () => assert.fail("late event"));
+  client.subscribe(WORKFLOW, () => { events += 1; });
   client.dispose();
   resolve(state());
   await settle();
+  assert.equal(events, 0);
+  assert.equal(scheduled, 0);
 });
 
 test("retired disposer is idempotent and cannot remove a replacement channel", async () => {
@@ -123,12 +136,16 @@ test("retired disposer is idempotent and cannot remove a replacement channel", a
   h.client.dispose();
 });
 
-test("browser preview opens no WebSocket and schedules no retry", async () => {
+test("without a native reader, subscribing stays inert", async () => {
+  let scheduled = 0;
+  let events = 0;
   const client = createOtterBridgeBrowserClient({
-    schedule: () => { throw new Error("preview retry"); },
+    schedule: () => { scheduled += 1; return 1; },
   });
-  client.subscribe(WORKFLOW, () => assert.fail());
+  client.subscribe(WORKFLOW, () => { events += 1; });
   await settle();
+  assert.equal(events, 0);
+  assert.equal(scheduled, 0);
   client.dispose();
 });
 

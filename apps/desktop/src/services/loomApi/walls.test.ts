@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { Catalogs, setLanguage } from "../../i18n/index.ts";
-import { enDevices } from "../../locales/en/devices.ts";
-import { zhHansDevices } from "../../locales/zh-Hans/devices.ts";
+import { setLanguage } from "../../i18n/index.ts";
 import { saveWallLayout } from "./walls.ts";
 import { parseWallLayout, parseWallState } from "./wallValidation.ts";
 import { layoutImageSources, liveWallSources, surfaceWallSources } from "./wallSources.ts";
@@ -12,10 +10,6 @@ import { WALL_PROTOCOL_VERSION, type WallLayout, type WallState } from "./wallTy
 
 const fixture = JSON.parse(readFileSync(new URL("../../../../../protocol/fixtures/wall-geometry.v1.json", import.meta.url), "utf8"));
 const layout: WallLayout = parseWallLayout(fixture.layout);
-
-test("devices and wall locale shards have complete English and Simplified Chinese parity", () => {
-  new Catalogs([enDevices], [zhHansDevices]).validateCompleteness();
-});
 
 test("saved wall image references remain selectable after the Art owner and local upload state disappear", () => {
   const image = { ...layout.placements[0], source: { kind: "image" as const, id: `sha256:${"a".repeat(64)}` }, interactive: false };
@@ -50,7 +44,7 @@ test("adding a second tile preserves source identity and appends outside the exi
   const first = { ...layout, tiles: [layout.tiles[0]] };
   const next = addWallTile(first, { ...endpoint, endpointId: "new-endpoint" });
   assert.equal(next.tiles[1].rect.x, first.tiles[0].rect.x + first.tiles[0].rect.width);
-  assert.equal(next.placements, first.placements);
+  assert.deepEqual(next.placements, first.placements);
   const placement = addWallPlacement(next, first.placements[0].source);
   assert.deepEqual(placement.placements.at(-1)?.source, first.placements[0].source);
   assert.notEqual(placement.placements.at(-1)?.placementId, first.placements[0].placementId);
@@ -61,15 +55,16 @@ test("adding a second tile preserves source identity and appends outside the exi
 });
 
 test("save uses global CAS, assigns next revision, and never retries a conflict", async (context) => {
-  const calls: { method: string; body: { baseRevision: number; layout: WallLayout } }[] = [];
+  const calls: { path: string; method: string; body: { baseRevision: number; layout: WallLayout } }[] = [];
   const original = globalThis.fetch;
   context.after(() => { globalThis.fetch = original; });
-  globalThis.fetch = async (_url, options) => {
-    calls.push({ method: String(options?.method), body: JSON.parse(String(options?.body)) });
+  globalThis.fetch = async (url, options) => {
+    calls.push({ path: new URL(String(url)).pathname, method: String(options?.method), body: JSON.parse(String(options?.body)) });
     return Response.json({ error: { message: "wall revision conflict" } }, { status: 409 });
   };
   await assert.rejects(saveWallLayout("http://127.0.0.1:18765", 20, layout), /HTTP 409/);
   assert.equal(calls.length, 1);
+  assert.equal(calls[0].path, "/v1/walls/layouts");
   assert.equal(calls[0].method, "PUT");
   assert.equal(calls[0].body.baseRevision, 20);
   assert.equal(calls[0].body.layout.revision, 21);

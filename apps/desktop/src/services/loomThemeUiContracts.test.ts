@@ -30,5 +30,5 @@ test("old form and feedback skins cannot take over standard controls", () => {
   );
   assert.doesNotMatch(desktopStyleSource, /\.otter-shortcut-add-art[^}]*:disabled/);
   assert.doesNotMatch(desktopStyleSource, /\.workflow-node|\.settings-link|\.port-summary|\.mcp-package-card/);
-  assert.doesNotMatch(foundation, /:is\([^)]*\binput\b|:not\([^)]*\.n-input/);
+  assert.doesNotMatch(foundation, /studio-input|:is\([^)]*\binput\b|:not\([^)]*\.n-input/);
 });

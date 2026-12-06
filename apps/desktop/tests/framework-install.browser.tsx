@@ -107,7 +107,8 @@ async function run() {
 
   const action = (publisher: string, key: string) => {
     const row = [...dialog()!.querySelectorAll("tr")].find(r => r.innerText.includes(publisher));
-    return [...row?.querySelectorAll("button") ?? []].find(b => b.textContent === uiText(key) && !b.disabled);
+    if (!row) throw Error(`Framework catalog row missing: ${publisher}`);
+    return [...row.querySelectorAll("button")].find(b => b.textContent === uiText(key) && !b.disabled);
   };
   const workflow = uiText("art.framework.official.workflow");
   action(workflow, "art.action.install")!.click();

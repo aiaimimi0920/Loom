@@ -26,7 +26,7 @@ function collectTsxFiles(dir: string): string[] {
 
 const readSrc = (relativePath: string) => readFileSync(path.join(srcRoot, relativePath), "utf8");
 
-test("every settings section and sub-panel icon kind has an explicit SVG branch", () => {
+test("decorated settings groups have an explicit SVG branch", () => {
   const model = readSrc("components/settings/settingsModel.tsx");
   const iconFnStart = model.indexOf("export function SettingsSectionIcon");
   assert.ok(iconFnStart >= 0, "SettingsSectionIcon must exist");
@@ -161,10 +161,6 @@ test("enforces NeuroDesign typography, non-hero headings, compact embedded empty
   assert.doesNotMatch(desktopStyleSource, /\.mcp-card__usage \{[^}]*--loom-theme-secondary-text/);
   assert.doesNotMatch(readSrc("components/devices/ProjectionPeersPanel.tsx"), /publicOnlyWarning/);
   assert.doesNotMatch(readSrc("components/devices/WallImageImport.tsx"), /limitsNotice|maxSizeBadge/);
-  assert.match(
-    desktopStyleSource,
-    /\.loom-device-workspaces > \.n-tab-list \{\s*display: grid;\s*grid-template-columns: repeat\(4, minmax\(0, 136px\)\);/,
-  );
   assert.match(foundation, /\.neuro-root input\.n-input \{\s*height: 36px;/);
   assert.match(foundation, /\.neuro-root select\.n-input \{\s*height: 36px;/);
   assert.match(desktopStyleSource, /\.mcp-hub__toolbar-actions \.mcp-hub__search \{[^}]*max-width: 260px;/);

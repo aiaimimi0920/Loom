@@ -183,23 +183,27 @@ mod tests {
 
     #[test]
     fn resolver_selects_highest_compatible_semver_and_honors_hash_pin() {
-        let dependencies = vec![PackageDependency {
+        let mut dependency = PackageDependency {
             kind: "runtime".to_owned(),
             id: "loom.runtime.python".to_owned(),
-            version: "^3.12".to_owned(),
-            sha256: Some("b".repeat(64)),
+            version: "~3.12".to_owned(),
+            sha256: None,
             optional: false,
-        }];
-        let resolved = resolve_dependencies(
-            &dependencies,
-            &[
-                candidate("3.12.1", 'a'),
-                candidate("3.12.4", 'b'),
-                candidate("3.13.0", 'c'),
-            ],
-        )
-        .expect("resolve compatible runtime");
-        assert_eq!(resolved[0].version, "3.12.4");
+        };
+        let candidates = [
+            candidate("3.12.2", 'a'),
+            candidate("3.12.10", 'b'),
+            candidate("3.13.0", 'a'),
+        ];
+        let resolved = resolve_dependencies(std::slice::from_ref(&dependency), &candidates)
+            .expect("resolve highest compatible runtime");
+        assert_eq!(resolved[0].version, "3.12.10");
+
+        dependency.sha256 = Some("a".repeat(64));
+        let resolved = resolve_dependencies(std::slice::from_ref(&dependency), &candidates)
+            .expect("resolve pinned compatible runtime");
+        assert_eq!(resolved[0].version, "3.12.2");
+        assert_eq!(resolved[0].sha256, "a".repeat(64));
     }
 
     #[test]

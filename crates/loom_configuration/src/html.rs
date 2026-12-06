@@ -168,24 +168,39 @@ mod tests {
     fn settings_index_links_managed_apps() {
         let registry = built_in_registry();
         let managed = ManagedAppSet::parse("tea,hook");
-        let html = render_settings_index(&registry, &managed, &[]);
+        let tea = registry.get(ManagedAppId::Tea).unwrap();
+        let mut document = ManagedConfigDocument::new(
+            ManagedAppId::Tea,
+            tea.schema_version(),
+            tea.default_config(),
+        );
+        document.revision = 7;
+        let html = render_settings_index(&registry, &managed, &[document]);
         assert!(html.contains("Loom Settings"));
-        assert!(html.contains("href=\"/settings/tea\""));
-        assert!(html.contains("href=\"/settings/hook\""));
+        assert!(html.contains(
+            "href=\"/settings/tea\">Tea</a> <code>managed</code> <span>revision 7</span>"
+        ));
+        assert!(html.contains(
+            "href=\"/settings/hook\">Otter</a> <code>managed</code> <span>revision -</span>"
+        ));
+        assert!(html.contains(
+            "href=\"/settings/talk\">Talk</a> <code>local</code> <span>revision -</span>"
+        ));
     }
 
     #[test]
     fn app_settings_page_renders_fields_and_revision() {
         let registry = built_in_registry();
         let adapter = registry.get(ManagedAppId::Tea).expect("Tea adapter");
-        let document = ManagedConfigDocument::new(
+        let mut document = ManagedConfigDocument::new(
             ManagedAppId::Tea,
             adapter.schema_version(),
             adapter.default_config(),
         );
+        document.revision = 7;
         let html = render_app_settings_page(&registry, ManagedAppId::Tea, &document);
         assert!(html.contains("Tea Settings"));
-        assert!(html.contains("name=\"expected_revision\""));
-        assert!(html.contains("human_ticket_default_approval_policy"));
+        assert!(html.contains("name=\"expected_revision\" value=\"7\""));
+        assert!(html.contains("data-config-path=\"human_ticket_default_approval_policy\""));
     }
 }

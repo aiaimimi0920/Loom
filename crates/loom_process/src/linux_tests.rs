@@ -146,6 +146,7 @@ fn nested_managed_runtime_keeps_independent_namespace() {
     spec.args = vec![
         "--exact".into(),
         "linux_tests::nested_worker".into(),
+        "--ignored".into(),
         "--nocapture".into(),
     ];
     spec.env
@@ -160,10 +161,12 @@ fn nested_managed_runtime_keeps_independent_namespace() {
 }
 
 #[test]
+#[ignore = "child fixture launched by nested_managed_runtime_keeps_independent_namespace"]
 fn nested_worker() {
-    if std::env::var("LOOM_TEST_NAMESPACE_WORKER").as_deref() != Ok("1") {
-        return;
-    }
+    assert_eq!(
+        std::env::var("LOOM_TEST_NAMESPACE_WORKER").as_deref(),
+        Ok("1")
+    );
     // A nested Loom runtime creates another independent namespace, not a shared PGID.
     let output = run_with_input(&escape_spec("exit"), b"").unwrap();
     assert!(output.status.success());
@@ -172,13 +175,17 @@ fn nested_worker() {
 }
 
 #[test]
-fn missing_supervisor_fails_closed_without_running_command() {
+fn supervisor_path_override_is_rejected_before_launch() {
     let result = crate::linux_spawn::spawn_using(
         &escape_spec("wait"),
         std::path::Path::new("/loom-missing-bwrap"),
         &crate::launch_control::LaunchControl::default(),
     );
-    assert!(matches!(result, Err(ProcessError::Isolation(_))));
+    assert!(matches!(
+        result,
+        Err(ProcessError::Isolation(ref error))
+            if error.ends_with(": supervisor path override is not permitted")
+    ));
 }
 
 #[test]
@@ -228,27 +235,26 @@ fn expired_or_cancelled_setup_never_releases_target() {
     let mut spec = ProcessSpec::new("/usr/bin/touch");
     spec.args = vec![marker.to_str().unwrap().into()];
     let cancelled = AtomicBool::new(true);
-    for control in [
-        LaunchControl {
-            started: Some(Instant::now()),
-            deadline: Some(Instant::now()),
+    // Exercise setup admission, not spawn_controlled's initial precheck.
+    let spawn = |control| {
+        crate::linux_spawn::spawn_using(&spec, std::path::Path::new("/usr/bin/bwrap"), &control)
+    };
+    let now = Instant::now();
+    assert!(matches!(
+        spawn(LaunchControl {
+            started: Some(now),
+            deadline: Some(now),
             cancellation: None,
-        },
-        LaunchControl {
+        }),
+        Err(ProcessError::Timeout { .. })
+    ));
+    assert!(!marker.exists(), "expired target executed");
+    assert!(matches!(
+        spawn(LaunchControl {
             cancellation: Some(&cancelled),
             ..LaunchControl::default()
-        },
-    ] {
-        // Exercise the final gate, not just spawn_controlled's initial precheck.
-        let result = crate::linux_spawn::spawn_using(
-            &spec,
-            std::path::Path::new("/usr/bin/bwrap"),
-            &control,
-        );
-        assert!(matches!(
-            result,
-            Err(ProcessError::Timeout { .. } | ProcessError::Cancelled { .. })
-        ));
-        assert!(!marker.exists(), "expired target executed");
-    }
+        }),
+        Err(ProcessError::Cancelled { .. })
+    ));
+    assert!(!marker.exists(), "cancelled target executed");
 }

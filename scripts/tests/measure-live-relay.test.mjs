@@ -79,9 +79,13 @@ for (const [status, code] of [[302, 'measurement_redirect_denied'], [401, 'measu
 for (const declared of [true, false]) {
   test(`oversized ${declared ? 'declared' : 'chunked'} responses fail before JSON is retained`, async (t) => {
     const server = await serve(t, (_req, res) => {
-      if (declared) res.setHeader('Content-Length', MAX_RESPONSE_BYTES + 1);
-      else res.setHeader('Transfer-Encoding', 'chunked');
-      res.end('x'.repeat(MAX_RESPONSE_BYTES + 1));
+      if (declared) {
+        res.setHeader('Content-Length', MAX_RESPONSE_BYTES + 1);
+        res.flushHeaders(); // No body arrives to trigger the independent streaming limit.
+      } else {
+        res.setHeader('Transfer-Encoding', 'chunked');
+        res.end('x'.repeat(MAX_RESPONSE_BYTES + 1));
+      }
     });
     const report = await sampleLiveRelay({ ...defaults, baseUrl: server.baseUrl }, authorization);
     assert.equal(report.errorCode, 'measurement_response_too_large');
@@ -90,15 +94,17 @@ for (const declared of [true, false]) {
 }
 
 test('slow response bodies, invalid JSON and operator cancellation terminate the request', async (t) => {
-  const server = await serve(t, (_req, res) => { res.writeHead(200); res.write('{'); });
+  const cancel = new AbortController();
+  const server = await serve(t, (_req, res) => {
+    res.writeHead(200);
+    res.write('{');
+    if (server.requests.length === 2) cancel.abort();
+  });
   const timeout = await sampleLiveRelay({ ...defaults, baseUrl: server.baseUrl, requestTimeoutMs: 100 }, authorization);
   assert.equal(timeout.errorCode, 'measurement_request_timeout');
-  const cancel = new AbortController();
-  const timer = setTimeout(() => cancel.abort(), 30);
-  try {
-    const stopped = await sampleLiveRelay({ ...defaults, baseUrl: server.baseUrl }, authorization, cancel.signal);
-    assert.equal(stopped.status, 'cancelled');
-  } finally { clearTimeout(timer); }
+  const stopped = await sampleLiveRelay({ ...defaults, baseUrl: server.baseUrl }, authorization, cancel.signal);
+  assert.equal(stopped.status, 'cancelled');
+  assert.equal(stopped.stopReason, 'operator-cancelled');
   const malformed = await serve(t, (_req, res) => res.end('{PRIVATE_JSON'));
   const invalid = await sampleLiveRelay({ ...defaults, baseUrl: malformed.baseUrl }, authorization);
   assert.equal(invalid.errorCode, 'measurement_snapshot_invalid');
@@ -109,7 +115,7 @@ test('closed sessions stop sampling without sending a product close request', as
   const report = await sampleLiveRelay({ ...defaults, baseUrl: server.baseUrl }, authorization);
   assert.equal(report.stopReason, 'session-closed');
   assert.equal(report.status, 'insufficient-data');
-  assert.equal(server.requests.length, 1);
+  assert.deepEqual(server.requests, [{ method: 'GET', path: '/v1/live/sessions/live:test' }]);
 });
 
 test('the overall deadline bounds an unfinished body and reports insufficient data', async (t) => {

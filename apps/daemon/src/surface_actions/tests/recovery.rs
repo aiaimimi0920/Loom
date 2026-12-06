@@ -64,6 +64,10 @@
             &hook_bridge.lock().expect("lock bridge").broadcast_hub,
             vec![SURFACE_EVENT_ACTION_ACK.to_owned()],
         );
+        let (confirmations, _confirmation_subscription) = register_otter_bridge_subscription(
+            &hook_bridge.lock().expect("lock bridge").broadcast_hub,
+            vec![SURFACE_EVENT_CONFIRMATION_REQUEST.to_owned()],
+        );
         let executions = Arc::new(AtomicUsize::new(0));
         let runner_executions = Arc::clone(&executions);
         let runner: Arc<SurfaceActionRunner> = Arc::new(move |_| {
@@ -99,6 +103,10 @@
         );
         drop(executor);
         assert_eq!(executions.load(Ordering::SeqCst), 1);
+        assert!(matches!(
+            confirmations.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Empty)
+        ));
         {
             let store = instances.lock().expect("lock Surface store");
             assert_eq!(
@@ -106,6 +114,7 @@
                 Some(recovered)
             );
             assert!(store.pending_events().is_empty());
+            assert!(store.pending_confirmations().is_empty());
         }
         let _ = std::fs::remove_dir_all(root);
     }

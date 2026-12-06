@@ -69,7 +69,6 @@ fn wall_lan_requires_device_nonce_and_preserves_http_bounds() {
         "Upgrade: websocket\r\n",
         "Transfer-Encoding: chunked\r\n",
         "Expect: 100-continue\r\n",
-        "Content-Length: 524289\r\n",
     ] {
         assert!(parse(
             "POST",
@@ -78,12 +77,24 @@ fn wall_lan_requires_device_nonce_and_preserves_http_bounds() {
         )
         .is_err());
     }
-    assert!(parse(
+    let oversized = parse(
+        "POST",
+        "/v1/walls/heartbeat",
+        &format!("{DEVICE}Content-Type: application/json\r\nContent-Length: 524289\r\n"),
+    );
+    assert_eq!(
+        oversized.err().expect("reject oversize body").to_string(),
+        "LAN request body exceeds limit"
+    );
+    let get_body = parse(
         "GET",
         "/v1/walls/state",
-        &format!("{DEVICE}Content-Length: 1\r\n")
-    )
-    .is_err());
+        &format!("{DEVICE}Content-Length: 1\r\n"),
+    );
+    assert_eq!(
+        get_body.err().expect("reject GET body").to_string(),
+        "LAN GET body is not allowed"
+    );
 }
 #[test]
 fn wall_media_lan_query_and_auth_are_exact_and_do_not_grant_surface_viewer() {
@@ -112,10 +123,14 @@ fn wall_media_lan_query_and_auth_are_exact_and_do_not_grant_surface_viewer() {
         upgrade.replace("loom.wall.media.v1", "loom.wall.media.v1, another-protocol"),
         upgrade.replace("dGhlIHNhbXBsZSBub25jZQ==", "bad"),
         format!("{upgrade}Origin: https://localhost\r\n"),
-        format!("{upgrade}Content-Length: 1\r\n"),
     ] {
         assert!(parse("GET", path, &headers).is_err());
     }
+    let get_body = parse("GET", path, &format!("{upgrade}Content-Length: 1\r\n"));
+    assert_eq!(
+        get_body.err().expect("reject media GET body").to_string(),
+        "LAN GET body is not allowed"
+    );
     assert!(parse(
         "POST",
         path,

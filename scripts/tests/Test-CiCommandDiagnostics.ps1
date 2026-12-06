@@ -45,6 +45,7 @@ try {
     $failureOutput = $captured.ToArray() -join "`n"
     Assert-True -Condition $failed -Message "CI command wrapper accepted a failing command."
     Assert-True -Condition $failureOutput.Contains("::error title=failure fixture::") -Message "CI command wrapper omitted its GitHub annotation."
+    Assert-True -Condition ($failureOutput -match "\bexit code 7\b") -Message "CI command wrapper changed the original exit code."
     Assert-True -Condition $failureOutput.Contains("final-diagnostic-marker") -Message "CI command wrapper omitted the failure tail."
     Assert-True -Condition (-not $failureOutput.Contains("diagnostic-secret")) -Message "CI command wrapper exposed a secret-shaped value."
     Assert-True -Condition $failureOutput.Contains("api_key=[REDACTED]") -Message "CI command wrapper did not mark redacted output."

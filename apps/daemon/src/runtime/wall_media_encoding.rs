@@ -181,12 +181,19 @@ fn scale_wall_bgra(
 mod wall_media_encoding_tests {
     use super::*;
     #[test]
-    fn image_profile_preserves_channel_order_and_aspect_with_bounded_allocation() {
+    fn image_profile_preserves_channel_order_and_aspect_and_enforces_dimension_limits() {
         let bytes = [0, 0, 255, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 255];
         let (w, h, rgb) = scale_wall_bgra(&bytes, 4, 1, 2, 2).unwrap();
         assert_eq!((w, h), (2, 1));
         assert_eq!(rgb, vec![255, 0, 0, 0, 255, 0]);
         assert!(scale_wall_bgra(&bytes, 4, 1, 0, 1).is_err());
         assert!(scale_wall_bgra(&bytes, 5, 1, 2, 2).is_err());
+        assert_eq!(scale_wall_bgra(&bytes, 4, 1, 1280, 720).unwrap().0, 4);
+        for (max_width, max_height) in [(1281, 720), (1280, 721)] {
+            assert_eq!(
+                scale_wall_bgra(&bytes, 4, 1, max_width, max_height),
+                Err("wall_source_dimensions_invalid")
+            );
+        }
     }
 }

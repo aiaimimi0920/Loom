@@ -14,15 +14,21 @@ fn a_serialized_route_completes_while_a_surface_stream_long_poll_is_parked() {
             .with_control_plane_root(&root),
     )
     .expect("bind daemon");
+    let hub = daemon.runtime.hook_bridge.lock().unwrap().broadcast_hub.clone();
     let port = daemon.local_addr().expect("address").port();
     let (shutdown_tx, shutdown_rx) = mpsc::channel();
     let server = thread::spawn(move || daemon.serve_until(shutdown_rx));
 
     let poll = thread::spawn(move || http_get(port, "/v1/surfaces/stream?after=0&timeoutMs=3000"));
-    thread::sleep(Duration::from_millis(250));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while hub.history_waiters.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < deadline, "Surface poll never parked");
+        thread::sleep(Duration::from_millis(5));
+    }
     let started = Instant::now();
     let serialized = http_get(port, "/v1/workflows");
     let waited = started.elapsed();
+    assert!(!poll.is_finished(), "Surface poll ended before the check");
     let polled = poll.join().expect("Surface stream client");
 
     shutdown_tx.send(()).expect("request shutdown");
@@ -51,12 +57,16 @@ fn a_trickling_request_does_not_block_the_accept_loop() {
     let _guard = lock_ignoring_poison(&ENV_LOCK);
     let root = unique_temp_dir("trickling-request-accept-loop");
 
-    let daemon = LoomDaemon::bind(
+    let mut daemon = LoomDaemon::bind(
         DaemonConfig::localhost(0)
             .with_bounded_request_executor(3, 4)
             .with_control_plane_root(&root),
     )
     .expect("bind daemon");
+    let accepted = ConnectionAcceptObserver::new();
+    Arc::get_mut(&mut daemon.runtime)
+        .expect("exclusive daemon runtime")
+        .connection_accept_observer = Some(Arc::clone(&accepted));
     let port = daemon.local_addr().expect("address").port();
     let (shutdown_tx, shutdown_rx) = mpsc::channel();
     let server = thread::spawn(move || daemon.serve_until(shutdown_rx));
@@ -66,7 +76,7 @@ fn a_trickling_request_does_not_block_the_accept_loop() {
         .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\n")
         .expect("write a partial request head");
     trickler.flush().expect("flush the partial head");
-    thread::sleep(Duration::from_millis(150));
+    assert!(accepted.wait_for_count(1, Duration::from_secs(2)));
 
     let started = Instant::now();
     let health = http_get(port, "/health");
@@ -121,6 +131,7 @@ fn request_concurrency_classification_is_conservative() {
         ("POST", "/v1/invoke", Some("ai.chat.v1")),
         ("POST", "/v1/invoke", Some("loom.runtime.probe.v1")),
         ("POST", "/v1/invoke", Some("ocr.recognize.v1")),
+        ("POST", "/v1/invoke", Some("fixture.unknown.v1")),
     ];
     for (method, path, capability) in concurrent {
         assert_eq!(
@@ -134,6 +145,7 @@ fn request_concurrency_classification_is_conservative() {
         ("GET", "/v1/workflows", None),
         ("PUT", "/v1/workflows/workflow-1", None),
         ("POST", "/v1/workflows/workflow-1/execute", None),
+        ("POST", "/v1/invoke", Some("  ")),
     ];
     for (method, path, capability) in serialized {
         assert_eq!(
@@ -185,9 +197,8 @@ fn daemon_reports_explicit_sqlite_run_store() {
     assert_eq!(status["run_store"]["mode"], "sqlite");
     assert_eq!(status["run_store"]["persistent"], true);
     assert!(status["run_store"].get("path").is_none());
-    assert!(!status
-        .to_string()
-        .contains(&path.to_string_lossy().to_string()));
+    let encoded_path = serde_json::to_string(&path.to_string_lossy()).unwrap();
+    assert!(!status.to_string().contains(encoded_path.trim_matches('"')));
     drop(runtime);
     assert!(path.exists());
     fs::remove_dir_all(root).expect("cleanup");
@@ -400,16 +411,15 @@ fn daemon_lists_core_capabilities() {
 
     let response = http_json_get(address.port(), "/v1/capabilities");
 
-    assert_eq!(response["capabilities"][0]["id"], "ai.chat.v1");
-    assert_eq!(response["capabilities"][0]["mode"], "run");
-    let capability_ids = response["capabilities"]
-        .as_array()
-        .expect("capabilities")
+    let capabilities = response["capabilities"].as_array().expect("capabilities");
+    let chat = capabilities
         .iter()
-        .map(|capability| capability["id"].as_str().expect("capability id").to_owned())
-        .collect::<Vec<_>>();
-    assert!(capability_ids.contains(&"ai.chat.v1".to_owned()));
-    assert!(capability_ids.contains(&"loom.runtime.probe.v1".to_owned()));
+        .find(|capability| capability["id"] == "ai.chat.v1")
+        .expect("chat capability");
+    assert_eq!(chat["mode"], "run");
+    assert!(capabilities
+        .iter()
+        .any(|capability| capability["id"] == "loom.runtime.probe.v1"));
 
     shutdown_tx.send(()).expect("shutdown");
     server.join().expect("server thread");

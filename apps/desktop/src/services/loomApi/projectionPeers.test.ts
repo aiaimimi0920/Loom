@@ -43,10 +43,18 @@ test("a stale or different probe cannot be presented as verified", async (contex
   await assert.rejects(probeProjectionPeer("http://localhost:8765", 4, peer.peerId));
   response = { ...response, revision: 4, peerId: "other" };
   await assert.rejects(probeProjectionPeer("http://localhost:8765", 4, peer.peerId));
+  response = { verified: false, peerId: peer.peerId, revision: 4 };
+  await assert.rejects(probeProjectionPeer("http://localhost:8765", 4, peer.peerId));
 });
 
 test("malformed, oversized and duplicate peer settings fail closed", () => {
-  for (const input of [null, { ...state, revision: -1 }, { ...state, peers: Array(17).fill(peer) },
+  const peers = Array.from({ length: 17 }, (_, index) => ({
+    ...peer,
+    peerId: "loom-" + index.toString(16).padStart(64, "0"),
+  }));
+  const atLimit = { ...state, peers: peers.slice(0, 16) };
+  assert.deepEqual(parseProjectionPeerState(atLimit), atLimit);
+  for (const input of [null, { ...state, revision: -1 }, { ...state, peers },
     { ...state, peers: [peer, peer] }, { ...state, peers: [{ ...peer, enabled: "yes" }] },
     { ...state, peers: [{ ...peer, name: "\u6d4b".repeat(43) }] }]) {
     assert.throws(() => parseProjectionPeerState(input), /Invalid Loom peer connection response/);
@@ -73,16 +81,22 @@ test("public TLS export and peer certificate survive roundtrip without unbounded
   assert.throws(() => parseProjectionPeerState({ ...input, localConnection: {} }));
 });
 
-test("peer bridge view, safety code, and single-string invite code roundtrip cleanly", async (context) => {
+test("peer safety and invite codes preserve the local public connection identity", () => {
   assert.equal(shortPeerSafetyCode("loom-9f3a7c12" + "0".repeat(56)), "9f3a-7c12");
   assert.equal(encodePeerInviteCode(state, "Studio A"), null);
   const withLan = {
     ...state,
     localConnection: { origin: "https://100.64.0.10:8766", certificate: "Y2VydA==" },
   };
-  const code = encodePeerInviteCode(withLan, "Studio A");
-  assert.ok(code && code.startsWith("loom-peer://v1."));
+  const code = encodePeerInviteCode(withLan, "  Studio Étage  ");
+  assert.ok(code);
+  assert.match(code, /^loom-peer:\/\/v1\.[A-Za-z0-9_-]+$/);
+  const payload = Buffer.from(code.slice("loom-peer://v1.".length), "base64url").toString("utf8");
+  assert.deepEqual(JSON.parse(payload), { ...state.identity, ...withLan.localConnection, name: "Studio Étage" });
+});
 
+test("peer bridge reads the directory and sends explicit connect and approval decisions", async (context) => {
+  const withLan = { ...state, localConnection: { origin: "https://100.64.0.10:8766", certificate: "Y2VydA==" } };
   const bridgePayload = {
     state: withLan,
     localName: "Studio A",
@@ -98,11 +112,19 @@ test("peer bridge view, safety code, and single-string invite code roundtrip cle
     ],
     livePeers: [{ peerId: peer.peerId, online: true, devices: [{ deviceId: "dev-1", name: "Mac", policy: "auto" }] }],
   };
-  context.mock.method(globalThis, "fetch", async () => Response.json(bridgePayload));
-  const loaded = await loadProjectionPeerBridge("http://localhost:8765");
-  assert.equal(loaded.localName, "Studio A");
-  assert.equal(loaded.pending.length, 1);
-  assert.equal(loaded.livePeers[0].devices[0].name, "Mac");
-  await connectProjectionPeer("http://localhost:8765", "100.64.0.20:8766");
-  await decidePendingProjectionPeers("http://localhost:8765", [peer.peerId], []);
+  const requests: { path: string; method: string; body: unknown }[] = [];
+  context.mock.method(globalThis, "fetch", async (url: string, options: RequestInit = {}) => {
+    requests.push({ path: new URL(url).pathname, method: options.method ?? "GET", body: options.body ? JSON.parse(String(options.body)) : null });
+    return Response.json(bridgePayload);
+  });
+  const base = "http://localhost:8765";
+  const rejectPeerId = "loom-" + "c".repeat(64);
+  assert.deepEqual(await loadProjectionPeerBridge(base), bridgePayload);
+  assert.deepEqual(await connectProjectionPeer(base, " 100.64.0.20:8766 "), bridgePayload);
+  assert.deepEqual(await decidePendingProjectionPeers(base, [peer.peerId], [rejectPeerId]), bridgePayload);
+  assert.deepEqual(requests, [
+    { path: "/v1/projection-peers/bridge", method: "GET", body: null },
+    { path: "/v1/projection-peers/connect", method: "POST", body: { target: "100.64.0.20:8766" } },
+    { path: "/v1/projection-peers/decisions", method: "POST", body: { approvePeerIds: [peer.peerId], rejectPeerIds: [rejectPeerId] } },
+  ]);
 });
