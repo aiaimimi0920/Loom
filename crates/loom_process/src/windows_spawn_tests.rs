@@ -8,6 +8,13 @@ use crate::command::supervised_command;
 use crate::isolation::ProcessIsolation;
 use crate::{run_with_input, ManagedChild, ProcessError, ProcessSpec};
 
+const CHILD_FIXTURE_ARGS: [&str; 4] = [
+    "--exact",
+    "windows_spawn_tests::child_fixture",
+    "--ignored",
+    "--nocapture",
+];
+
 struct FixtureRoot(PathBuf);
 
 impl FixtureRoot {
@@ -26,11 +33,7 @@ impl FixtureRoot {
 
     fn spec(&self, action: &str) -> ProcessSpec {
         let mut spec = ProcessSpec::new(std::env::current_exe().unwrap());
-        spec.args = vec![
-            "--exact".into(),
-            "windows_spawn_tests::child_fixture".into(),
-            "--nocapture".into(),
-        ];
+        spec.args = CHILD_FIXTURE_ARGS.into_iter().map(Into::into).collect();
         spec.current_dir = Some(self.0.clone());
         spec.env
             .insert("LOOM_PROCESS_SPAWN_FIXTURE".into(), action.into());
@@ -63,10 +66,9 @@ impl Drop for ChildGuard {
 }
 
 #[test]
+#[ignore = "child fixture launched by Windows process isolation tests"]
 fn child_fixture() {
-    let Ok(action) = std::env::var("LOOM_PROCESS_SPAWN_FIXTURE") else {
-        return;
-    };
+    let action = std::env::var("LOOM_PROCESS_SPAWN_FIXTURE").expect("child fixture launch action");
     match action.as_str() {
         "marker" => std::fs::write(
             std::env::var_os("LOOM_PROCESS_SPAWN_MARKER").unwrap(),
@@ -75,11 +77,7 @@ fn child_fixture() {
         .unwrap(),
         "spawn" => {
             let status = Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "windows_spawn_tests::child_fixture",
-                    "--nocapture",
-                ])
+                .args(CHILD_FIXTURE_ARGS)
                 .env("LOOM_PROCESS_SPAWN_FIXTURE", "marker")
                 .status();
             println!(

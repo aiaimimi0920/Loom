@@ -3,15 +3,12 @@
 use super::*;
 
 #[test]
+#[ignore = "child fixture launched by tool registry MCP tests"]
 pub(super) fn mcp_registry_fixture_server() {
-    if std::env::var("LOOM_TOOL_REGISTRY_MCP_FIXTURE_SERVER")
-        .ok()
-        .as_deref()
-        != Some("1")
-    {
-        return;
-    }
-
+    assert_eq!(
+        std::env::var("LOOM_TOOL_REGISTRY_MCP_FIXTURE_SERVER").as_deref(),
+        Ok("1")
+    );
     run_mcp_fixture_server();
     std::process::exit(0);
 }
@@ -21,6 +18,7 @@ pub(super) fn current_test_binary_fixture_config() -> loom_mcp::McpServerConfig 
     loom_mcp::McpServerConfig::new("fixture", "Fixture MCP", exe.display().to_string())
         .arg("tool_registry::tests::mcp_fixture::mcp_registry_fixture_server")
         .arg("--exact")
+        .arg("--ignored")
         .arg("--nocapture")
         .env("LOOM_TOOL_REGISTRY_MCP_FIXTURE_SERVER", "1")
 }

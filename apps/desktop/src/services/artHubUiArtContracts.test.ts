@@ -5,7 +5,6 @@ import { currentLanguage, setLanguage, uiTextFor } from "../i18n/index.ts";
 import { artWorkspaceItems } from "./artHubUi.ts";
 import { appSource, styleSource } from "./artHubUiContractSource.ts";
 
-const uiStyles = readFileSync(new URL(import.meta.resolve("@neuro/ui/styles.css")), "utf8");
 const artPanelSource = readFileSync(new URL("../components/art/ArtPanel.tsx", import.meta.url), "utf8");
 const registrySource = readFileSync(new URL("../components/art/RegistryPanel.tsx", import.meta.url), "utf8");
 const editDialogSource = readFileSync(new URL("../components/art/ArtEditDialog.tsx", import.meta.url), "utf8");
@@ -21,6 +20,8 @@ test("exposes one Art navigation entry with 2-tab Installed and Store symmetry a
   );
   assert.doesNotMatch(appSource, /createNavigationItem\("frameworks"|id:\s*"frameworks"/);
   assert.doesNotMatch(artPanelSource, /PluginSecurityPanel|art-panel-security/);
+  assert.match(artPanelSource, /<TabsRoot\b[^>]*\bvalue=\{activeWorkspace\}[^>]*\bonValueChange=/);
+  assert.match(artPanelSource, /<TabList\b[^>]*>\s*\{artWorkspaceItems\.map\(\(item\) => \(\s*<Tab\b/);
 
   assert.deepEqual(
     artWorkspaceItems.map((item) => item.id),
@@ -109,6 +110,4 @@ test("uses one accessible in-app confirmation dialog for destructive and risky a
   assert.match(appSource, /function requestAppConfirmation\(/);
   assert.match(appSource, /function AppConfirmViewport\(\)/);
   assert.match(appSource, /<ConfirmDialog open title=\{active\.title\} description=\{active\.message\}/);
-  assert.match(uiStyles, /\.n-overlay\s*\{[^}]*position: fixed;/);
-  assert.match(uiStyles, /\.n-dialog\s*\{[^}]*max-height:/);
 });

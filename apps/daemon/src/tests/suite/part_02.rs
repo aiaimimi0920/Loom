@@ -50,11 +50,9 @@ fn temporary_siblings(path: &Path) -> Vec<PathBuf> {
             .and_then(|name| name.to_str())
             .expect("temporary file name")
     );
-    let Ok(entries) = fs::read_dir(parent) else {
-        return Vec::new();
-    };
-    entries
-        .filter_map(|entry| entry.ok())
+    fs::read_dir(parent)
+        .expect("list temporary siblings")
+        .map(|entry| entry.expect("read temporary sibling entry"))
         .filter(|entry| {
             entry
                 .file_name()

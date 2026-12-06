@@ -16,6 +16,7 @@ window.fetch = async (input, init) => {
   const path = String(input);
   if (!path.includes("/v1/")) return network(input, init);
   if (init?.method === "POST") {
+    if (path.endsWith("/v1/asset-library/catalog")) return Response.json({ items: [], nextAfter: null });
     if (path.endsWith("/v1/frameworks/workflow/install")) {
       catalogWrites.push(path);
       if (String(init.body) !== "{}") throw Error("Unexpected catalog request");
@@ -50,6 +51,30 @@ async function until(check: () => boolean, message: string) {
     await new Promise(resolve => setTimeout(resolve, 16));
   }
 }
+async function checkArtTabKeyboard() {
+  const tabs = [...document.querySelectorAll<HTMLElement>('[role="tab"]')];
+  const [installed, store] = tabs;
+  if (!installed || !store || tabs.length !== 2 || installed.getAttribute("aria-selected") !== "true") {
+    throw Error("Expected Installed and Store tabs with Installed selected");
+  }
+  installed.focus();
+  for (const [key, from, expected] of [
+    ["ArrowLeft", installed, store],
+    ["ArrowRight", store, installed],
+    ["End", installed, store],
+    ["Home", store, installed],
+  ] as const) {
+    from.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await until(() => {
+      const panel = document.getElementById(expected.getAttribute("aria-controls") ?? "");
+      return document.activeElement === expected && expected.getAttribute("aria-selected") === "true" &&
+        from.getAttribute("aria-selected") === "false" && panel?.getAttribute("role") === "tabpanel" &&
+        panel.getAttribute("aria-labelledby") === expected.id && !panel.hidden &&
+        document.querySelectorAll('[role="tabpanel"]:not([hidden])').length === 1;
+    }, `${key} did not activate and focus the expected Art tab and reveal its panel`);
+  }
+}
+
 function select(file: File) {
   button(uiText("art.framework.installZip"))!.click();
   const input = dialog()!.querySelector<HTMLInputElement>("input[type=file]")!;
@@ -65,6 +90,7 @@ async function run() {
       refresh={async () => { ++refreshes; }} pendingCreationRequest={null} onCreationRequestHandled={() => {}} />
   </LoomUiProvider>);
   await until(() => !!button(uiText("art.action.manageFrameworks")), "Cannot open framework management");
+  await checkArtTabKeyboard();
   button(uiText("art.action.manageFrameworks"))!.click();
   await until(() => !!dialog()?.innerText.includes(uiText("art.framework.empty")), "Empty registry not shown");
   select(new File([], "empty.zip"));

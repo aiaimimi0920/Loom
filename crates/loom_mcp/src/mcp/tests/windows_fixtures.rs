@@ -11,8 +11,9 @@ pub(super) fn windows_cmd_fixture_config() -> McpServerConfig {
     let script_path = command_base.with_extension("cmd");
     let current_exe = std::env::current_exe().expect("current test executable");
     let script = format!(
-        "@echo off\r\nset LOOM_MCP_FIXTURE_SERVER=1\r\n\"{}\" mcp::tests::fixture_server::mcp_fixture_server --exact --nocapture\r\n",
-        current_exe.display()
+        "@echo off\r\nset LOOM_MCP_FIXTURE_SERVER=1\r\n\"{}\" {}\r\n",
+        current_exe.display(),
+        MCP_FIXTURE_ARGS.join(" ")
     );
     std::fs::write(&script_path, script).expect("write MCP fixture cmd wrapper");
 

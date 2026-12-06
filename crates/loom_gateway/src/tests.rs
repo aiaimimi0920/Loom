@@ -172,10 +172,12 @@ fn gateway_client_lists_models_and_forwards_raw_chat_completion() {
 }
 
 #[test]
-fn loopback_config_rejects_non_loopback_hosts() {
+fn loopback_config_requires_a_bare_http_origin_with_loopback_ip() {
     assert!(GatewayClientConfig::new_loopback("http://127.0.0.1:4200").is_ok());
     assert!(GatewayClientConfig::new_loopback("http://[::1]:4200").is_ok());
     assert!(GatewayClientConfig::new_loopback("http://10.0.0.2:4200").is_err());
+    assert!(GatewayClientConfig::new_loopback("https://10.0.0.2:4200").is_err());
     assert!(GatewayClientConfig::new_loopback("http://127.0.0.1:4200/api").is_err());
+    assert!(GatewayClientConfig::new_loopback("http://user:pass@127.0.0.1:4200").is_err());
     assert!(GatewayClientConfig::new_loopback("ftp://127.0.0.1:4200").is_err());
 }

@@ -102,7 +102,7 @@ fn otter_watermark_http_exact_device_authority_and_receipt() {
 }
 
 #[test]
-fn otter_watermark_http_broadcast_uses_independent_receipts() {
+fn otter_watermark_http_keeps_per_device_requests_and_receipts_independent() {
     let f = Fixture::new();
     let desired = watermark_mark("Common export {width}");
     let mut receivers = Vec::new();

@@ -287,15 +287,12 @@ impl Drop for McpRegistryFixture {
 }
 
 #[test]
+#[ignore = "child fixture launched by daemon MCP tests"]
 fn daemon_mcp_fixture_server() {
-    if std::env::var("LOOM_DAEMON_MCP_FIXTURE_SERVER")
-        .ok()
-        .as_deref()
-        != Some("1")
-    {
-        return;
-    }
-
+    assert_eq!(
+        std::env::var("LOOM_DAEMON_MCP_FIXTURE_SERVER").as_deref(),
+        Ok("1")
+    );
     run_mcp_fixture_server();
     std::process::exit(0);
 }

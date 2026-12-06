@@ -195,6 +195,9 @@ meaningful measurement can protect it.
 
 ## 9. Commands and completion gates
 
+See [the test inventory](TEST_INVENTORY.md) for discovery boundaries and the
+coverage that must stay separate when consolidating tests.
+
 Run from the Loom repository root. The strict local size gate is:
 
 ```powershell

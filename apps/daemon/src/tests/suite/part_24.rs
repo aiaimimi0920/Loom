@@ -29,10 +29,18 @@ fn daemon_rejects_unconfigured_ai_gateway_chat_cleanly() {
 
 #[test]
 fn daemon_model_management_requires_admin_and_persists_routing() {
-    let daemon = LoomDaemon::bind(DaemonConfig::localhost(0)).expect("bind daemon");
-    let port = daemon.local_addr().unwrap().port();
-    let (shutdown_tx, shutdown_rx) = mpsc::channel();
-    let server = thread::spawn(move || daemon.serve_until(shutdown_rx).expect("serve daemon"));
+    let root = tempfile::tempdir().expect("isolated model-management state");
+    let start = || {
+        EditionTestDaemon::start(DaemonConfig::localhost(0).with_control_plane_root(root.path()))
+    };
+    let server = start();
+    let port = server.port;
+    let (_, device_token) = wall_http::pair(port, "Model management test device");
+    assert_eq!(
+        wall_http::device(port, &device_token, "GET", "/v1/ai/status", None).0,
+        200,
+        "the same paired device can read public model status"
+    );
     let routing = r#"{"mode":"local","local":{"source":"managed","model":null},"idleSeconds":300}"#;
     for (method, path, body) in [
         ("GET", "/v1/ai/routing", None),
@@ -44,10 +52,18 @@ fn daemon_model_management_requires_admin_and_persists_routing() {
         ("POST", "/v1/ai/test", Some(r#"{"mode":"local"}"#)),
     ] {
         assert!(http_request_without_auth(port, method, path, body).starts_with("HTTP/1.1 401"));
+        let body = body.map(|json| serde_json::from_str(json).expect("valid fixture body"));
+        let (status, error) = wall_http::device(port, &device_token, method, path, body);
+        assert_eq!(status, 403, "{method} {path}");
+        assert_eq!(error["error"]["code"], "device_session_scope_denied");
     }
     let saved = http_request(port, "PUT", "/v1/ai/routing", Some(routing));
     assert!(saved.starts_with("HTTP/1.1 200"));
     assert_eq!(response_json_body(&saved)["settings"]["mode"], "local");
+    server.stop();
+
+    let restarted = start();
+    let port = restarted.port;
     let status = response_json_body(&http_request(port, "GET", "/v1/ai/status", None));
     assert_eq!(status["routing"]["mode"], "local");
     assert_eq!(status["routing"]["persisted"], true);
@@ -59,8 +75,7 @@ fn daemon_model_management_requires_admin_and_persists_routing() {
         response_json_body(&test)["error"]["code"],
         "ai_model_unavailable"
     );
-    shutdown_tx.send(()).unwrap();
-    server.join().unwrap();
+    restarted.stop();
 }
 
 #[test]

@@ -2,23 +2,28 @@
 
 use super::*;
 
-#[test]
-pub(super) fn mcp_fixture_server() {
-    if std::env::var("LOOM_MCP_FIXTURE_SERVER").ok().as_deref() != Some("1") {
-        return;
-    }
+pub(super) const MCP_FIXTURE_ARGS: [&str; 4] = [
+    "mcp::tests::fixture_server::mcp_fixture_server",
+    "--exact",
+    "--ignored",
+    "--nocapture",
+];
 
+#[test]
+#[ignore = "child fixture launched by MCP stdio tests"]
+pub(super) fn mcp_fixture_server() {
+    assert_eq!(std::env::var("LOOM_MCP_FIXTURE_SERVER").as_deref(), Ok("1"));
     run_mcp_fixture_server();
     std::process::exit(0);
 }
 
 pub(super) fn current_test_binary_fixture_config() -> McpServerConfig {
     let exe = std::env::current_exe().expect("current test executable");
-    McpServerConfig::new("fixture", "Fixture MCP", exe.display().to_string())
-        .arg("mcp::tests::fixture_server::mcp_fixture_server")
-        .arg("--exact")
-        .arg("--nocapture")
-        .env("LOOM_MCP_FIXTURE_SERVER", "1")
+    let mut config = McpServerConfig::new("fixture", "Fixture MCP", exe.display().to_string());
+    for arg in MCP_FIXTURE_ARGS {
+        config = config.arg(arg);
+    }
+    config.env("LOOM_MCP_FIXTURE_SERVER", "1")
 }
 
 pub(super) fn run_mcp_fixture_server() {

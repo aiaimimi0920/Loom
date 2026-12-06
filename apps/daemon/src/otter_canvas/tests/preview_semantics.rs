@@ -289,19 +289,13 @@
     #[test]
     fn resolves_tauri_asset_url_previews_from_the_clipboard_cache_root() {
         let root = test_root("asset-url-clipboard-cache");
-        let cache = root.join("clipboard_cache");
+        let cache = root.join("com.yamiyu.hook").join("clipboard_cache");
         fs::create_dir_all(&cache).expect("create clipboard cache");
-        let image_path = cache.join("Otter_capture_1.png");
+        let image_path = cache.join("Otter capture 1.png");
         fs::write(&image_path, b"capture-bytes").expect("write cache image");
 
-        // Point the daemon's clipboard-cache root at the isolated fixture dir.
-        let previous = std::env::var_os("LOOM_HOOK_IMAGE_ROOT");
-        std::env::set_var("LOOM_HOOK_IMAGE_ROOT", &cache);
-
-        // Otter writes the image as a percent-encoded Tauri asset URL in `src`
-        // and the clean absolute path in `filePath`.
-        let canonical_cache = fs::canonicalize(&cache).expect("canonicalize cache");
-        let canonical_image = canonical_cache.join("Otter_capture_1.png");
+        // No filePath fallback: resolution must decode the URL, including the space.
+        let canonical_image = fs::canonicalize(&image_path).expect("canonicalize image");
         let encoded = encode_asset_url_path(&canonical_image.to_string_lossy());
         let session = write_session(
             &root,
@@ -312,13 +306,11 @@
                       "id":"capture",
                       "type":"sticker",
                       "src":"http://asset.localhost/{encoded}",
-                      "filePath":"{file_path}",
                       "x":10,"y":20,"w":320,"h":180
                     }}
                   ],
                   "links": []
                 }}"#,
-                file_path = canonical_image.to_string_lossy().replace('\\', "\\\\"),
             ),
         );
 
@@ -338,12 +330,6 @@
             document.preview_path("capture"),
             Some(canonical_image.as_path())
         );
-
-        if let Some(previous) = previous {
-            std::env::set_var("LOOM_HOOK_IMAGE_ROOT", previous);
-        } else {
-            std::env::remove_var("LOOM_HOOK_IMAGE_ROOT");
-        }
     }
 
     #[test]

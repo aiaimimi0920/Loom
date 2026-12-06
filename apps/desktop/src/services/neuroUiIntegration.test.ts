@@ -57,7 +57,6 @@ test("MCP editors delegate modal lifecycle while retaining validation and unifie
     assert.doesNotMatch(source, /createPortal|document\.body\.style\.overflow|addEventListener\("keydown"/);
     assert.doesNotMatch(source, /className="(?:studio-input|studio-textarea|ghost-button|signal-button)"/);
   }
-  assert.match(server, /if \(!canSave \|\| busy\) return/);
   assert.match(server, /normalizedServerId\(/);
   assert.match(server, /invalidEnvironmentLines\.length === 0\s*&&\s*invalidHeaderLines\.length === 0/);
   assert.match(credentials, /UnifiedSecretField/);
@@ -86,10 +85,6 @@ test("framework and permission dialogs share presentation without moving lifecyc
     assert.match(source, /from "@neuro\/ui"/);
     assert.doesNotMatch(source, /createPortal|querySelectorAll|addEventListener|document\.body/);
   }
-  assert.match(framework, /if \(!open\) setPendingUninstallId\(null\)/);
-  assert.match(framework, /if \(framework\.installed && !confirmingUninstall\) \{\s*setPendingUninstallId\(identity\)/);
-  assert.match(framework, /event\.currentTarget\.value = ""/);
-  assert.match(framework, /if \(file && !disabled\) void onPackage\(file, upgradeTarget\.current\)/);
   assert.match(permission, /title=\{review\.digest\}/);
   assert.match(permission, /onClick=\{onConfirm\}/);
   assert.doesNotMatch(permission, /approveCapabilityPermissions|enableCapability|upgradeCapability|rollbackCapability/);

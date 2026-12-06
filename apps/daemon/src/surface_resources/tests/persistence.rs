@@ -34,11 +34,18 @@ fn reopening_an_unchanged_store_does_not_rewrite_the_lease_table() {
     let root = std::env::temp_dir().join(format!("loom-surface-reopen-{}", Uuid::new_v4()));
     drop(SurfaceResourceStore::new(&root).expect("create store"));
     let leases_path = root.join("leases.json");
+    let old_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&leases_path)
+        .expect("open lease table")
+        .set_times(fs::FileTimes::new().set_modified(old_time))
+        .expect("set lease modification time");
     let modified_before = fs::metadata(&leases_path)
         .expect("lease metadata")
         .modified()
         .expect("lease modification time");
-    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert_eq!(modified_before, old_time);
 
     let reopened = SurfaceResourceStore::new(&root).expect("reopen unchanged store");
     assert!(reopened.leases_persisted_at_ms > 0);

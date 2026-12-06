@@ -105,11 +105,7 @@ fn transport_clients_validate_tool_names_before_sending() {
 #[test]
 fn stderr_fixture_does_not_reflect_inherited_credentials() {
     let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "mcp::tests::fixture_server::mcp_fixture_server",
-            "--exact",
-            "--nocapture",
-        ])
+        .args(MCP_FIXTURE_ARGS)
         .env("LOOM_MCP_FIXTURE_SERVER", "1")
         .env("LOOM_MCP_FIXTURE_MODE", "stderr-secret")
         .env("FIXTURE_SECRET", "unrelated-inherited-credential")

@@ -84,6 +84,7 @@ fn management_ui_serves_login_gate_cookie_exchange_and_embedded_spa() {
 }
 
 #[test]
+#[cfg(feature = "management-ui")]
 fn management_ui_respects_runtime_disable_flag() {
     let server = EditionTestDaemon::start(
         DaemonConfig::localhost(0)

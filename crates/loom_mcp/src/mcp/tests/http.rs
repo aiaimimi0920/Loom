@@ -97,15 +97,14 @@ pub(super) fn streamable_http_session_close_is_cancellable() {
 }
 
 #[test]
-pub(super) fn live_streamable_http_server_from_official_registry() {
+#[ignore = "requires an explicit LOOM_MCP_LIVE_TEST_URL and external network access"]
+pub(super) fn live_streamable_http_server_from_configured_url() {
     let _guard = ProcessConfigTestGuard::capture();
-    let Some(url) = std::env::var("LOOM_MCP_LIVE_TEST_URL")
+    let url = std::env::var("LOOM_MCP_LIVE_TEST_URL")
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
-    else {
-        return;
-    };
+        .expect("set LOOM_MCP_LIVE_TEST_URL to run the external MCP smoke test");
     let config = McpServerConfig::remote("live", "Live MCP", url);
     let mut client = McpClient::connect(&config).expect("connect live HTTP MCP");
     let initialized = client.initialize().expect("initialize live HTTP MCP");
@@ -113,6 +112,7 @@ pub(super) fn live_streamable_http_server_from_official_registry() {
     assert!(initialized.get("serverInfo").is_some());
     assert!(tools.get("tools").and_then(JsonValue::as_array).is_some());
 }
+
 #[test]
 pub(super) fn streamable_http_cancels_while_waiting_for_response_headers() {
     assert_delayed_http_request_is_cancellable(DelayedHttpMode::Headers);

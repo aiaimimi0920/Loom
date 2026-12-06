@@ -66,6 +66,7 @@ fn daemon_startup_collapses_persisted_duplicate_local_otter_and_legacy_fallback_
     .expect("request /v1/devices");
     let mut raw = String::new();
     stream.read_to_string(&mut raw).expect("read /v1/devices");
+    assert!(raw.starts_with("HTTP/1.1 200 "));
     let (_, body_str) = raw.split_once("\r\n\r\n").expect("http body");
     let payload: Value = serde_json::from_str(body_str).expect("parse /v1/devices");
     let non_local: Vec<&Value> = payload["devices"]
@@ -87,6 +88,24 @@ fn daemon_startup_collapses_persisted_duplicate_local_otter_and_legacy_fallback_
     assert!(names.contains(&"CODE"));
 
     server.stop();
+    let persisted: Value =
+        serde_json::from_slice(&fs::read(settings_dir.join("devices.json")).expect("read registry"))
+            .expect("parse persisted device registry");
+    let ids = |devices: &[&Value]| {
+        let mut ids: Vec<_> = devices
+            .iter()
+            .map(|item| item["id"].as_str().expect("device ID").to_owned())
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    let persisted_non_local: Vec<_> = persisted["devices"]
+        .as_array()
+        .expect("persisted devices array")
+        .iter()
+        .filter(|item| item["isLocal"] != json!(true))
+        .collect();
+    assert_eq!(ids(&persisted_non_local), ids(&non_local));
     let _ = fs::remove_dir_all(root);
 }
 
