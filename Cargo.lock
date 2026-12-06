@@ -1872,7 +1872,7 @@ dependencies = [
 
 [[package]]
 name = "loom-art-store"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1891,7 +1891,7 @@ dependencies = [
 
 [[package]]
 name = "loom-cli"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "loom_core",
@@ -1900,7 +1900,7 @@ dependencies = [
 
 [[package]]
 name = "loom-daemon"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "loom-plugin-cli"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1966,7 +1966,7 @@ dependencies = [
 
 [[package]]
 name = "loom_capability_runtime"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "jsonschema",
  "loom_gateway",
@@ -1985,7 +1985,7 @@ dependencies = [
 
 [[package]]
 name = "loom_configuration"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "chrono",
  "serde",
@@ -1995,7 +1995,7 @@ dependencies = [
 
 [[package]]
 name = "loom_core"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "chrono",
  "serde",
@@ -2006,7 +2006,7 @@ dependencies = [
 
 [[package]]
 name = "loom_durable"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "chrono",
  "loom_core",
@@ -2020,11 +2020,11 @@ dependencies = [
 
 [[package]]
 name = "loom_embedded_ui"
-version = "0.3.3"
+version = "0.3.4"
 
 [[package]]
 name = "loom_gateway"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "loom_core",
  "reqwest 0.12.28",
@@ -2035,7 +2035,7 @@ dependencies = [
 
 [[package]]
 name = "loom_image_io"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -2045,7 +2045,7 @@ dependencies = [
 
 [[package]]
 name = "loom_local_channel"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2064,7 +2064,7 @@ dependencies = [
 
 [[package]]
 name = "loom_local_data"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -2072,7 +2072,7 @@ dependencies = [
 
 [[package]]
 name = "loom_mcp"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "base64 0.22.1",
  "loom_plugin_security",
@@ -2092,7 +2092,7 @@ dependencies = [
 
 [[package]]
 name = "loom_native_image"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -2102,7 +2102,7 @@ dependencies = [
 
 [[package]]
 name = "loom_otter_bridge"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "loom_protocol",
  "loom_workflow_store",
@@ -2112,11 +2112,11 @@ dependencies = [
 
 [[package]]
 name = "loom_perf"
-version = "0.3.3"
+version = "0.3.4"
 
 [[package]]
 name = "loom_plugin_security"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -2131,7 +2131,7 @@ dependencies = [
 
 [[package]]
 name = "loom_process"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "libc",
  "loom_perf",
@@ -2142,7 +2142,7 @@ dependencies = [
 
 [[package]]
 name = "loom_projection"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2161,7 +2161,7 @@ dependencies = [
 
 [[package]]
 name = "loom_protocol"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "jsonschema",
  "semver",
@@ -2172,7 +2172,7 @@ dependencies = [
 
 [[package]]
 name = "loom_security"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "base64 0.22.1",
  "httparse",
@@ -2191,7 +2191,7 @@ dependencies = [
 
 [[package]]
 name = "loom_shared_image"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -2203,7 +2203,7 @@ dependencies = [
 
 [[package]]
 name = "loom_tool_registry"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2229,7 +2229,7 @@ dependencies = [
 
 [[package]]
 name = "loom_workflow_runtime"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "libc",
  "loom_image_io",
@@ -2246,7 +2246,7 @@ dependencies = [
 
 [[package]]
 name = "loom_workflow_store"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "fs2",
  "libc",
