@@ -91,22 +91,6 @@ export async function instantiateOtterWorkflow(
   );
 }
 
-export async function updateOtterWorkflowNode(
-  baseUrl: string,
-  request: {
-    workflowId: string;
-    nodeId: string;
-    param: string;
-    value: unknown;
-  },
-): Promise<Record<string, unknown>> {
-  return await postJson<Record<string, unknown>>(
-    baseUrl,
-    "/v1/hook-bridge/workflows/nodes/update",
-    request,
-  );
-}
-
 export async function saveWorkflowBundle(
   baseUrl: string,
   workflow: Pick<LoomWorkflowMetadata, "id">,

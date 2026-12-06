@@ -123,7 +123,7 @@ mod tests {
         let (tx, rx) = channel();
         let text = "x".repeat(MAX_BYTES);
         assert!(tx.try_send(&text));
-        assert_eq!(rx.try_recv().unwrap().len(), MAX_BYTES);
+        assert_eq!(rx.try_recv().unwrap(), text);
         assert_eq!(tx.bytes.load(Ordering::Acquire), 0);
         assert!(tx.try_send(&text));
         assert!(!tx.try_send("overflow"));

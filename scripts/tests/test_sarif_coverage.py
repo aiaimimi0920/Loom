@@ -42,6 +42,9 @@ class CoverageTests(unittest.TestCase):
         sarif["runs"][0]["results"] = []
         sarif["runs"][0]["tool"]["driver"]["rules"] = []
         self.assertEqual(validate_coverage(document, sarif)["covered_package_occurrences"], 0)
+        document["results"] = []
+        with self.assertRaisesRegex(CoverageError, "^missing_package_inventory$"):
+            validate_coverage(document, sarif)
     def test_same_count_different_package_version_uri_or_fingerprint_fails(self):
         for mode in ["package", "version", "uri", "fingerprint", "duplicate", "rule"]:
             document, sarif = self.fixture()

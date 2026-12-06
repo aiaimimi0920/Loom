@@ -5,6 +5,8 @@ use super::*;
 #[test]
 fn workflow_runtime_executes_native_image_child() {
     let root = temp_root("native-image");
+    let input = loom_image_io::rgba8_to_png_data_url(1, 1, &[10, 20, 30, 255])
+        .expect("encode known input pixel");
     let workflow_store = WorkflowStore::new(root.join("workflows"));
     let tool_registry = ToolRegistry::new(root.join("tools"));
     workflow_store
@@ -23,13 +25,16 @@ nodes:
         &[],
         &workflow_store,
         &tool_registry,
-        json!({ "input_base64": TEST_IMAGE }),
+        json!({ "input_base64": input }),
     )
     .expect("execute workflow tool");
 
     assert_eq!(result["content"][0]["type"], "image");
     let output = result["content"][0]["data"].as_str().expect("image data");
     assert!(output.starts_with("data:image/png;base64,"));
+    let decoded = loom_image_io::decode_image_base64_to_rgba8(output).expect("decode inverted PNG");
+    assert_eq!((decoded.width, decoded.height), (1, 1));
+    assert_eq!(decoded.data, [245, 235, 225, 255]);
     fs::remove_dir_all(root).expect("cleanup temp workflow runtime root");
 }
 

@@ -39,9 +39,16 @@ fn results_require_scope_transport_and_device_and_are_first_wins() {
     assert!(complete_relay_slot(result(&slot.relay_id), None, None).is_err());
     assert!(complete_relay_slot(result(&slot.relay_id), Some(a), Some("other")).is_err());
     complete_relay_slot(result(&slot.relay_id), Some(a), Some("owner")).unwrap();
+    let mut replacement = result(&slot.relay_id);
+    replacement.output = None;
+    replacement.error = Some("late failure".into());
     assert_eq!(
-        complete_relay_slot(result(&slot.relay_id), Some(a), Some("owner")),
+        complete_relay_slot(replacement, Some(a), Some("owner")),
         Err("relay_already_completed")
+    );
+    assert_eq!(
+        global_relay_hub().state.lock().unwrap().slots[&slot.relay_id].outcome,
+        Some(Ok(json!({"ok": true})))
     );
 }
 
@@ -60,10 +67,9 @@ fn socket_results_are_limited_to_ids_issued_on_that_socket() {
     );
     issued.insert(slot.relay_id.clone());
     assert!(try_handle_websocket_relay_result(&raw, &issued));
-    assert!(
-        global_relay_hub().state.lock().unwrap().slots[&slot.relay_id]
-            .outcome
-            .is_some()
+    assert_eq!(
+        global_relay_hub().state.lock().unwrap().slots[&slot.relay_id].outcome,
+        Some(Ok(json!("done")))
     );
 }
 

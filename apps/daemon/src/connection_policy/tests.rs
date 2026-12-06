@@ -98,6 +98,7 @@ fn connection_policy_password_preserve_and_clear_are_explicit() {
         .update(update(Approval::Manual, Some(&secret)))
         .unwrap();
     store.update(update(Approval::Authenticated, None)).unwrap();
+    assert!(store.check_password(&secret));
     assert!(!store.check_password(&empty));
     store
         .update(update(Approval::Manual, Some(&empty)))

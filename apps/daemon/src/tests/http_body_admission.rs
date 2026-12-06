@@ -57,10 +57,12 @@ fn large_body_host_origin_and_device_scope_are_checked_before_upload() {
 fn body_admission_preserves_admin_upload_and_consumes_device_nonce_only_at_dispatch() {
     let fixture = Fixture::new();
     let response = http_request(fixture.port, "POST", "/v1/mcp/servers/install", Some("{}"));
-    assert!(
-        !response.starts_with("HTTP/1.1 401"),
-        "expected authenticated admin upload admission (raw output withheld)"
-    );
+    assert!(response.starts_with("HTTP/1.1 400"));
+    let rejected = response_json_body(&response);
+    assert_eq!(rejected["error"]["code"], "invalid_request");
+    assert!(rejected["error"]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("zipBase64")));
     let (device, token) = wall_http::pair(fixture.port, "Projection upload");
     let nonce = Uuid::new_v4().to_string();
     let hash = sha256_bytes(token.as_bytes());
@@ -202,10 +204,6 @@ fn eager_unauthenticated_upload_receives_complete_admission_error() {
     assert!(
         response.starts_with("HTTP/1.1 401"),
         "expected 401 for eager unauthenticated upload (raw output withheld)"
-    );
-    assert!(
-        response.contains("unauthorized"),
-        "expected unauthorized error body (raw output withheld)"
     );
     let (_, body) = response
         .split_once("\r\n\r\n")

@@ -111,10 +111,12 @@ fn live_storage_name_cannot_overwrite_or_delete_the_live_workflow() {
     )
     .unwrap();
 
-    for id in ["latest", "LaTeSt"] {
-        if id != "latest" && !root.join(format!("{id}.yaml")).exists() {
-            continue; // A genuinely distinct name on a case-sensitive filesystem.
-        }
+    let aliases: &[&str] = if cfg!(any(windows, target_os = "macos")) {
+        &["latest", "LaTeSt"]
+    } else {
+        &["latest"]
+    };
+    for &id in aliases {
         assert!(matches!(
             store.save_workflow(id, "nodes: []\n"),
             Err(WorkflowStoreError::InvalidWorkflowId(_))
@@ -196,7 +198,8 @@ nodes:
         store.load_workflow("paint-flow").expect("load workflow"),
         yaml
     );
-    assert!(root.join("workflow_index.json").exists());
+    let index_file = root.join(WORKFLOW_INDEX_FILE);
+    assert!(index_file.exists());
 
     let listed = store.list_workflows().expect("list workflows");
     assert_eq!(listed.len(), 1);
@@ -208,6 +211,10 @@ nodes:
         .expect("delete workflow");
     assert!(!root.join("paint-flow.yaml").exists());
     assert!(store.load_workflow("paint-flow").is_err());
+    let persisted: Vec<WorkflowMetadata> =
+        serde_json::from_slice(&fs::read(index_file).expect("read index before list repair"))
+            .expect("parse persisted index");
+    assert!(persisted.is_empty());
     assert!(store
         .list_workflows()
         .expect("list after delete")
@@ -434,6 +441,18 @@ fn concurrent_saves_preserve_every_index_entry_and_leave_no_temporaries() {
     for writer in writers {
         writer.join().expect("writer thread");
     }
+
+    // Listing repairs a stale index from the YAML files. Inspect disk before it can do so.
+    let persisted: Vec<WorkflowMetadata> =
+        serde_json::from_slice(&fs::read(root.join(WORKFLOW_INDEX_FILE)).unwrap()).unwrap();
+    let mut ids: Vec<_> = persisted.into_iter().map(|entry| entry.id).collect();
+    ids.sort();
+    assert_eq!(
+        ids,
+        (0..WRITERS)
+            .map(|index| format!("workflow-{index:02}"))
+            .collect::<Vec<_>>()
+    );
 
     let listed = store.list_workflows().expect("list workflows");
     assert_eq!(listed.len(), WRITERS);

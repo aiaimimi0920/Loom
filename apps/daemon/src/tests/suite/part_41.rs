@@ -87,12 +87,21 @@ fn live_trigger_requires_a_real_rising_edge_and_rearms_after_false() {
         .expect("publish false edge")
         .dispatches
         .is_empty());
+    assert!(store
+        .publish_observation(
+            "device-source",
+            session_id,
+            phase_seven_observation(session_id, 3, 100.0, 499),
+        )
+        .expect("publish a match one millisecond short of stability")
+        .dispatches
+        .is_empty());
     assert_eq!(
         store
             .publish_observation(
                 "device-source",
                 session_id,
-                phase_seven_observation(session_id, 3, 100.0, 1_000),
+                phase_seven_observation(session_id, 4, 100.0, 500),
             )
             .expect("publish rising edge")
             .dispatches
@@ -137,6 +146,12 @@ fn live_trigger_pauses_offline_and_resumes_without_replaying_an_observation() {
         )
         .expect("publish fresh heartbeat after reconnect");
     assert_eq!(resumed.dispatches.len(), 1);
+    let mut audit = resumed.dispatches.into_iter().next().unwrap().audit;
+    assert_eq!(audit.observation_sequence, 2);
+    audit.outcome = LiveTriggerOutcome::Fired;
+    store
+        .finalize_trigger_dispatch(session_id, 1, audit)
+        .expect("finalize the fresh observation before checking for duplicates");
 
     let duplicate = store
         .publish_observation(

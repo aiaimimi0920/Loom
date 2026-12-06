@@ -107,12 +107,33 @@ fn projection_edit_concurrent_writes_and_tombstones_preserve_conflicts() {
         "sessionId":edit_session_id(),"opId":"enable","baseModeRevision":1,"mode":"two_way"})).0,200);
     let a=edit_apply(&envelope,"a",2,2,vec![edit_change("shared",1)]);
     let b=edit_apply(&envelope,"b",2,2,vec![edit_change("shared",2)]);
+    let ready = std::sync::Barrier::new(2);
     let (left,right)=thread::scope(|scope| {
-        let left=scope.spawn(||source.post(port,"edit",a.clone()));
-        let right=scope.spawn(||receiver.post(port,"edit",b.clone()));
+        let left=scope.spawn(|| {
+            ready.wait();
+            source.post(port, "edit", a.clone())
+        });
+        let right=scope.spawn(|| {
+            ready.wait();
+            receiver.post(port, "edit", b.clone())
+        });
         (left.join().unwrap(),right.join().unwrap())
     });
-    assert_eq!([left.0,right.0].iter().filter(|status|**status==200).count(),1);
+    let (winner, loser, x) = if left.0 == 200 {
+        (&left, &right, 1)
+    } else {
+        (&right, &left, 2)
+    };
+    assert_eq!(winner.0, 200);
+    assert_eq!(winner.1["revision"], 3);
+    assert_eq!(loser.0, 409);
+    assert_eq!(error_code(loser), "projection_edit_object_conflict");
+    let (status, saved) = source.post(port, "edit", json!({
+        "operation":"read","projectionId":envelope.projection_id
+    }));
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(saved["revision"], 3);
+    assert_eq!(saved["objects"]["shared"]["value"]["x"], x);
     let retried=if left.0==200 {receiver.post(port,"edit",b)} else {source.post(port,"edit",a)};
     assert_eq!(error_code(&retried),"projection_edit_object_conflict");
     assert_eq!(source.post(port,"edit",edit_apply(&envelope,"delete",3,2,vec![json!({"objectId":"shared","value":null})])).1["revision"],4);

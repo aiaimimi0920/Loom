@@ -64,14 +64,17 @@ fn store_rejects_run_and_event_documents_outside_the_json_budget() {
 #[test]
 fn in_memory_recovery_terminalizes_running_runs() {
     let mut store = InMemoryRunEvidenceStore::default();
+    let completed = sample_run("run-a", "succeeded");
     store
         .insert_run(sample_run("run-b", "running"), vec![started_event()])
         .expect("insert running run");
     store
-        .insert_run(sample_run("run-a", "succeeded"), vec![])
+        .insert_run(completed.clone(), vec![])
         .expect("insert completed run");
 
     assert_eq!(store.recover_interrupted_runs().expect("recover"), 1);
+    assert_eq!(store.get_run("run-a").unwrap(), Some(completed));
+    assert!(store.get_events("run-a").unwrap().unwrap().is_empty());
     let recovered = store.get_run("run-b").expect("read").unwrap();
     assert_eq!(recovered["status"], "failed");
     assert_eq!(recovered["error"]["code"], "daemon_restarted");

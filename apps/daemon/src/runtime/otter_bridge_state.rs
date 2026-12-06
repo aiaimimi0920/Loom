@@ -98,6 +98,8 @@ struct OtterBridgeBroadcastHub {
     next_subscriber_id: Arc<AtomicUsize>,
     history: Arc<(Mutex<VecDeque<OtterBridgeHistoryEntry>>, Condvar)>,
     next_sequence: Arc<AtomicUsize>,
+    #[cfg(test)]
+    history_waiters: Arc<AtomicUsize>,
 }
 
 #[derive(Clone)]
@@ -131,6 +133,8 @@ impl OtterBridgeBroadcastHub {
             next_subscriber_id: Arc::new(AtomicUsize::new(1)),
             history: Arc::new((Mutex::new(VecDeque::new()), Condvar::new())),
             next_sequence: Arc::new(AtomicUsize::new(HOOK_BRIDGE_RECOVERY_CURSOR + 1)),
+            #[cfg(test)]
+            history_waiters: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -217,7 +221,12 @@ impl OtterBridgeBroadcastHub {
             if remaining.is_zero() {
                 return (after, false, Vec::new());
             }
-            let Ok((next_history, timed_out)) = changed.wait_timeout(history, remaining) else {
+            #[cfg(test)]
+            self.history_waiters.fetch_add(1, Ordering::SeqCst);
+            let waited = changed.wait_timeout(history, remaining);
+            #[cfg(test)]
+            self.history_waiters.fetch_sub(1, Ordering::SeqCst);
+            let Ok((next_history, timed_out)) = waited else {
                 return (after, false, Vec::new());
             };
             history = next_history;

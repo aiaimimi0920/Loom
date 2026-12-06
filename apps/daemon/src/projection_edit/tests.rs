@@ -72,14 +72,22 @@ fn projection_edit_failed_commit_does_not_publish_or_consume_operation() {
         store.commit(session.clone()).unwrap_err().code,
         "projection_edit_storage_failed"
     );
-    assert!(store.get(&session.session_id).is_err());
+    let binding = session.bindings.iter().next().unwrap();
+    assert!(
+        store.find(binding).is_none(),
+        "failed commit published a binding"
+    );
     fs::remove_file(&path).unwrap();
     assert_eq!(
         store.commit(session.clone()).unwrap_err().code,
         "projection_edit_storage_failed"
     );
     let mut store = Store::open(path.clone()).unwrap();
-    assert!(store.commit(session.clone()).is_ok());
+    assert!(matches!(
+        store.get(&session.session_id),
+        Err(error) if error.code == "projection_edit_not_found"
+    ));
+    store.commit(session.clone()).unwrap();
     let restored = Store::open(path).unwrap();
     assert!(restored
         .get(&session.session_id)

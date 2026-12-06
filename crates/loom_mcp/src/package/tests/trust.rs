@@ -95,6 +95,26 @@ fn refuses_a_package_whose_files_changed_after_it_was_signed() {
 fn requires_a_trusted_publisher_key_when_the_policy_asks_for_one() {
     let root = std::env::temp_dir().join(staging_name());
     let key = generate_signing_key("fixture-key");
+    let signed = signed_package_bytes(&key, b"Write-Output ready");
+    write_trust_store(
+        &root,
+        &TrustStore {
+            policy: TrustPolicy::RequireTrusted,
+            ..TrustStore::default()
+        },
+    );
+    let error = install_server_package(&root, &signed)
+        .err()
+        .expect("verified signature without a trusted key must not install");
+    let expected = loom_plugin_security::PluginSecurityError::TrustPolicyRejected(
+        PackageTrustStatus::Verified,
+    )
+    .to_string();
+    assert!(matches!(error, McpPackageError::Trust(message) if message == expected));
+    assert!(!root
+        .join("mcp/packages/publisher.test/fixture-search")
+        .exists());
+
     write_trust_store(
         &root,
         &TrustStore {
@@ -109,25 +129,12 @@ fn requires_a_trusted_publisher_key_when_the_policy_asks_for_one() {
         },
     );
 
-    install_server_package(&root, &signed_package_bytes(&key, b"Write-Output ready"))
-        .expect("a package signed by a trusted key installs");
+    install_server_package(&root, &signed).expect("a package signed by a trusted key installs");
 
     let active =
         read_active_state(&root, "publisher.test", "fixture-search").expect("read active state");
     assert_eq!(active.trust_status, PackageTrustStatus::Trusted);
 
-    // A signature made with some other key is refused: the publisher named in the manifest has a
-    // pinned key here, and this is not it.
-    let other = generate_signing_key("other-key");
-    let error =
-        match install_server_package(&root, &signed_package_bytes(&other, b"Write-Output odd")) {
-            Ok(_) => panic!("an untrusted key must not satisfy require-trusted"),
-            Err(error) => error,
-        };
-    assert!(
-        matches!(&error, McpPackageError::Trust(_)),
-        "unexpected error: {error}"
-    );
     let _ = fs::remove_dir_all(root);
 }
 

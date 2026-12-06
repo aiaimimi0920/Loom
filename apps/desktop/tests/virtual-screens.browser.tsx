@@ -117,14 +117,15 @@ async function run() {
   split()!.click();
   await until(() => current.tiles.length === 2, "vertical split did not apply");
   const [first, second] = current.tiles.map(tile => tilePixelCrop(tile, endpoint));
-  check(first.y === 270 && first.height === 270 && second.y === 540 && second.height === 270,
+  check(first.x === 480 && first.width === 960 && first.y === 270 && first.height === 270
+    && second.x === 480 && second.width === 960 && second.y === 540 && second.height === 270,
     `vertical split did not partition the original cropped screen: ${JSON.stringify([first, second])}`);
 
   const old = "/first/v1/surfaces/resources", next = "/second/v1/surfaces/resources";
   chooseImage();
   await until(() => requests.has(old) && picker().disabled, "first upload did not begin");
   document.getElementById("switch")!.click();
-  await tick();
+  await until(() => !picker().disabled, "switching daemons did not make the active picker available");
   chooseImage();
   await until(() => requests.has(next) && picker().disabled, "second daemon upload did not begin");
   requests.get(old)!();

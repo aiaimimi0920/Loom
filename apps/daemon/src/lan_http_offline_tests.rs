@@ -83,10 +83,9 @@ fn boundary(path: &str, limit: usize) {
         "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:8766\r\nContent-Type: application/json\r\n"
     );
     for extra in [
-        "Authorization: Bearer admin\r\n".into(),
-        "Origin: https://evil\r\n".into(),
-        "Transfer-Encoding: chunked\r\n".into(),
-        format!("Content-Length: {}\r\n", limit + 1),
+        "Authorization: Bearer admin\r\n",
+        "Origin: https://evil\r\n",
+        "Transfer-Encoding: chunked\r\n",
     ] {
         assert!(read_request(
             &mut format!("{head}{extra}\r\n").as_bytes(),
@@ -94,6 +93,15 @@ fn boundary(path: &str, limit: usize) {
         )
         .is_err());
     }
+    let oversized = format!("{head}Content-Length: {}\r\n\r\n", limit + 1);
+    let error = read_request(&mut oversized.as_bytes(), "127.0.0.1:8766")
+        .err()
+        .expect("reject oversized offline peer body");
+    assert_eq!(
+        error.to_string(),
+        "LAN request body exceeds limit",
+        "{path}"
+    );
     // Missing credentials may pass the adapter, but must be rejected by device or signed-peer owners.
     assert!(read_request(
         &mut format!("{head}Content-Length: 2\r\n\r\n{{}}").as_bytes(),

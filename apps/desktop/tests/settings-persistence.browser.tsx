@@ -18,10 +18,12 @@ stored.hook_cache.recycle_bin_max_entries = 23;
 const writes: Array<{ url: string; settings: LoomSettings }> = [];
 let mode: "ok" | "unavailable" | "incomplete" = "ok";
 let reads = 0, paths = 0, shortcutReads = 0;
-const policyWrites: Array<{ url: string; policy: Policy }> = [];
+type DeviceRequest = { requestId: string; receiverGeneration: string; expectedRevision: number };
+const policyWrites: Array<DeviceRequest & { url: string; policy: Policy }> = [];
 const toasts: AppToastEntry[] = [];
 appToastSubscribers.add((toast) => toasts.push(toast));
-let acceptLocaleRequest = false, rejectPolicyRequest = false, localeRequests = 0;
+let acceptLocaleRequest = false, rejectPolicyRequest = false;
+const localeRequests: Array<DeviceRequest & { language: string }> = [];
 const shortcutDevices = ["a", "b"].map((id) => ({
   id, name: "Same Otter", kind: "computer", address: id === "a" ? "otter://local" : "otter://connection",
   approval: "approved", enabled: true, publicKey: `fixture-key-${id}`, createdAt: 1,
@@ -48,6 +50,7 @@ let releaseA: (() => void) | undefined;
 let releaseB: (() => void) | undefined;
 let deferA = false, deferB = false, hideDeviceB = false, includeIneligible = false, unreadableB = false;
 let localAliasWatermarkReads = 0;
+const appliedResponses = new Set<string>();
 
 function settleWatermark(id: DeviceId, status: "applied" | "conflict") {
   const request = lastRequest[id]!;
@@ -81,9 +84,11 @@ async function watermarkResponse(id: DeviceId, init?: RequestInit) {
   }
   if (state.offline) return reply({ ...identity, state: "offline" });
   if (id === "b" && unreadableB) return reply({ ...identity, state: "unavailable", snapshot: null });
+  const receipt = receipts[id];
+  if (receipt?.status === "applied") appliedResponses.add(receipt.requestId);
   return reply({
-    ...identity, state: "ready", snapshot: receipts[id]?.status === "applied" ? state.snapshot : snapshot,
-    receipts: receipts[id] ? [receipts[id]] : [],
+    ...identity, state: "ready", snapshot: receipt?.status === "applied" ? state.snapshot : snapshot,
+    receipts: receipt ? [receipt] : [],
   });
 }
 const reply = (value: unknown, status = 200) => Response.json(value, { status });
@@ -101,21 +106,25 @@ window.fetch = async (input, init) => {
     }
     return reply({ devices, pending: [{ ...shortcutDevices[0], id: "pending", approval: "pending" }], connectedClients: 2 });
   }
-  const watermarkPath = url.match(/^\/c\/v1\/devices\/([ab])\/watermark(?:-requests)?$/);
-  if (watermarkPath) return watermarkResponse(watermarkPath[1] as "a" | "b", init);
+  const method = init?.method ?? "GET";
+  const watermarkPath = url.match(/^\/c\/v1\/devices\/([ab])\/watermark(-requests)?$/);
+  if (watermarkPath && method === (watermarkPath[2] ? "POST" : "GET")) {
+    return watermarkResponse(watermarkPath[1] as DeviceId, init);
+  }
   if (url === "/c/v1/devices/device-000-local/watermark") {
     ++localAliasWatermarkReads;
     return reply({ error: { code: "watermark_device_unavailable", message: "watermark_device_unavailable" } }, 403);
   }
-  if (url === "/c/v1/devices/b/locale-requests") {
-    ++localeRequests;
+  if (url === "/c/v1/devices/b/locale-requests" && method === "POST") {
+    const body = JSON.parse(String(init?.body));
+    localeRequests.push(body);
     if (!acceptLocaleRequest) return reply({}, 409);
     return reply({ locale: { ...shortcutDevices[1].locale,
-      request: { ...JSON.parse(String(init?.body)), status: "pending", validForMs: 15000, expiresAt: 15001 } } }, 202);
+      request: { ...body, status: "pending", validForMs: 15000, expiresAt: 15001 } } }, 202);
   }
-  if (url.startsWith("/c/v1/devices/") && url.endsWith("/shortcut-requests")) {
+  if (url === "/c/v1/devices/b/shortcut-requests" && method === "POST") {
     const body = JSON.parse(String(init?.body));
-    policyWrites.push({ url, policy: body.policy });
+    policyWrites.push({ ...body, url });
     return rejectPolicyRequest
       ? reply({ requestId: body.requestId, status: "conflict" })
       : reply({ requestId: body.requestId, status: "pending" }, 202);
@@ -151,6 +160,8 @@ async function until(check: () => boolean, message: string) {
   while (!check()) { if (performance.now() > end) throw Error(message); await pause(16); }
 }
 function requireThat(ok: boolean, message: string) { if (!ok) throw Error(message); }
+const forDeviceB = (request: DeviceRequest) => typeof request.requestId === "string" && request.requestId.length > 0
+  && request.receiverGeneration === "fixture-b" && request.expectedRevision === 1;
 
 async function run() {
   render("/a");
@@ -224,7 +235,7 @@ async function run() {
   await until(() => policyWrites.length > 0, "explicit shortcut edit did not reach Otter");
   await pause(300);
   const submitted = policyWrites[0];
-  requireThat(policyWrites.length === 1 && submitted.url === "/c/v1/devices/b/shortcut-requests"
+  requireThat(policyWrites.length === 1 && forDeviceB(submitted)
     && submitted.policy.bindings.some(({ action, chord }) => action === "capture.region" && chord?.key === 119 && chord.modifiers === 2),
     "explicit shortcut edit did not submit exactly one request to the selected device");
   tab("General")!.click();
@@ -237,13 +248,16 @@ async function run() {
   };
   requestLanguage();
   await until(() => toasts.length > 0, "rejected language change had no feedback");
-  requireThat(localeRequests === 1 && toasts[0].level === "warning" && displayLanguage()?.value === "en",
+  requireThat(localeRequests.length === 1 && forDeviceB(localeRequests[0]) && localeRequests[0].language === "zh-Hans"
+    && toasts[0].level === "warning" && displayLanguage()?.value === "en",
     "rejected language change appeared to be applied");
   acceptLocaleRequest = true;
   toasts.length = 0;
   requestLanguage();
   await until(() => toasts.length > 0, "queued language change had no feedback");
-  requireThat(localeRequests === 2 && toasts[0].level === "info" && !toasts[0].text.includes("Applied")
+  requireThat(localeRequests.length === 2 && forDeviceB(localeRequests[1]) && localeRequests[1].language === "zh-Hans"
+    && localeRequests[1].requestId !== localeRequests[0].requestId
+    && toasts[0].level === "info" && !toasts[0].text.includes("Applied")
     && displayLanguage()?.value === "en", "queued language change appeared to be applied");
   rejectPolicyRequest = true;
   toasts.length = 0;
@@ -251,7 +265,9 @@ async function run() {
   dnd.value = "off";
   dnd.dispatchEvent(new Event("change", { bubbles: true }));
   await until(() => toasts.length > 0, "conflicting fullscreen policy had no feedback");
-  requireThat(policyWrites.length === 2 && toasts[0].level === "warning" && dnd.value === "games",
+  requireThat(policyWrites.length === 2 && forDeviceB(policyWrites[1])
+    && policyWrites[1].requestId !== submitted.requestId && policyWrites[1].policy.fullscreen.enabled === false
+    && policyWrites[1].policy.fullscreen.scope === "games_only" && toasts[0].level === "warning" && dnd.value === "games",
     "conflicting fullscreen policy appeared to be applied");
   const selectTarget = (id: string) => {
     targets()!.value = id;
@@ -313,7 +329,8 @@ async function run() {
     && JSON.stringify(a.request.mark) === JSON.stringify(b.request.mark) && b.request.mark.pattern === "Shared export",
   "broadcast did not use independent device CAS and one common watermark");
   settleWatermark("a", "applied");
-  await pause(700);
+  await until(() => appliedResponses.has(a.request.requestId), "first broadcast receipt was never read");
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   requireThat(toasts.length === 0 && !!save()?.matches(":disabled"), "first receipt completed the whole broadcast");
   settleWatermark("b", "applied");
   await until(() => toasts.length === 1 && !!watermarkSwitch()?.matches(":enabled"),

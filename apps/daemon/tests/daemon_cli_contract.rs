@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -19,16 +19,34 @@ unsafe extern "system" {
     fn GenerateConsoleCtrlEvent(ctrl_event: u32, process_group_id: u32) -> i32;
 }
 
-fn unique_temp_dir(name: &str) -> PathBuf {
-    let mut dir = std::env::temp_dir();
-    dir.push(format!(
-        "loom-daemon-cli-contract-{}-{}",
-        name,
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("create temp dir");
-    dir
+fn daemon_fixture() -> (tempfile::TempDir, Command) {
+    let root = tempfile::Builder::new()
+        .prefix("loom-daemon-cli-contract-")
+        .tempdir()
+        .expect("create isolated daemon fixture");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_loom-daemon"));
+    command
+        .env("LOOM_DAEMON_HOST", "127.0.0.1")
+        .env("LOOM_DAEMON_PORT", "0")
+        .env(
+            "LOOM_CAPABILITY_MANIFEST_DIR",
+            root.path().join("capabilities"),
+        )
+        .env("LOOM_CONTROL_PLANE_ROOT", root.path().join("control-plane"))
+        .env("LOOM_CONFIGURATION_ROOT", root.path().join("configuration"));
+    for name in [
+        "LOOM_DAEMON_TOKEN",
+        "LOOM_RUN_STORE_PATH",
+        "LOOM_DAEMON_WORKERS",
+        "LOOM_DAEMON_QUEUE_CAPACITY",
+        "LOOM_GATEWAY_BASE_URL",
+        "LOOM_GATEWAY_MODEL",
+        "LOOM_GATEWAY_TOKEN",
+        "LOOM_GATEWAY_TIMEOUT_SECS",
+    ] {
+        command.env_remove(name);
+    }
+    (root, command)
 }
 
 fn wait_for_manifest(manifest_path: &Path) -> serde_json::Value {
@@ -122,19 +140,12 @@ impl Drop for ChildGuard {
 
 #[test]
 fn daemon_binary_writes_local_capability_manifest_from_cli_arg() {
-    let temp_dir = unique_temp_dir("manifest-arg");
-    let manifest_dir = temp_dir.join("capabilities");
-    let exe = env!("CARGO_BIN_EXE_loom-daemon");
+    let (root, mut command) = daemon_fixture();
+    let manifest_dir = root.path().join("cli-manifest");
     let child = ChildGuard::new(
-        Command::new(exe)
+        command
             .arg("--manifest-dir")
             .arg(&manifest_dir)
-            .env("LOOM_DAEMON_HOST", "127.0.0.1")
-            .env("LOOM_DAEMON_PORT", "0")
-            .env("LOOM_CONTROL_PLANE_ROOT", temp_dir.join("control-plane"))
-            .env_remove("LOOM_RUN_STORE_PATH")
-            .env_remove("LOOM_DAEMON_WORKERS")
-            .env_remove("LOOM_DAEMON_QUEUE_CAPACITY")
             .spawn()
             .expect("spawn loom daemon"),
     );
@@ -142,6 +153,7 @@ fn daemon_binary_writes_local_capability_manifest_from_cli_arg() {
     let manifest = wait_for_manifest(&manifest_dir.join("loom.json"));
     child.stop();
 
+    assert!(!root.path().join("capabilities/loom.json").exists());
     assert_eq!(manifest["schemaVersion"], 1);
     assert_eq!(manifest["appId"], "loom");
     assert_eq!(manifest["displayName"], "Loom");
@@ -162,21 +174,9 @@ fn daemon_binary_writes_local_capability_manifest_from_cli_arg() {
 
 #[test]
 fn daemon_binary_writes_local_capability_manifest_from_env_var() {
-    let temp_dir = unique_temp_dir("manifest-env");
-    let manifest_dir = temp_dir.join("capabilities");
-    let exe = env!("CARGO_BIN_EXE_loom-daemon");
-    let child = ChildGuard::new(
-        Command::new(exe)
-            .env("LOOM_DAEMON_HOST", "127.0.0.1")
-            .env("LOOM_DAEMON_PORT", "0")
-            .env("LOOM_CAPABILITY_MANIFEST_DIR", &manifest_dir)
-            .env("LOOM_CONTROL_PLANE_ROOT", temp_dir.join("control-plane"))
-            .env_remove("LOOM_RUN_STORE_PATH")
-            .env_remove("LOOM_DAEMON_WORKERS")
-            .env_remove("LOOM_DAEMON_QUEUE_CAPACITY")
-            .spawn()
-            .expect("spawn loom daemon"),
-    );
+    let (root, mut command) = daemon_fixture();
+    let manifest_dir = root.path().join("capabilities");
+    let child = ChildGuard::new(command.spawn().expect("spawn loom daemon"));
 
     let manifest = wait_for_manifest(&manifest_dir.join("loom.json"));
     child.stop();
@@ -194,25 +194,16 @@ fn daemon_binary_writes_local_capability_manifest_from_env_var() {
 
 #[test]
 fn daemon_binary_exposes_ai_gateway_configuration_from_environment() {
-    let temp = tempfile::tempdir().expect("isolated Gateway daemon state");
-    let temp_dir = temp.path();
-    let manifest_dir = temp_dir.join("capabilities");
+    let (root, mut command) = daemon_fixture();
+    let manifest_dir = root.path().join("capabilities");
     let gateway_url = "http://127.0.0.1:4200";
     let gateway_token = "test-gateway-config-token";
-    let exe = env!("CARGO_BIN_EXE_loom-daemon");
     let child = ChildGuard::new(
-        Command::new(exe)
-            .env("LOOM_DAEMON_HOST", "127.0.0.1")
-            .env("LOOM_DAEMON_PORT", "0")
-            .env("LOOM_CAPABILITY_MANIFEST_DIR", &manifest_dir)
-            .env("LOOM_CONTROL_PLANE_ROOT", temp_dir.join("control-plane"))
-            .env_remove("LOOM_RUN_STORE_PATH")
+        command
             .env("LOOM_GATEWAY_MODEL", "test-model")
             .env("LOOM_GATEWAY_BASE_URL", gateway_url)
             .env("LOOM_GATEWAY_TOKEN", gateway_token)
             .env("LOOM_GATEWAY_TIMEOUT_SECS", "1")
-            .env_remove("LOOM_DAEMON_WORKERS")
-            .env_remove("LOOM_DAEMON_QUEUE_CAPACITY")
             .spawn()
             .expect("spawn Gateway-configured Loom daemon"),
     );
@@ -237,81 +228,57 @@ fn daemon_binary_exposes_ai_gateway_configuration_from_environment() {
 
 #[test]
 fn daemon_binary_creates_sqlite_run_store_under_control_plane_root() {
-    let temp_dir = unique_temp_dir("sqlite-store");
-    let manifest_dir = temp_dir.join("capabilities");
-    let control_plane_root = temp_dir.join("control-plane");
-    let exe = env!("CARGO_BIN_EXE_loom-daemon");
-    let child = ChildGuard::new(
-        Command::new(exe)
-            .env("LOOM_DAEMON_HOST", "127.0.0.1")
-            .env("LOOM_DAEMON_PORT", "0")
-            .env("LOOM_CAPABILITY_MANIFEST_DIR", &manifest_dir)
-            .env("LOOM_CONTROL_PLANE_ROOT", &control_plane_root)
-            .env_remove("LOOM_RUN_STORE_PATH")
-            .env_remove("LOOM_DAEMON_WORKERS")
-            .env_remove("LOOM_DAEMON_QUEUE_CAPACITY")
-            .spawn()
-            .expect("spawn daemon"),
+    let (root, mut command) = daemon_fixture();
+    let child = ChildGuard::new(command.spawn().expect("spawn daemon"));
+    assert_sqlite_run_store(
+        root.path(),
+        &root.path().join("control-plane/runs/loom-runs.sqlite3"),
     );
-
-    let _manifest = wait_for_manifest(&manifest_dir.join("loom.json"));
     child.stop();
+}
 
-    assert!(control_plane_root
-        .join("runs")
-        .join("loom-runs.sqlite3")
-        .exists());
-    fs::remove_dir_all(temp_dir).expect("cleanup");
+fn assert_sqlite_run_store(root: &Path, expected_path: &Path) {
+    let manifest = wait_for_manifest(&root.join("capabilities/loom.json"));
+    let transport = &manifest["transport"];
+    let status = http_json_get(
+        transport["baseUrl"].as_str().expect("daemon base URL"),
+        "/status",
+        transport["authToken"].as_str().expect("daemon bearer"),
+    );
+    assert_eq!(status["run_store"]["mode"], "sqlite");
+    assert_eq!(status["run_store"]["persistent"], true);
+    let mut header = [0; 16];
+    fs::File::open(expected_path)
+        .expect("expected SQLite run-store file")
+        .read_exact(&mut header)
+        .expect("read SQLite file header");
+    assert_eq!(&header, b"SQLite format 3\0");
 }
 
 #[test]
 fn daemon_binary_honors_run_store_path_override() {
-    let temp_dir = unique_temp_dir("sqlite-store-override");
-    let manifest_dir = temp_dir.join("capabilities");
-    let control_plane_root = temp_dir.join("control-plane");
-    let override_path = temp_dir.join("custom").join("evidence.sqlite3");
-    let exe = env!("CARGO_BIN_EXE_loom-daemon");
+    let (root, mut command) = daemon_fixture();
+    let override_path = root.path().join("custom/evidence.sqlite3");
     let child = ChildGuard::new(
-        Command::new(exe)
-            .env("LOOM_DAEMON_HOST", "127.0.0.1")
-            .env("LOOM_DAEMON_PORT", "0")
-            .env("LOOM_CAPABILITY_MANIFEST_DIR", &manifest_dir)
-            .env("LOOM_CONTROL_PLANE_ROOT", &control_plane_root)
+        command
             .env("LOOM_RUN_STORE_PATH", &override_path)
-            .env_remove("LOOM_DAEMON_WORKERS")
-            .env_remove("LOOM_DAEMON_QUEUE_CAPACITY")
             .spawn()
             .expect("spawn daemon"),
     );
 
-    let _manifest = wait_for_manifest(&manifest_dir.join("loom.json"));
+    assert_sqlite_run_store(root.path(), &override_path);
     child.stop();
-
-    assert!(override_path.exists());
-    assert!(!control_plane_root
-        .join("runs")
-        .join("loom-runs.sqlite3")
+    assert!(!root
+        .path()
+        .join("control-plane/runs/loom-runs.sqlite3")
         .exists());
-    fs::remove_dir_all(temp_dir).expect("cleanup");
 }
 
 #[test]
 fn daemon_binary_uses_bounded_request_executor_by_default() {
-    let temp_dir = unique_temp_dir("bounded-executor-default");
-    let manifest_dir = temp_dir.join("capabilities");
-    let exe = env!("CARGO_BIN_EXE_loom-daemon");
-    let child = ChildGuard::new(
-        Command::new(exe)
-            .env("LOOM_DAEMON_HOST", "127.0.0.1")
-            .env("LOOM_DAEMON_PORT", "0")
-            .env("LOOM_CAPABILITY_MANIFEST_DIR", &manifest_dir)
-            .env("LOOM_CONTROL_PLANE_ROOT", temp_dir.join("control-plane"))
-            .env_remove("LOOM_RUN_STORE_PATH")
-            .env_remove("LOOM_DAEMON_WORKERS")
-            .env_remove("LOOM_DAEMON_QUEUE_CAPACITY")
-            .spawn()
-            .expect("spawn daemon"),
-    );
+    let (root, mut command) = daemon_fixture();
+    let manifest_dir = root.path().join("capabilities");
+    let child = ChildGuard::new(command.spawn().expect("spawn daemon"));
 
     let manifest = wait_for_manifest(&manifest_dir.join("loom.json"));
     let bearer_token = manifest["transport"]["authToken"]
@@ -327,37 +294,31 @@ fn daemon_binary_uses_bounded_request_executor_by_default() {
     assert_eq!(status["requestExecutor"]["mode"], "bounded_workers");
     assert_eq!(status["requestExecutor"]["workers"], 4);
     assert_eq!(status["requestExecutor"]["queueCapacity"], 32);
-    fs::remove_dir_all(temp_dir).expect("cleanup");
 }
 
 #[cfg(windows)]
 #[test]
 fn daemon_binary_exits_cleanly_on_console_break() {
-    let temp_dir = unique_temp_dir("console-break-shutdown");
-    let manifest_dir = temp_dir.join("capabilities");
-    let exe = env!("CARGO_BIN_EXE_loom-daemon");
-    let child = Command::new(exe)
-        .creation_flags(CREATE_NEW_PROCESS_GROUP)
-        .env("LOOM_DAEMON_HOST", "127.0.0.1")
-        .env("LOOM_DAEMON_PORT", "0")
-        .env("LOOM_CAPABILITY_MANIFEST_DIR", &manifest_dir)
-        .env("LOOM_CONTROL_PLANE_ROOT", temp_dir.join("control-plane"))
-        .env_remove("LOOM_RUN_STORE_PATH")
-        .env_remove("LOOM_DAEMON_WORKERS")
-        .env_remove("LOOM_DAEMON_QUEUE_CAPACITY")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn console-break Loom daemon");
+    let (root, mut command) = daemon_fixture();
+    let manifest_dir = root.path().join("capabilities");
+    let mut child = ChildGuard::new(
+        command
+            .creation_flags(CREATE_NEW_PROCESS_GROUP)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn console-break Loom daemon"),
+    );
 
     let _manifest = wait_for_manifest(&manifest_dir.join("loom.json"));
-    let signaled = unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.id()) };
+    let signaled =
+        unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.child.as_ref().unwrap().id()) };
     assert_ne!(signaled, 0, "send CTRL_BREAK_EVENT to Loom daemon");
 
-    let (exited_before_deadline, output) = wait_for_exit_or_stop(child, Duration::from_secs(5));
+    let (exited_before_deadline, output) =
+        wait_for_exit_or_stop(child.child.take().unwrap(), Duration::from_secs(5));
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    fs::remove_dir_all(temp_dir).expect("cleanup console-break fixture");
 
     assert!(
         exited_before_deadline,
@@ -379,7 +340,6 @@ fn daemon_binary_rejects_invalid_request_executor_environment() {
         ("LOOM_DAEMON_QUEUE_CAPACITY", "1025"),
         ("LOOM_DAEMON_QUEUE_CAPACITY", "bad"),
     ];
-    let exe = env!("CARGO_BIN_EXE_loom-daemon");
     let occupied_listener = TcpListener::bind(("127.0.0.1", 0)).expect("reserve loopback port");
     let occupied_port = occupied_listener
         .local_addr()
@@ -388,19 +348,10 @@ fn daemon_binary_rejects_invalid_request_executor_environment() {
         .to_string();
 
     for (name, value) in cases {
-        let temp_dir = unique_temp_dir(&format!("invalid-executor-{name}-{value}"));
-        let manifest_path = temp_dir.join("capabilities").join("loom.json");
-        let child = Command::new(exe)
-            .env("LOOM_DAEMON_HOST", "127.0.0.1")
+        let (root, mut command) = daemon_fixture();
+        let manifest_path = root.path().join("capabilities/loom.json");
+        let child = command
             .env("LOOM_DAEMON_PORT", &occupied_port)
-            .env(
-                "LOOM_CAPABILITY_MANIFEST_DIR",
-                temp_dir.join("capabilities"),
-            )
-            .env("LOOM_CONTROL_PLANE_ROOT", temp_dir.join("control-plane"))
-            .env_remove("LOOM_RUN_STORE_PATH")
-            .env_remove("LOOM_DAEMON_WORKERS")
-            .env_remove("LOOM_DAEMON_QUEUE_CAPACITY")
             .env(name, value)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -411,7 +362,6 @@ fn daemon_binary_rejects_invalid_request_executor_environment() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         let manifest_created = manifest_path.exists();
-        fs::remove_dir_all(&temp_dir).expect("cleanup invalid daemon fixture");
 
         assert!(
             exited_before_deadline,
@@ -421,10 +371,12 @@ fn daemon_binary_rejects_invalid_request_executor_environment() {
             !output.status.success(),
             "{name}={value} exited successfully"
         );
-        assert!(
-            stderr.contains(name),
-            "stderr did not name {name}: {stderr}"
-        );
+        let expected = match (name, value) {
+            (_, "bad") => format!("{name} must be an unsigned integer, got `{value}`"),
+            ("LOOM_DAEMON_WORKERS", _) => format!("{name} must be between 1 and 32, got {value}"),
+            _ => format!("{name} must be between 1 and 1024, got {value}"),
+        };
+        assert!(stderr.contains(&expected), "expected {expected}: {stderr}");
         assert!(
             !stderr.contains("bind loom daemon"),
             "{name}={value} attempted to bind before validation: {stderr}"

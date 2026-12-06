@@ -418,15 +418,32 @@ mod tests {
         let a = Account {
             client_id: "loom".into(),
             state: random(),
-            verifier: random(),
+            verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into(),
             started: 100,
             ..Default::default()
         };
         let url = reqwest::Url::parse(&authorization(&a)).unwrap();
         assert_eq!(url.origin().ascii_serialization(), ISSUER);
-        assert!(url
-            .query_pairs()
-            .any(|(k, v)| k == "redirect_uri" && v == CALLBACK));
+        assert_eq!(url.path(), "/oauth2/v1/authorize");
+        for (name, expected) in [
+            ("redirect_uri", CALLBACK),
+            ("client_id", "loom"),
+            ("response_type", "code"),
+            ("state", a.state.as_str()),
+            ("code_challenge_method", "S256"),
+            (
+                "code_challenge",
+                "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            ),
+        ] {
+            let values: Vec<_> = url
+                .query_pairs()
+                .filter(|(key, _)| key == name)
+                .map(|(_, value)| value)
+                .collect();
+            assert_eq!(values, [expected], "{name}");
+        }
+        assert!(!url.as_str().contains(&a.verifier));
         let path = format!("/v1/naccount/callback?state={}&code=one", a.state);
         assert_eq!(
             callback_code(&path, &a, 101).unwrap().as_deref(),

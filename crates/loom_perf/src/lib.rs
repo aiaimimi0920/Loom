@@ -115,9 +115,22 @@ mod tests {
     }
 
     #[test]
-    fn an_unset_override_leaves_the_default_in_force() {
-        // This metric name is used by no gate, so no other test can be setting it.
-        assert_eq!(budget("unset_metric_for_test", 42), Ok(42));
+    fn blank_and_absent_overrides_use_the_default_but_an_integer_changes_the_limit() {
+        const METRIC: &str = "budget_override_for_test";
+        let variable = budget_env_var(METRIC);
+        std::env::remove_var(&variable);
+        let absent = budget(METRIC, 42);
+        std::env::set_var(&variable, " \t ");
+        let blank = budget(METRIC, 42);
+        std::env::set_var(&variable, " 21 ");
+        let overridden = budget(METRIC, 42);
+        let exceeded = check(METRIC, "bytes", 22, 42);
+        std::env::remove_var(&variable);
+
+        assert_eq!(absent, Ok(42));
+        assert_eq!(blank, Ok(42));
+        assert_eq!(overridden, Ok(21));
+        assert!(exceeded.unwrap_err().contains("over budget by 1 bytes"));
     }
 
     #[test]

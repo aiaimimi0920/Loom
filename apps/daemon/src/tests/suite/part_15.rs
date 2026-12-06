@@ -42,9 +42,21 @@ fn daemon_otter_canvas_prefers_live_otter_workflow_snapshot_when_available() {
     clear_otter_canvas_runtime_state(None);
     let root = unique_temp_dir("otter-canvas-live-workflow");
     let appdata = unique_temp_dir("otter-canvas-live-workflow-appdata");
+    let session_dir = appdata.join("com.yamiyu.hook");
+    fs::create_dir_all(&session_dir).expect("create competing session directory");
+    fs::write(
+        session_dir.join("session.json"),
+        r#"{"stickers":[{"id":"disk-only","type":"sticker","x":0,"y":0,"w":80,"h":80}],"links":[]}"#,
+    )
+    .expect("write competing disk session");
     let previous_appdata = std::env::var("APPDATA").ok();
     std::env::set_var("APPDATA", &appdata);
     let runtime = test_daemon_runtime_from_config(&root, DaemonConfig::localhost(0));
+
+    let (status, body) = otter_canvas_snapshot().expect("disk snapshot before live update");
+    assert_eq!(status, 200);
+    let disk: Value = serde_json::from_str(&body).expect("disk snapshot JSON");
+    assert_eq!(disk["nodes"][0]["id"], "disk-only");
 
     let workflow = run_otter_bridge_text(
             &runtime,
@@ -103,6 +115,7 @@ fn daemon_otter_canvas_prefers_live_otter_workflow_snapshot_when_available() {
     assert_eq!(canvas["available"], true);
     assert_eq!(canvas["workflowId"], HOOK_LIVE_WORKFLOW_ID);
     assert_eq!(canvas["nodes"].as_array().expect("nodes").len(), 2);
+    assert_eq!(canvas["nodes"][0]["id"], "capture");
     assert_eq!(canvas["nodes"][1]["id"], "missing-art-node");
     assert_eq!(canvas["nodes"][1]["kind"], "art");
     assert_eq!(canvas["nodes"][1]["status"], "ready");

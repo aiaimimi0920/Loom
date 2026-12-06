@@ -273,9 +273,14 @@ fn atomic_json_writes_keep_the_previous_file_and_leave_no_temporary() {
 #[test]
 fn device_update_persists_enabled_state_and_removal() {
     let root = unique_temp_dir("device-update");
+    let path = root.join("settings").join("devices.json");
+    let read_saved = || -> DeviceRegistryDocument {
+        serde_json::from_slice(&fs::read(&path).expect("read device registry"))
+            .expect("decode device registry")
+    };
     let registry = Arc::new(Mutex::new(
         DeviceRegistryStore::new(
-            root.join("settings").join("devices.json"),
+            path.clone(),
             "127.0.0.1:18766".parse().expect("local address"),
         )
         .expect("open device registry"),
@@ -304,17 +309,19 @@ fn device_update_persists_enabled_state_and_removal() {
         &hook_bridge,
     )
     .expect("disable remote device");
-    let updated = registry
-        .lock()
-        .expect("device registry")
+    let saved = read_saved();
+    let updated = saved
         .devices
-        .get(&remote_id)
-        .expect("updated remote device")
-        .clone();
+        .iter()
+        .find(|device| device.id == remote_id)
+        .expect("persisted remote device");
     assert_eq!(updated.name, "Studio iPad");
     assert_eq!(updated.address, "192.168.1.37");
     assert!(!updated.enabled);
     remove_managed_device(&remote_id, &registry, &hook_bridge).expect("remove remote device");
-    assert_eq!(registry.lock().expect("device registry").devices.len(), 1);
+    let saved = read_saved();
+    assert_eq!(saved.devices.len(), 1);
+    assert!(saved.devices[0].is_local);
+    assert_ne!(saved.devices[0].id, remote_id);
     let _ = fs::remove_dir_all(root);
 }

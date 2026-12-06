@@ -112,7 +112,6 @@ mod package_http {
         let f = fixture();
         assert_eq!(prepare(&f).0, 403);
         assert_eq!(f.approve(0, true).0, 200);
-        assert_eq!(f.prepare(f.request.clone()).0, 200);
         let (status, r) = prepare(&f);
         assert_eq!(status, 200, "{r}");
         let proof = loom_plugin_security::local_art_grant::verify_visibility_package(
@@ -155,7 +154,7 @@ mod package_http {
         }
     }
     #[test]
-    fn local_art_package_http_resource_rejects_modified_signature_and_unpaired_device() {
+    fn local_art_package_http_resource_rejects_modified_signature_and_non_owner_device() {
         let f = fixture();
         assert_eq!(f.approve(0, true).0, 200);
         let (status, r) = prepare(&f);

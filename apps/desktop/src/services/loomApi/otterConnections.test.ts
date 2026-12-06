@@ -37,8 +37,13 @@ test("connection decisions use the administrator API rather than a client receip
 });
 
 test("connection list surfaces authentication errors instead of fabricating an empty list", async (context) => {
-  context.mock.method(globalThis, "fetch", async () => new Response("denied", { status: 401 }));
-  await assert.rejects(loadOtterConnections("http://localhost:8765"));
+  const request = context.mock.method(globalThis, "fetch", async (url: string, options?: RequestInit) => {
+    assert.equal(url, "http://localhost:8765/v1/otter/connections");
+    assert.equal(options?.method ?? "GET", "GET");
+    return new Response("denied", { status: 401 });
+  });
+  await assert.rejects(loadOtterConnections("http://localhost:8765"), /\/v1\/otter\/connections.*HTTP 401/);
+  assert.equal(request.mock.callCount(), 1);
 });
 
 test("LAN approval is a current policy and preserves the explicit password update boundary", async (context) => {

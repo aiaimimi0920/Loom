@@ -46,16 +46,22 @@ test("starts a stopped Otter bridge and keeps monitoring it", async () => {
 
 test("retries when status or startup fails", async () => {
   const scheduled: Array<{ callback: () => void; delayMs: number }> = [];
-  let attempts = 0;
+  let reads = 0;
+  let starts = 0;
   const handle = maintainOtterBridgeAvailability(
     { baseUrl: "http://127.0.0.1:8765", websocketUrl: "invalid" },
     {
       readStatus: async () => {
-        attempts += 1;
-        if (attempts === 1) throw new Error("daemon warming up");
+        reads += 1;
+        if (reads === 1) throw new Error("daemon warming up");
+        return status(false);
+      },
+      start: async (_baseUrl, port) => {
+        assert.equal(port, undefined);
+        starts += 1;
+        if (starts === 1) throw new Error("startup failed");
         return status(true);
       },
-      start: async () => status(true),
       schedule: (callback, delayMs) => {
         scheduled.push({ callback, delayMs });
         return {} as unknown as ReturnType<typeof setTimeout>;
@@ -65,10 +71,16 @@ test("retries when status or startup fails", async () => {
   );
 
   await flush();
+  assert.equal(starts, 0);
   assert.equal(scheduled[0].delayMs, 1_000);
-  scheduled.shift()?.callback();
+  scheduled.shift()!.callback();
   await flush();
-  assert.equal(attempts, 2);
+  assert.equal(starts, 1);
+  assert.equal(scheduled[0].delayMs, 1_000);
+  scheduled.shift()!.callback();
+  await flush();
+  assert.equal(reads, 3);
+  assert.equal(starts, 2);
   assert.equal(scheduled[0].delayMs, 5_000);
   handle.dispose();
 });
@@ -76,6 +88,7 @@ test("retries when status or startup fails", async () => {
 test("dispose prevents a late status response from starting the bridge", async () => {
   let resolveStatus: ((value: LoomOtterBridgeStatus) => void) | undefined;
   let starts = 0;
+  let scheduled = 0;
   const handle = maintainOtterBridgeAvailability(
     { baseUrl: "http://127.0.0.1:8765", websocketUrl: "ws://127.0.0.1:19820" },
     {
@@ -86,13 +99,18 @@ test("dispose prevents a late status response from starting the bridge", async (
         starts += 1;
         return status(true);
       },
-      schedule: () => ({} as unknown as ReturnType<typeof setTimeout>),
+      schedule: () => {
+        scheduled += 1;
+        return {} as unknown as ReturnType<typeof setTimeout>;
+      },
       clear: () => undefined,
     },
   );
 
+  assert.ok(resolveStatus, "status read must be in flight before dispose");
   handle.dispose();
-  resolveStatus?.(status(false));
+  resolveStatus(status(false));
   await flush();
   assert.equal(starts, 0);
+  assert.equal(scheduled, 0);
 });

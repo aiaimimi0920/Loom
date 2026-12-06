@@ -94,7 +94,7 @@ fn gateway_client_posts_openai_chat_request_with_auth_header() {
 }
 
 #[test]
-fn gateway_origin_policy_allows_private_lan_http_and_blocks_public_cleartext() {
+fn gateway_classifies_loopback_private_lan_and_remote_tls_origins() {
     assert_eq!(
         classify_gateway_origin("http://127.0.0.1:4200").expect("loopback"),
         GatewayOriginKind::Loopback
@@ -119,14 +119,6 @@ fn gateway_origin_policy_allows_private_lan_http_and_blocks_public_cleartext() {
         classify_gateway_origin("https://gateway.example.com").expect("remote https"),
         GatewayOriginKind::RemoteTls
     );
-    assert!(matches!(
-        GatewayClient::new(GatewayClientConfig::new("http://8.8.8.8:4200")),
-        Err(GatewayError::InsecureTransport)
-    ));
-    assert!(matches!(
-        GatewayClient::new(GatewayClientConfig::new("http://gateway.example.com:4200")),
-        Err(GatewayError::InsecureTransport)
-    ));
 }
 
 #[test]

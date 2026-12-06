@@ -56,10 +56,10 @@ fn workflow_runtime_required_node_blocks_preview() {
             "required-blocks-preview",
             r#"name: Required Blocks Preview
 nodes:
-  - id: required
-    uses: test.publisher/missing-required-tool
   - id: preview
     uses: __sticker__
+  - id: required
+    uses: test.publisher/missing-required-tool
 "#,
         )
         .expect("save workflow");
@@ -78,7 +78,7 @@ nodes:
         json!({ "input_base64": TEST_IMAGE }),
         |preview| previews.push(preview),
     )
-    .expect_err("required node should fail before preview publication");
+    .expect_err("required node failure must prevent publication of the available preview");
 
     assert!(matches!(
         error,

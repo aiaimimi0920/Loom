@@ -6,22 +6,16 @@ use loom_native_image::process_image;
 #[test]
 fn oversized_surface_is_rejected() {
     let image = DynamicImage::new_rgba8(8193, 1);
-    assert!(process_image("core.image.invert", &image, &HashMap::new()).is_err());
-}
-
-#[test]
-fn oversized_radius_is_rejected_without_truncation() {
-    let image = DynamicImage::new_rgba8(1, 1);
-    let params = HashMap::from([("radius".to_owned(), serde_json::json!(u64::MAX))]);
-    assert!(process_image("core.image.blur", &image, &params).is_err());
+    let error = process_image("core.image.invert", &image, &HashMap::new()).unwrap_err();
+    assert_eq!(error, "native image surface limit exceeded");
 }
 
 #[test]
 fn malformed_numeric_parameters_are_rejected() {
     let image = DynamicImage::new_rgba8(1, 1);
-    for (art, name) in [
-        ("core.image.blur", "radius"),
-        ("core.image.pixelate", "blockSize"),
+    for (art, name, field) in [
+        ("core.image.blur", "radius", "radius"),
+        ("core.image.pixelate", "blockSize", "pixel_size"),
     ] {
         for value in [
             serde_json::json!(-1),
@@ -29,14 +23,18 @@ fn malformed_numeric_parameters_are_rejected() {
             serde_json::json!("128"),
             serde_json::json!(u64::MAX),
         ] {
-            let params = HashMap::from([(name.to_owned(), value)]);
-            assert!(process_image(art, &image, &params).is_err());
+            let params = HashMap::from([(name.to_owned(), value.clone())]);
+            let error = process_image(art, &image, &params).unwrap_err();
+            assert!(
+                error.starts_with(&format!("invalid {field}: expected integer")),
+                "{art} accepted another failure for {value}: {error}"
+            );
         }
     }
 }
 
 #[test]
-fn cancelled_or_expired_jobs_do_not_decode_input() {
+fn cancellation_and_deadline_take_precedence_over_invalid_input() {
     use loom_native_image::process_art_controlled;
     use std::sync::atomic::AtomicBool;
     use std::time::Instant;

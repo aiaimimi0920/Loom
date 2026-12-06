@@ -1,4 +1,4 @@
-use std::fs;
+use std::{collections::BTreeMap, fs};
 
 use loom_protocol::{SurfaceResourceKind, SurfaceResourceLease};
 use uuid::Uuid;
@@ -59,7 +59,7 @@ fn reopening_an_unchanged_store_does_not_rewrite_the_lease_table() {
 }
 
 #[test]
-fn reopening_trims_a_valid_lease_table_to_the_runtime_cap() {
+fn reopening_trims_a_valid_lease_table_to_the_runtime_cap_and_writes_it_back() {
     let root = std::env::temp_dir().join(format!("loom-surface-lease-cap-{}", Uuid::new_v4()));
     let mut store = SurfaceResourceStore::new(&root).expect("create store");
     let template = store
@@ -74,10 +74,21 @@ fn reopening_trims_a_valid_lease_table_to_the_runtime_cap() {
         .expect("register resource");
     store.leases.clear();
     let base_expiration = crate::unix_time_millis().saturating_add(60_000);
+    let expiring_first = [
+        0,
+        MAX_ACTIVE_RESOURCE_LEASES / 2,
+        MAX_ACTIVE_RESOURCE_LEASES + 2,
+    ];
+    let mut expected = BTreeMap::new();
     for index in 0..(MAX_ACTIVE_RESOURCE_LEASES + 3) {
         let mut lease = template.clone();
         lease.lease_id = format!("lease:loaded-{index:04}");
-        lease.expires_at_ms = base_expiration.saturating_add(index as u64);
+        if expiring_first.contains(&index) {
+            lease.expires_at_ms = base_expiration;
+        } else {
+            lease.expires_at_ms = base_expiration + 1_000;
+            expected.insert(lease.lease_id.clone(), lease.clone());
+        }
         store.leases.insert(lease.lease_id.clone(), lease);
     }
     store
@@ -86,15 +97,11 @@ fn reopening_trims_a_valid_lease_table_to_the_runtime_cap() {
     drop(store);
 
     let reloaded = SurfaceResourceStore::new(&root).expect("normalize oversized lease table");
-    assert_eq!(reloaded.leases.len(), MAX_ACTIVE_RESOURCE_LEASES);
-    assert!(!reloaded.leases.contains_key("lease:loaded-0000"));
-    assert!(reloaded.leases.contains_key(&format!(
-        "lease:loaded-{:04}",
-        MAX_ACTIVE_RESOURCE_LEASES + 2
-    )));
+    assert_eq!(reloaded.leases, expected);
+    let persisted: BTreeMap<String, SurfaceResourceLease> =
+        serde_json::from_slice(&fs::read(root.join("leases.json")).unwrap()).unwrap();
+    assert_eq!(persisted, expected);
     drop(reloaded);
-    let reloaded_again = SurfaceResourceStore::new(&root).expect("reload normalized table");
-    assert_eq!(reloaded_again.leases.len(), MAX_ACTIVE_RESOURCE_LEASES);
     let _ = fs::remove_dir_all(root);
 }
 

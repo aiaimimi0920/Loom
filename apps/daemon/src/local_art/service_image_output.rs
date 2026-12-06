@@ -117,6 +117,13 @@ mod tests {
     #[test]
     fn service_image_output_rejects_files_urls_multiple_images_and_oversized_metadata() {
         let used = Arc::new(AtomicUsize::new(0));
+        let image = output()["content"][0].clone();
+        let two_images = json!({"content":[image.clone(),image]});
+        assert!(matches!(
+            prepare(two_images, &used),
+            Err("local_art_image_output_invalid")
+        ));
+        assert_eq!(used.load(Ordering::Acquire), 0);
         for value in [
             json!({"output_path":"c:/secret.png"}),
             json!({"content":[{"type":"image","mimeType":"image/png","data":"https://example.org/a.png"}]}),

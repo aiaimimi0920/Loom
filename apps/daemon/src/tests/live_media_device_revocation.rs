@@ -131,7 +131,7 @@ fn natural_source_session_expiry_closes_idle_socket_and_rejects_reconnect() {
     assert!(!state.closed);
     assert_eq!(state.viewer_connections.get(&viewer), Some(&1));
     assert!(f.devices.lock().unwrap().devices[&owner].enabled);
-    assert!(f.connect(&token, "source").is_err());
+    denied_upgrade(&f, &token, "source", 401);
 }
 
 #[test]
@@ -156,6 +156,6 @@ fn natural_viewer_session_expiry_closes_idle_socket_without_stalling_peer() {
         .send(tungstenite::Message::Binary(encoded_live_frame(2)))
         .unwrap();
     assert_eq!(binary(&mut retained), 2);
-    assert!(f.connect(&viewer_token, "viewer").is_err());
+    denied_upgrade(&f, &viewer_token, "viewer", 401);
     assert!(f.sessions.get("live:device-auth").unwrap().source_connected);
 }

@@ -188,6 +188,7 @@ fn otter_bridge_status_advertises_only_formal_namespaced_protocol() {
     let status = otter_bridge_status_json(&runtime);
     assert_eq!(status["protocol"], loom_protocol::HOOK_PROTOCOL_VERSION);
     let methods = status["methods"].as_array().expect("Otter methods");
+    assert!(!methods.is_empty());
     assert!(methods.iter().all(|method| {
         method
             .as_str()

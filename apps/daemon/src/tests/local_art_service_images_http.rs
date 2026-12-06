@@ -76,21 +76,11 @@ fn local_art_service_images_http_permission_wire_and_owner_cannot_be_bypassed() 
     assert_eq!(f.service("submit-images", invalid).0, 403);
 }
 #[test]
-fn local_art_service_images_http_cancel_and_revoke_are_terminal_and_cleanup_staging() {
+fn local_art_service_images_http_cancel_cleans_staging_and_revocation_blocks_resubmit() {
     let f = image_fixture();
     let submit = image_request(&f, "call:image-cancel", json!({"hang":true}));
     assert_eq!(f.service("submit-images", submit.clone()).0, 200);
-    let end = Instant::now() + Duration::from_secs(3);
-    loop {
-        if f.service("poll", Fixture::service_control(&submit["call"]))
-            .1["progress"]["step"]
-            == 1
-        {
-            break;
-        }
-        assert!(Instant::now() < end);
-        thread::sleep(Duration::from_millis(10));
-    }
+    f.service_started(&submit["call"]);
     assert_eq!(
         f.service("cancel", Fixture::service_control(&submit["call"]))
             .1["status"],

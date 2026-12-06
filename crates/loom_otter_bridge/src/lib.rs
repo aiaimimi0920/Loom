@@ -214,9 +214,16 @@ mod tests {
         assert_eq!(event.protocol_version, HOOK_PROTOCOL_VERSION);
         assert_eq!(event.method, HOOK_EVENT_WORKFLOW_INSTANTIATED);
         assert_eq!(event.params["workflowId"], "workflow-a");
-        assert!(loom_workflow_store::WorkflowStore::new(&root)
+        assert_eq!(event.params["mode"], "reference");
+        let yaml = loom_workflow_store::WorkflowStore::new(&root)
             .load_workflow("hook-live")
-            .is_ok());
+            .expect("read persisted workflow");
+        let graph = loom_workflow_store::workflow_yaml_to_graph_json(&yaml).expect("parse graph");
+        assert_eq!(graph["nodes"][0]["id"], "node-a");
+        assert_eq!(
+            graph["nodes"][0]["data"]["artId"],
+            "neuro.official/example-echo"
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -251,6 +258,11 @@ mod tests {
             event.params["data"]["nodes"][0]["data"]["params"]["strength"],
             2
         );
+        let yaml = loom_workflow_store::WorkflowStore::new(&root)
+            .load_workflow("hook-live")
+            .expect("read persisted workflow");
+        let graph = loom_workflow_store::workflow_yaml_to_graph_json(&yaml).expect("parse graph");
+        assert_eq!(graph["nodes"][0]["data"]["params"]["strength"], 2);
         let _ = std::fs::remove_dir_all(root);
     }
 }

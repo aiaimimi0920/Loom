@@ -9,6 +9,7 @@ fn nested_runtime_uses_pinned_files_despite_overflow_uid_mounts() {
     spec.args = vec![
         "--exact".into(),
         "linux_supervisor_tests::remount_worker".into(),
+        "--ignored".into(),
         "--nocapture".into(),
     ];
     spec.env
@@ -26,6 +27,7 @@ fn nested_runtime_uses_pinned_files_despite_overflow_uid_mounts() {
 }
 
 #[test]
+#[ignore = "child fixture launched by nested_runtime_uses_pinned_files_despite_overflow_uid_mounts"]
 fn remount_worker() {
     match std::env::var("LOOM_TEST_REMOUNT_STAGE").as_deref() {
         Ok("mount") => {
@@ -54,6 +56,7 @@ fn remount_worker() {
             command.args([
                 "--exact",
                 "linux_supervisor_tests::remount_worker",
+                "--ignored",
                 "--nocapture",
             ]);
             let output = command
@@ -88,6 +91,7 @@ fn remount_worker() {
                 .args([
                     "--exact",
                     "linux_supervisor_tests::remount_worker",
+                    "--ignored",
                     "--nocapture",
                 ])
                 .env_remove(crate::linux_bootstrap::ENV_KEY)
@@ -99,12 +103,14 @@ fn remount_worker() {
                 "{}",
                 String::from_utf8_lossy(&output.stderr)
             );
+            assert!(String::from_utf8_lossy(&output.stdout).contains("SUPERVISOR_REJECTED"));
             println!("PINNED_SUPERVISORS_OK");
         }
         Ok("reject") => {
             let result = run_with_input(&ProcessSpec::new("/bin/true"), b"");
             assert!(matches!(result, Err(ProcessError::Isolation(_))));
+            println!("SUPERVISOR_REJECTED");
         }
-        _ => {}
+        other => panic!("unexpected remount fixture stage: {other:?}"),
     }
 }

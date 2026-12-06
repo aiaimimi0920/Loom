@@ -31,14 +31,17 @@ async function listen(t, handler) {
 
 const pageUrl = "http://tauri.localhost/";
 const socketPath = "/devtools/page/ABCDEF0123456789ABCDEF0123456789";
-const target = (port, url = pageUrl) => ({
-  type: "page", url, webSocketDebuggerUrl: `ws://127.0.0.1:${port}${socketPath}`,
+const target = (port, url = pageUrl, path = socketPath) => ({
+  type: "page", url, webSocketDebuggerUrl: `ws://127.0.0.1:${port}${path}`,
 });
 
 test("display probe uses the discovered page on the requested loopback port", async (t) => {
   const { server, port } = await listen(t, (req, res) => {
     assert.equal(req.url, "/json/list");
-    res.end(JSON.stringify([target(port, "http://tauri.localhost.invalid/"), target(port)]));
+    res.end(JSON.stringify([
+      target(port, "http://tauri.localhost.invalid/", "/devtools/page/FEDCBA9876543210FEDCBA9876543210"),
+      target(port),
+    ]));
   });
   server.on("upgrade", (req, socket) => {
     assert.equal(req.url, socketPath);

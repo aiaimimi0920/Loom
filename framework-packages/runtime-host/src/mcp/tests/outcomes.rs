@@ -30,7 +30,9 @@ fn multi_call_outcomes_keep_successes_and_continue_after_a_failure() {
     });
 
     assert_eq!(visited, vec!["first", "second", "third"]);
-    assert!(matches!(outcomes[0], McpCallOutcome::Success(_)));
-    assert!(matches!(outcomes[1], McpCallOutcome::Failure(ref error) if error == "second failed"));
-    assert!(matches!(outcomes[2], McpCallOutcome::Success(_)));
+    assert!(matches!(
+        outcomes.as_slice(),
+        [McpCallOutcome::Success(first), McpCallOutcome::Failure(error), McpCallOutcome::Success(third)]
+        if *first == json!({"id":"first"}) && error == "second failed" && *third == json!({"id":"third"})
+    ));
 }

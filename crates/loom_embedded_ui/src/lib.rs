@@ -89,8 +89,18 @@ mod tests {
         let spa = resolve_ui_asset("devices/overview").expect("spa fallback");
         assert_eq!(spa.path, "index.html");
 
-        assert!(resolve_ui_asset("../secret.txt").is_none());
-        assert!(resolve_ui_asset(".env").is_none());
+        // These would fall back to the index if path normalization admitted them.
+        for invalid in [
+            "devices..backup/overview",
+            ".hidden/overview",
+            "devices//overview",
+            r"devices\overview",
+            "devices?query/overview",
+            "devices#fragment/overview",
+            "devices/\noverview",
+        ] {
+            assert!(resolve_ui_asset(invalid).is_none(), "{invalid:?}");
+        }
         assert!(resolve_ui_asset("static/js/does-not-exist-9999.js").is_none());
     }
 }

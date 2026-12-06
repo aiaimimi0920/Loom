@@ -103,21 +103,32 @@ mod tests {
         0, 0, 0, 1, 0x67, 0x42, 0, 30, 0, 0, 1, 0x68, 1, 0, 0, 1, 0x65, 1,
     ];
     #[test]
-    fn h264_accepts_bounded_idr_headers_and_delta_and_rejects_false_flags() {
+    fn h264_accepts_idr_and_delta_and_rejects_false_flags_or_bad_syntax() {
         assert!(validate_h264(&metadata(true), IDR).is_ok());
         assert!(validate_h264(&metadata(false), &[0, 0, 1, 0x41, 1]).is_ok());
         assert!(validate_h264(&metadata(false), IDR).is_err());
         assert!(validate_h264(&metadata(true), &[0, 0, 1, 0x41, 1]).is_err());
-        for invalid in [
-            vec![],
-            vec![0, 0, 1, 0x65, 1],
-            vec![0, 0, 1, 0xe5, 1],
-            vec![0; LIVE_MAX_H264_PAYLOAD + 1],
-            [0, 0, 1, 9].repeat(257),
-        ] {
+        for invalid in [vec![], vec![0, 0, 1, 0x65, 1], vec![0, 0, 1, 0xe5, 1]] {
             assert!(validate_h264(&metadata(true), &invalid).is_err());
         }
     }
+
+    #[test]
+    fn h264_enforces_payload_and_nal_count_independently() {
+        let metadata = metadata(true);
+        let mut payload = IDR.to_vec();
+        payload.resize(LIVE_MAX_H264_PAYLOAD, 0xff);
+        assert!(validate_h264(&metadata, &payload).is_ok());
+        payload.push(0xff);
+        assert!(validate_h264(&metadata, &payload).is_err());
+
+        let mut units = [0, 0, 1, 9].repeat(253);
+        units.extend_from_slice(IDR);
+        assert!(validate_h264(&metadata, &units).is_ok());
+        units.extend_from_slice(&[0, 0, 1, 9]);
+        assert!(validate_h264(&metadata, &units).is_err());
+    }
+
     #[test]
     fn h264_rejects_profile_changes_and_headers_after_picture() {
         for (width, height) in [(321, 240), (0, 240), (4096, 4096)] {
@@ -139,8 +150,10 @@ mod tests {
             IDR
         )
         .is_err());
-        let mut mixed = IDR.to_vec();
-        mixed.extend_from_slice(&[0, 0, 1, 0x41, 1]);
-        assert!(validate_h264(&metadata(true), &mixed).is_err());
+        for suffix in [&IDR[..8], &IDR[8..13], &[0, 0, 1, 0x41, 1]] {
+            let mut mixed = IDR.to_vec();
+            mixed.extend_from_slice(suffix);
+            assert!(validate_h264(&metadata(true), &mixed).is_err());
+        }
     }
 }

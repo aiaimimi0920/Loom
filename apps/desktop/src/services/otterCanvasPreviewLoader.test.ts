@@ -70,12 +70,29 @@ test("queued work is bounded and pre-aborted work never starts", async () => {
   release(); await first;
 });
 
-test("aborting retry backoff releases the slot without another read", async () => {
-  let calls = 0;
+test("an aborted preview is not read again after backoff and queued work proceeds", { timeout: 2000 }, async () => {
+  const reads: string[] = [];
   const controller = new AbortController();
-  const loader = createOtterCanvasPreviewLoader(async () => { calls++; throw new Error("HTTP/1.1 503 Busy"); });
+  let finishDelay: (() => void) | undefined;
+  const loader = createOtterCanvasPreviewLoader(async (_base, path) => {
+    reads.push(path);
+    if (path === "preview") throw new Error("HTTP/1.1 503 Busy");
+    return path;
+  }, {
+    concurrency: 1,
+    sleep: (_delay, signal) => {
+      assert.equal(signal, controller.signal);
+      return new Promise<void>((resolve) => { finishDelay = resolve; });
+    },
+  });
   const pending = loader.load("local", "preview", controller.signal);
-  await tick(); controller.abort();
+  await tick();
+  assert.ok(finishDelay, "first read must reach retry backoff");
+  const next = loader.load("local", "next");
+  assert.deepEqual(reads, ["preview"]);
+  controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
-  await tick(); assert.equal(calls, 1);
+  finishDelay();
+  assert.equal(await next, "next");
+  assert.deepEqual(reads, ["preview", "next"]);
 });

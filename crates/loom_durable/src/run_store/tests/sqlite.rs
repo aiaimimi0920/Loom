@@ -47,6 +47,8 @@ fn sqlite_store_survives_reopen_and_continues_sequence() {
                 .collect::<Vec<_>>(),
             vec![1, 2, 3]
         );
+        assert_eq!(events[1]["kind"], "run_interrupted");
+        assert_eq!(events[1]["error"]["code"], "daemon_restarted");
     }
     remove_sqlite_files(&path);
 }
@@ -62,7 +64,7 @@ fn sqlite_store_satisfies_run_evidence_contract() {
 }
 
 #[test]
-fn sqlite_invalid_event_batch_leaves_no_partial_run() {
+fn sqlite_rejects_invalid_event_batches_before_writing() {
     let path = unique_sqlite_path("invalid-batch");
     {
         let mut store = SqliteRunEvidenceStore::open(&path).expect("open store");
@@ -259,7 +261,7 @@ fn sqlite_store_rejects_oversized_persisted_json_on_reopen() {
 }
 
 #[test]
-fn sqlite_immediate_transactions_preserve_concurrent_writers() {
+fn sqlite_preserves_runs_and_event_sequences_under_concurrent_writes() {
     use std::sync::{Arc, Barrier};
 
     const WRITERS: usize = 8;
@@ -271,10 +273,13 @@ fn sqlite_immediate_transactions_preserve_concurrent_writers() {
         let path = path.clone();
         let barrier = Arc::clone(&barrier);
         writers.push(std::thread::spawn(move || {
-            let mut store = SqliteRunEvidenceStore::open(&path).expect("open writer store");
             barrier.wait();
+            let mut store = SqliteRunEvidenceStore::open(&path).expect("open writer store");
             store
-                .insert_run(sample_run(&format!("run-{index:02}"), "succeeded"), vec![])
+                .insert_run(
+                    sample_run(&format!("run-{index:02}"), "succeeded"),
+                    vec![RunEventDraft::new("finished", json!({ "writer": index })).unwrap()],
+                )
                 .expect("insert concurrent run");
         }));
     }
@@ -282,12 +287,22 @@ fn sqlite_immediate_transactions_preserve_concurrent_writers() {
         writer.join().expect("writer thread");
     }
     let store = SqliteRunEvidenceStore::open(&path).expect("reopen store");
+    let mut sequences = Vec::new();
     for index in 0..WRITERS {
-        assert!(store
-            .get_run(&format!("run-{index:02}"))
-            .expect("read run")
-            .is_some());
+        let id = format!("run-{index:02}");
+        assert_eq!(
+            store.get_run(&id).unwrap(),
+            Some(sample_run(&id, "succeeded"))
+        );
+        let events = store.get_events(&id).expect("read events").unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["kind"], "finished");
+        assert_eq!(events[0]["writer"], index);
+        sequences.push(events[0]["sequence"].as_u64().unwrap());
     }
+    sequences.sort_unstable();
+    assert_eq!(sequences, (1..=WRITERS as u64).collect::<Vec<_>>());
+    drop(store);
     remove_sqlite_files(&path);
 }
 

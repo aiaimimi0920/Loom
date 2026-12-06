@@ -452,10 +452,16 @@ mod tests {
             store.read_rgba8(&info.handle).expect("read"),
             vec![10, 20, 30, 255]
         );
-        assert!(store
-            .read_png_data_url(&info.handle)
-            .expect("read png")
-            .starts_with("data:image/png;base64,"));
+        let output = store.read_png_data_url(&info.handle).expect("read png");
+        let payload = output
+            .strip_prefix("data:image/png;base64,")
+            .expect("PNG data URL");
+        let png = BASE64.decode(payload).expect("decode payload");
+        let image = image::load_from_memory_with_format(&png, ImageFormat::Png)
+            .expect("decode PNG")
+            .to_rgba8();
+        assert_eq!(image.dimensions(), (1, 1));
+        assert_eq!(image.into_raw(), [10, 20, 30, 255]);
     }
 
     #[test]
@@ -466,22 +472,44 @@ mod tests {
             .create_rgba8(2, 1, vec![10, 20, 30, 255])
             .expect_err("size mismatch fails");
 
-        assert!(error.to_string().contains("size"));
+        assert!(matches!(
+            error,
+            SharedImageError::SizeMismatch {
+                expected: 8,
+                actual: 4,
+                ..
+            }
+        ));
+        assert!(store.list().is_empty());
     }
 
     #[test]
-    fn shared_image_store_can_open_own_named_buffer_by_descriptor() {
-        let mut store = SharedImageStore::new_for_test("Loom_Test_Open");
-        let info = store
+    fn shared_image_descriptor_follows_platform_mapping_and_owner_lifetime() {
+        let mut owner = SharedImageStore::new();
+        let reader = SharedImageStore::new();
+        let info = owner
             .create_rgba8(1, 1, vec![1, 2, 3, 4])
             .expect("create shared image");
 
+        assert!(reader.get(&info.handle).is_none());
+        #[cfg(windows)]
         assert_eq!(
-            store
+            reader
                 .read_rgba8_or_open(&info.handle, info.size)
-                .expect("open/read by descriptor"),
+                .expect("open Windows mapping by descriptor"),
             vec![1, 2, 3, 4]
         );
+        #[cfg(not(windows))]
+        assert!(matches!(
+            reader.read_rgba8_or_open(&info.handle, info.size),
+            Err(SharedImageError::NotFound(handle)) if handle == info.handle
+        ));
+
+        assert!(owner.release(&info.handle));
+        assert!(matches!(
+            reader.read_rgba8_or_open(&info.handle, info.size),
+            Err(SharedImageError::NotFound(handle)) if handle == info.handle
+        ));
     }
 
     fn encode_test_png_data_url(pixel: [u8; 4]) -> String {

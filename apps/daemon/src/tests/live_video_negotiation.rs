@@ -48,12 +48,41 @@ mod live_video_negotiation_tests {
         let store = store();
         let lease = LiveVideoViewerLease::acquire(&store, "live:video", true).unwrap();
         let before = store.video_policy("live:video").unwrap();
+        let set_last_keyframe = |at| {
+            store
+                .lock_state()
+                .unwrap()
+                .get_mut("live:video")
+                .unwrap()
+                .video
+                .last_keyframe_request = Some(at);
+        };
+        // Keep the window closed regardless of runner scheduling.
+        set_last_keyframe(Instant::now() + Duration::from_secs(60));
         for _ in 0..100 {
             lease
                 .control(LiveVideoViewerControl::KeyframeRequest { epoch: 1 })
                 .unwrap();
         }
         assert_eq!(store.video_policy("live:video").unwrap(), before);
+        assert!(
+            store.lock_state().unwrap()["live:video"]
+                .video
+                .pending_keyframe
+        );
+        set_last_keyframe(Instant::now() - Duration::from_secs(1));
+        let LiveVideoSourceControl::VideoPolicy {
+            keyframe_sequence, ..
+        } = before;
+        let next = LiveVideoSourceControl::VideoPolicy {
+            epoch: 1,
+            h264_allowed: true,
+            keyframe_sequence: keyframe_sequence + 1,
+        };
+        assert_eq!(store.video_policy("live:video").unwrap(), next);
+        // Open a second window so an uncleared pending flag cannot hide behind the cooldown.
+        set_last_keyframe(Instant::now() - Duration::from_secs(1));
+        assert_eq!(store.video_policy("live:video").unwrap(), next);
         assert!(lease
             .control(LiveVideoViewerControl::VideoFallback { epoch: 2 })
             .is_err());

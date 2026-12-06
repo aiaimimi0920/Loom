@@ -3,7 +3,11 @@ use super::*;
 const DEVICE: &str =
     "Authorization: Device fixture-session\r\nX-Loom-Device-Nonce: unique-surface\r\n";
 fn parse(method: &str, path: &str, extra: &str) -> Result<Request> {
-    let bytes = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:8766\r\n{extra}\r\n");
+    parse_with_host(method, path, "127.0.0.1:8766", extra)
+}
+
+fn parse_with_host(method: &str, path: &str, host: &str, extra: &str) -> Result<Request> {
+    let bytes = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\n{extra}\r\n");
     read_request(&mut bytes.as_bytes(), "127.0.0.1:8766")
 }
 #[test]
@@ -94,26 +98,48 @@ fn surface_lan_requires_device_nonce_no_browser_and_original_bounds() {
         )
         .is_err());
     }
-    for extra in [
-        "Cookie: private=1\r\n",
-        "Origin: https://127.0.0.1:8766\r\n",
-        "Upgrade: websocket\r\n",
-        "Transfer-Encoding: chunked\r\n",
-        "Expect: 100-continue\r\n",
-        "Host: evil\r\n",
-        "Content-Length: 16385\r\n",
+    for (extra, expected) in [
+        ("Cookie: private=1\r\n", "Unsupported LAN header"),
+        (
+            "Origin: https://127.0.0.1:8766\r\n",
+            "Unsupported LAN header",
+        ),
+        ("Upgrade: websocket\r\n", "Upgrade not available over LAN"),
+        ("Transfer-Encoding: chunked\r\n", "Unsupported LAN header"),
+        ("Expect: 100-continue\r\n", "Unsupported LAN header"),
+        ("Host: 127.0.0.1:8766\r\n", "Duplicate header"),
+        (
+            "Content-Length: 16385\r\n",
+            "LAN request body exceeds limit",
+        ),
     ] {
-        assert!(parse(
+        let result = parse(
             "POST",
             path,
-            &format!("{DEVICE}Content-Type: application/json\r\n{extra}")
-        )
-        .is_err());
+            &format!("{DEVICE}Content-Type: application/json\r\n{extra}"),
+        );
+        assert_eq!(
+            result.err().expect("reject LAN request").to_string(),
+            expected
+        );
     }
-    assert!(parse(
+    let wrong_host = parse_with_host(
+        "POST",
+        path,
+        "localhost:8766",
+        &format!("{DEVICE}Content-Type: application/json\r\n"),
+    );
+    assert_eq!(
+        wrong_host.err().expect("reject wrong Host").to_string(),
+        "Unexpected LAN Host"
+    );
+    let get_body = parse(
         "GET",
         "/v1/surfaces/stream",
-        &format!("{DEVICE}Content-Length: 1\r\n")
-    )
-    .is_err());
+        &format!("{DEVICE}Content-Length: 1\r\n"),
+    );
+    assert_eq!(
+        get_body.err().expect("reject GET body").to_string(),
+        "LAN GET body is not allowed"
+    );
 }

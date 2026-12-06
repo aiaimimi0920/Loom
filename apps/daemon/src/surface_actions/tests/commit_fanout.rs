@@ -194,9 +194,8 @@ fn declared_action_executes_once_and_commits_patch_and_formal_result() {
         .submit(&instance_id, event)
         .expect("deduplicate completed action");
     assert_eq!(duplicate.status, SurfaceActionStatus::Succeeded);
-    std::thread::sleep(Duration::from_millis(50));
-    assert_eq!(executions.load(Ordering::SeqCst), 1);
     drop(executor);
+    assert_eq!(executions.load(Ordering::SeqCst), 1);
     let _ = std::fs::remove_dir_all(root);
 }
 

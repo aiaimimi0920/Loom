@@ -4,15 +4,9 @@ mod security_tests {
     use super::*;
 
     fn complete_art(root: &Path, id: &str) {
-        init_art(
-            root,
-            id,
-            "publisher.example/process",
-            "publisher.example",
-        )
-        .expect("initialize Art fixture");
-        fs::write(root.join("runtime/main.exe"), b"MZ-art-fixture")
-            .expect("write Art payload");
+        init_art(root, id, "publisher.example/process", "publisher.example")
+            .expect("initialize Art fixture");
+        fs::write(root.join("runtime/main.exe"), b"MZ-art-fixture").expect("write Art payload");
     }
 
     #[cfg(unix)]
@@ -87,7 +81,10 @@ mod security_tests {
         let output = root.join("package.zip");
 
         let error = pack_directory(&root, &output).expect_err("self-including output must fail");
-        assert!(error.to_string().contains("outside the source"), "{error:#}");
+        assert!(
+            error.to_string().contains("outside the source"),
+            "{error:#}"
+        );
         assert!(!output.exists());
         fs::remove_dir_all(root).ok();
     }
@@ -117,10 +114,14 @@ mod security_tests {
         fs::write(&digest, b"old digest").unwrap();
 
         pack_directory(&source, &output).expect("replace package outputs");
-        assert_ne!(fs::read(&output).unwrap(), b"old archive");
+        use sha2::{Digest, Sha256};
+        let archive = fs::read(&output).unwrap();
+        assert_ne!(archive, b"old archive");
         let sidecar = fs::read_to_string(&digest).unwrap();
-        assert!(!sidecar.contains("old digest"));
-        assert!(sidecar.ends_with("  package.zip\n"), "{sidecar}");
+        assert_eq!(
+            sidecar,
+            format!("{:x}  package.zip\n", Sha256::digest(&archive))
+        );
         fs::remove_dir_all(root).ok();
     }
 
@@ -139,11 +140,17 @@ mod security_tests {
         fs::remove_file(source.join("runtime/main.exe")).unwrap();
         let external = root.join("external.exe");
         fs::write(&external, b"external payload").unwrap();
-        assert!(create_file_link(&external, &source.join("runtime/main.exe")));
+        assert!(create_file_link(
+            &external,
+            &source.join("runtime/main.exe")
+        ));
         let error = validate_path_with_payload(&source, true, &TrustStore::default())
             .expect_err("linked payload must fail");
         let error_chain = format!("{error:#}");
-        assert!(error_chain.contains("links are not allowed"), "{error_chain}");
+        assert!(
+            error_chain.contains("links are not allowed"),
+            "{error_chain}"
+        );
         fs::remove_dir_all(root).ok();
     }
 
@@ -222,7 +229,9 @@ mod security_tests {
             "linked-conformance.sh"
         });
         if create_file_link(&executable, &linked_executable) {
-            assert!(run_conformance(&linked_executable, "publisher.example/process", &art).is_err());
+            assert!(
+                run_conformance(&linked_executable, "publisher.example/process", &art).is_err()
+            );
         }
 
         let error = run_conformance(&executable, "publisher.example/process", &art)

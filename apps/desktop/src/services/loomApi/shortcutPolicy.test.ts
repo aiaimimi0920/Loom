@@ -13,7 +13,7 @@ test("policy readback is bounded and preserves unbinding vs default", () => {
   assert.equal(effective(view.policy, "shortcuts.toggle"), null);
   assert.equal(parseView({ ...view, registered: [true, true, true, false] }), null);
   assert.equal(effective({ ...view.policy, bindings: [{ action: "capture.scroll", chord: null }] }, "capture.scroll"), null);
-  assert.equal(parseView({ ...view, registered: ["true", true, true] }), null);
+  assert.equal(parseView({ ...view, registered: ["true", ...view.registered.slice(1)] }), null);
   assert.equal(parseView({ ...view, revision: 2 ** 53 }), null);
   assert.equal(validPolicy({ ...view.policy, bindings: [{ action: "__proto__", chord: null }] }), false);
   assert.equal(recordKey({ key: "Escape", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false }), null);

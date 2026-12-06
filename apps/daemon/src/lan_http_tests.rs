@@ -55,7 +55,14 @@ fn local_art_routes_preserve_device_only_exact_scope_and_body_limits() {
             "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:8766\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
             limit + 1
         );
-        assert!(read_request(&mut head.as_bytes(), "127.0.0.1:8766").is_err());
+        let error = read_request(&mut head.as_bytes(), "127.0.0.1:8766")
+            .err()
+            .expect("reject oversized Local Art body");
+        assert_eq!(
+            error.to_string(),
+            "LAN request body exceeds limit",
+            "{path}"
+        );
     }
     for path in [
         "/v1/art/local/prepare",
@@ -115,7 +122,6 @@ fn lan_route_boundary_rejects_management_and_request_smuggling() {
         "Origin: https://evil\r\n",
         "Transfer-Encoding: chunked\r\n",
         "Host: other\r\n",
-        "Content-Length: 1048577\r\n",
     ] {
         assert!(read_request(
             &mut format!("{valid}{extra}\r\n").as_bytes(),

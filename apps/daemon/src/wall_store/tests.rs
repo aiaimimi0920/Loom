@@ -369,7 +369,10 @@ fn corrupt_unknown_duplicate_and_oversized_storage_fails_closed_without_overwrit
     let file = File::create(&path).unwrap();
     file.set_len(MAX_DOCUMENT_BYTES as u64 + 1).unwrap();
     drop(file);
-    assert!(WallStore::open(&root.0).is_err());
+    let error = WallStore::open(&root.0)
+        .err()
+        .expect("store over the byte budget was accepted");
+    assert_eq!(error.to_string(), "wall store exceeds size limit");
     assert_eq!(
         fs::metadata(&path).unwrap().len(),
         MAX_DOCUMENT_BYTES as u64 + 1
@@ -381,7 +384,11 @@ fn uncertain_persistence_failure_stops_serving_stale_state_until_reopen() {
     let root = TestRoot::new();
     let store = WallStore::open(&root.0).unwrap();
     populate(&store);
-    fs::rename(&store.path, root.0.join("preserved.json")).unwrap();
+    let before = store.snapshot(None).unwrap();
+    let path = store.path.clone();
+    let preserved = root.0.join("preserved.json");
+    let bytes = fs::read(&path).unwrap();
+    fs::rename(&path, &preserved).unwrap();
     fs::create_dir(&store.path).unwrap();
     let error = store.remove_layout(3, "living-room").unwrap_err();
     assert_eq!(error.status, 503);
@@ -393,7 +400,13 @@ fn uncertain_persistence_failure_stops_serving_stale_state_until_reopen() {
             .status,
         503
     );
-    let persisted: WallDocument =
-        serde_json::from_slice(&fs::read(root.0.join("preserved.json")).unwrap()).unwrap();
-    assert_eq!(persisted.revision, 3);
+    assert_eq!(fs::read(&preserved).unwrap(), bytes);
+    drop(store);
+    fs::rename(&path, root.0.join("blocked-target")).unwrap();
+    fs::rename(&preserved, &path).unwrap();
+    let reopened = WallStore::open(&root.0).unwrap();
+    let recovered = reopened.snapshot(None).unwrap();
+    assert_eq!(recovered.revision, before.revision);
+    assert_eq!(recovered.layouts, before.layouts);
+    reopened.connect("endpoint-left", "computer-a").unwrap();
 }

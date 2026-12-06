@@ -1,6 +1,6 @@
 {
   "name": "loom-desktop",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Loom desktop shell for the local Loom daemon",
   "type": "module",
   "private": true,

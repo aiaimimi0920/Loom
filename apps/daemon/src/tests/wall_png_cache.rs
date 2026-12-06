@@ -37,7 +37,11 @@ mod wall_png_cache_tests {
 
     #[test]
     fn wall_png_same_profile_shares_pixels_not_per_viewer_timestamps() {
-        let frame = frame(1);
+        let mut frame = frame(1);
+        frame.bytes = Arc::new(encoded_live_frame_with_payload(
+            1,
+            [3, 11, 91, 255].repeat(4),
+        ));
         let first = image(&frame, profile(2));
         let clone = frame.clone();
         for fps in [1, 2, 4, 10] {
@@ -68,7 +72,7 @@ mod wall_png_cache_tests {
             .unwrap()
             .to_rgb8();
         assert_eq!((pixels.width(), pixels.height()), (2, 2));
-        assert_eq!(pixels.as_raw(), &[1; 12]);
+        assert_eq!(pixels.as_raw(), &[91, 11, 3].repeat(4));
         drop(walls);
         fs::remove_dir_all(root).unwrap();
     }

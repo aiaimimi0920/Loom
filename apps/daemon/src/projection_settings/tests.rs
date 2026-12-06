@@ -120,10 +120,16 @@ fn malformed_groups_and_capacity_are_rejected_without_committing() {
     let mut duplicate = fixture("confirm");
     duplicate["groups"][0]["members"] = json!([{"deviceId":"source"},{"deviceId":"source"}]);
     assert!(store.update(update(duplicate)).is_err());
+    let groups: Vec<_> = (0..33)
+        .map(|id| json!({"groupId":format!("team-{id}"),"name":"Team","members":[]}))
+        .collect();
     let mut oversized = fixture("auto");
-    oversized["groups"] = json!(vec![oversized["groups"][0].clone(); 33]);
+    oversized["groups"] = json!(groups);
     assert!(store.update(update(oversized)).is_err());
     assert_eq!(store.view().unwrap().revision, 0);
+    let mut at_limit = fixture("auto");
+    at_limit["groups"] = json!(groups[..32]);
+    assert_eq!(store.update(update(at_limit)).unwrap().revision, 1);
     drop(store);
     fs::remove_dir_all(root).unwrap();
 }

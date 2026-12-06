@@ -152,9 +152,24 @@ mod tests {
         let mut acks = BTreeMap::from([("event-1".into(), ack(1, SurfaceActionStatus::Running))]);
         assert!(requests.pending(&acks).is_empty());
         assert!(!requests.has_execution(&acks));
+        let mut reused_event_id = ack(1, SurfaceActionStatus::Running);
+        reused_event_id.event_id = "event-0".into();
+        acks.insert("event-0".into(), reused_event_id);
+        assert!(requests.pending(&acks).is_empty());
+        assert!(!requests.has_execution(&acks));
+
+        acks.insert(
+            "event-0".into(),
+            ack(0, SurfaceActionStatus::AwaitingConfirmation),
+        );
+        assert!(requests.pending(&acks).is_empty());
+        assert!(!requests.has_execution(&acks));
+
         acks.insert("event-0".into(), ack(0, SurfaceActionStatus::Queued));
-        assert_eq!(requests.pending(&acks).len(), 1);
-        assert_eq!(requests.pending(&acks)[0].action_id, "submit");
+        let pending = requests.pending(&acks);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].action_id, "submit");
+        assert!(requests.has_execution(&acks));
     }
 
     #[test]

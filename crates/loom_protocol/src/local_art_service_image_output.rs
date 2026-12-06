@@ -110,7 +110,18 @@ mod tests {
         image.height = 1;
         image.png = "A".repeat(4 * MAX_PNG.div_ceil(3));
         assert_eq!(image.validate(), Err(Error::Limit));
-        assert!(Request::parse(br#"{"protocolVersion":"x","call":{},"path":"secret"}"#).is_err());
+        let mut request = serde_json::to_value(Request {
+            protocol_version: PROTOCOL.into(),
+            call: super::super::tests::submit_fixture(),
+            images: vec![],
+        })
+        .unwrap();
+        Request::parse(&serde_json::to_vec(&request).unwrap()).unwrap();
+        request["path"] = serde_json::json!("fixture.png");
+        assert_eq!(
+            Request::parse(&serde_json::to_vec(&request).unwrap()).unwrap_err(),
+            Error::Wire
+        );
         assert!(serde_json::from_str::<Image>(
             r#"{"width":1,"height":1,"digest":"a","png":"AQID","path":"x"}"#
         )

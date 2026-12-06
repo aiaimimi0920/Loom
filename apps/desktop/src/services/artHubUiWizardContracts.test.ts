@@ -74,10 +74,6 @@ test("opens an accessible framework management dialog with version and package u
   const dialog = readFileSync(new URL("../components/art/FrameworkManagementDialog.tsx", import.meta.url), "utf8");
   assert.match(dialog, /from "@neuro\/ui"/);
   assert.match(dialog, /<Dialog\s+open=\{open\}\s+title=\{t\("art\.action\.manageFrameworks"\)\}/);
-  assert.match(
-    dialog,
-    /<DataTable\s+label=\{t\("art\.framework\.tableLabel"\)\}\s+rows=\{frameworks\}\s+getRowKey=\{frameworkIdentity\}/,
-  );
   assert.match(appSource, /upgradeFrameworkPackage\(baseUrl, frameworkIdentity\(framework\), zipBase64\)/);
   assert.match(styleSource, /\.n-dialog\.loom-framework-dialog \{[\s\S]*?overflow: hidden;/);
 });

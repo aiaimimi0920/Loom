@@ -18,6 +18,20 @@ fn owner(g: &Grant) -> Owner {
         service: "service:ocr".into(),
     }
 }
+pub(super) fn submit_fixture() -> Submit {
+    Submit {
+        protocol_version: PROTOCOL.into(),
+        owner: owner(&grant()),
+        grant: Envelope {
+            algorithm: "ed25519".into(),
+            key_id: "fixture".into(),
+            payload: String::new(),
+            signature: String::new(),
+        },
+        input: json!({}),
+        timeout_ms: 1000,
+    }
+}
 #[test]
 fn service_owner_requires_exact_instance_scope_actor_and_live_grant() {
     let g = grant();
@@ -79,18 +93,7 @@ fn service_reply_rejects_cross_owner_and_contradictory_final_states() {
 #[test]
 fn service_input_progress_and_timeout_are_bounded() {
     let g = grant();
-    let mut submit = Submit {
-        protocol_version: PROTOCOL.into(),
-        owner: owner(&g),
-        grant: Envelope {
-            algorithm: "ed25519".into(),
-            key_id: "fixture".into(),
-            payload: String::new(),
-            signature: String::new(),
-        },
-        input: json!({}),
-        timeout_ms: 1000,
-    };
+    let mut submit = submit_fixture();
     // Outer signatures are verified at the HTTP route boundary; relational protocol validation is never treated as a trusted grant.
     assert_eq!(submit.validate(&g, "device:1", 1000), Ok(()));
     submit.timeout_ms = 0;

@@ -350,7 +350,9 @@ mod tests {
         assert_eq!(result["publicationId"], id);
         let path = PathBuf::from(result["path"].as_str().unwrap());
         assert_eq!(fs::read(&path).unwrap(), bytes);
-        assert!(!result.to_string().contains("fixture-access"));
+        let receipt = result.to_string();
+        assert!(!receipt.contains("fixture-access"));
+        assert!(!receipt.contains(&"a".repeat(64)));
         fs::remove_file(path).unwrap();
         fs::remove_dir(root.join("asset-library-downloads")).unwrap();
         fs::remove_dir(root).unwrap();
@@ -404,6 +406,15 @@ mod tests {
     }
     #[test]
     fn download_falls_back_to_public_store_package_without_grant() {
+        assert_public_package_download(Some("fixture-access".into()));
+    }
+
+    #[test]
+    fn anonymous_download_requests_public_store_package_directly() {
+        assert_public_package_download(None);
+    }
+
+    fn assert_public_package_download(token: Option<String>) {
         use std::{net::TcpListener, thread, time::Duration};
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
@@ -411,8 +422,9 @@ mod tests {
         let server_id = id.clone();
         let bytes = b"public store zip fixture";
         let sha = format!("{:x}", Sha256::digest(bytes));
+        let signed_in = token.is_some();
         let server = thread::spawn(move || {
-            for step in 0..2 {
+            for step in 0..(2 + usize::from(signed_in)) {
                 let (mut stream, _) = listener.accept().unwrap();
                 stream
                     .set_read_timeout(Some(Duration::from_secs(5)))
@@ -425,26 +437,43 @@ mod tests {
                     request.push(one[0]);
                 }
                 let request = String::from_utf8(request).unwrap().to_lowercase();
-                assert!(!request.contains("authorization:"));
-                let (body, content_type) = match step {
+                assert!(!request.contains("x-download-ticket:"));
+                let (status, body, content_type) = match step {
                     0 => {
                         assert!(request.starts_with(&format!("get /v1/catalog/{server_id} ")));
+                        if signed_in {
+                            assert!(request.contains("authorization: bearer fixture-access\r\n"));
+                        } else {
+                            assert!(!request.contains("authorization:"));
+                        }
                         (
+                            "200 OK",
                             json!({"id":server_id, "kind":"mcp", "policy":"loom-mcp-zip-format-v1", "size":bytes.len(), "sha256":sha}).to_string(),
                             "application/json",
                         )
                     }
+                    1 if signed_in => {
+                        assert!(request
+                            .starts_with(&format!("post /v1/publications/{server_id}/tickets ")));
+                        assert!(request.contains("authorization: bearer fixture-access\r\n"));
+                        let mut body = [0u8; 2];
+                        stream.read_exact(&mut body).unwrap();
+                        assert_eq!(&body, b"{}");
+                        ("404 Not Found", "{}".into(), "application/json")
+                    }
                     _ => {
+                        assert!(!request.contains("authorization:"));
                         assert!(
                             request.starts_with(&format!("get /v1/catalog/{server_id}/package "))
                         );
                         (
+                            "200 OK",
                             String::from_utf8(bytes.to_vec()).unwrap(),
                             "application/zip",
                         )
                     }
                 };
-                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
             }
         });
         let root = std::env::temp_dir().join(format!("loom-public-store-{}", uuid::Uuid::new_v4()));
@@ -453,7 +482,7 @@ mod tests {
             .timeout(Duration::from_secs(5))
             .build()
             .unwrap();
-        let result = download_controlled(&root, &id, client, None, &origin, None).unwrap();
+        let result = download_controlled(&root, &id, client, token, &origin, None).unwrap();
         server.join().unwrap();
         assert_eq!(result["publicationId"], id);
         let path = PathBuf::from(result["path"].as_str().unwrap());

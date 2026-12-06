@@ -228,10 +228,13 @@ async function run() {
       ),
     "broker capability card missing",
   );
-  const nonBrokerCard = [...document.querySelectorAll(".capability-card")].find(
-    (card) => card.querySelector("h3")?.textContent === "Non-broker fixture",
+  const nonBrokerCard = await until(
+    () => [...document.querySelectorAll(".capability-card")].find(
+      (card) => card.querySelector("h3")?.textContent === "Non-broker fixture",
+    ),
+    "non-broker capability card missing",
   );
-  if (nonBrokerCard?.querySelector("select")) {
+  if (nonBrokerCard.querySelector("select")) {
     throw Error("non-broker capability unexpectedly rendered a model selector");
   }
   const modelSelect = await until(
@@ -320,8 +323,7 @@ async function run() {
 
   // 3. Gateway tab: origin validation, secret handling, test, and key clearing.
   const gatewayTab = await until(() => byText('#ai [role="tab"]', "API Gateway"), "gateway tab missing");
-  gatewayTab.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  gatewayTab.click();
+  gatewayTab.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
   const password = await until(
     () => document.querySelector<HTMLInputElement>('#ai [role="tabpanel"]:not([hidden]) input[type="password"]'),
@@ -342,7 +344,9 @@ async function run() {
   form.requestSubmit(submit);
   await until(() => gateway.has_token && Boolean(panelButton("Clear saved key")), "saved gateway not active");
 
-  if (calls.find(({ path }) => path.endsWith("/config"))?.body.authToken !== "fixture-secret") {
+  const saves = calls.filter(({ path }) => path === "/v1/ai/config");
+  if (saves.length !== 1 || saves[0].body.authToken !== "fixture-secret"
+    || saves[0].body.baseUrl !== "https://gateway.invalid" || saves[0].body.defaultModel !== "fixture-model") {
     throw Error("gateway key was not sent once on save");
   }
   if (document.querySelector<HTMLInputElement>('#ai input[type="password"]')?.value) {
@@ -375,6 +379,7 @@ async function run() {
       Boolean(byText("#ai .ai-installed-row strong", "deepseek-4200")),
     "port 4200 models were not fetched into Gateway 2",
   );
+  await until(() => enabledPanelButton("Fetch Models"), "Gateway 2 fetch did not settle");
 
   // Switch back to Local Models tab and verify polling does NOT snap back.
   const localTab = await until(
@@ -384,10 +389,12 @@ async function run() {
       ),
     "Local Models tab missing",
   );
-  localTab.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  localTab.click();
+  localTab.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await until(() => localTab.getAttribute("data-state") === "active", "Local Models tab did not activate");
-  await new Promise((resolve) => setTimeout(resolve, 3100));
+  // Give the next poll data that would select Gateway on initial load, and wait for its UI effect.
+  inventory.models = [];
+  inventory.settings = { ...inventory.settings, primaryRoute: "gateway2", fallbackRoute: "gateway1" };
+  await until(() => routeSelects[0].value === "gateway2", "updated routing was not applied by a poll");
   if (localTab.getAttribute("data-state") !== "active") {
     throw Error("polling snapped active tab away from Local Models");
   }

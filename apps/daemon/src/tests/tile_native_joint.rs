@@ -37,6 +37,10 @@ mod tile_native_joint {
                 .env("OTTER_LOOM_TLS_CA_FILE", self.root.join("tile-ca.pem"))
                 .stdout(fs::File::create(self.root.join(format!("{mode}.stdout.log"))).unwrap())
                 .stderr(fs::File::create(self.root.join(format!("{mode}.stderr.log"))).unwrap());
+            if mode == "text_and_cleanup" {
+                // Text and scroll cases require the pointer path, never the keyboard shortcut.
+                command.env_remove("OTTER_TILE_KEYBOARD_JOINT");
+            }
             if revoked {
                 command.env("OTTER_TILE_JOINT_REVOKE", "1");
             } else {

@@ -297,7 +297,7 @@ impl RunEvidenceStore for FailingRunEvidenceStore {
 }
 
 #[test]
-fn daemon_help_and_version_are_available_without_binding_a_port() {
+fn daemon_help_and_version_text_describe_the_cli_contract() {
     let help = daemon_help_text();
     assert!(help.contains("Usage: loom-daemon"));
     assert!(help.contains("LOOM_DAEMON_HOST"));
@@ -318,15 +318,18 @@ fn daemon_help_and_version_are_available_without_binding_a_port() {
 }
 
 #[test]
-fn json_http_responses_declare_utf8_charset() {
+fn json_http_responses_declare_utf8_charset_and_body_byte_length() {
     let mut response = Vec::new();
-
-    // Intentional multi-byte UTF-8 payload to verify UTF-8 byte framing and charset header.
-    write_response(&mut response, 200, r#"{"name":"Otter 实时工作流"}"#).expect("write response");
+    let payload = r#"{"name":"Otter 实时工作流"}"#;
+    write_response(&mut response, 200, payload).expect("write response");
     let response = String::from_utf8(response).expect("utf8 response");
-
-    assert!(response.contains("Content-Type: application/json; charset=utf-8"));
-    assert!(response.contains(r#""name":"Otter 实时工作流""#));
+    let (headers, body) = response.split_once("\r\n\r\n").expect("complete response");
+    assert!(headers
+        .lines()
+        .any(|line| line == "Content-Type: application/json; charset=utf-8"));
+    assert_eq!(body, payload);
+    let byte_length = format!("Content-Length: {}", body.len());
+    assert!(headers.lines().any(|line| line == byte_length));
 }
 
 #[test]

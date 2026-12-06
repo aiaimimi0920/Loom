@@ -251,6 +251,7 @@ test("resolves edge endpoints from fitted node centers", () => {
     id: "art",
     x: 700,
     width: 100,
+    minified: true,
   };
   const graph = {
     ...snapshot,
@@ -271,10 +272,11 @@ test("resolves edge endpoints from fitted node centers", () => {
     minimumNodeSize: 24,
   });
   const endpoints = edgeEndpoints(layout, graph.edges[0]);
-  assert.ok(endpoints);
-  assert.equal(Number.isFinite(endpoints.source.x), true);
-  assert.equal(Number.isFinite(endpoints.target.x), true);
-  assert.equal(endpoints.source.x < endpoints.target.x, true);
+  const [sourceNode, targetNode] = layout.nodes;
+  assert.deepEqual(endpoints, {
+    source: { x: sourceNode.x + sourceNode.width + 6, y: sourceNode.y + sourceNode.height / 2 },
+    target: { x: targetNode.x - 4, y: targetNode.y + targetNode.height / 2 },
+  });
 });
 
 test("projects daemon-supplied world edge points through the current layout", () => {

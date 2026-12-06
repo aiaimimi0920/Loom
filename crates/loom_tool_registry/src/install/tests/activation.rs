@@ -148,11 +148,19 @@ fn art_integrity_verification_rejects_package_and_lockfile_tampering() {
     )
     .expect("install Art");
     let tool = registry.get_tool("tamper-art").unwrap().unwrap();
+    verify_art_package_integrity(&root, &tool, &framework).expect("verify original package");
     set_tree_readonly(&report.art_dir, false).expect("unlock test package");
     std::fs::write(report.art_dir.join("bin/tool.exe"), b"tampered").unwrap();
-    assert!(verify_art_package_integrity(&root, &tool, &framework).is_err());
+    let error = verify_art_package_integrity(&root, &tool, &framework)
+        .expect_err("changed package content must fail");
+    assert!(matches!(
+        error,
+        ArtInstallError::InvalidPackage(reason)
+            if reason.contains("active Art digest does not match its immutable version pointer")
+    ));
 
     std::fs::write(report.art_dir.join("bin/tool.exe"), b"original").unwrap();
+    verify_art_package_integrity(&root, &tool, &framework).expect("verify restored package");
     let art_root = root.join("arts/publisher.test/tamper-art");
     let activation = read_art_activation(&art_root.join("active.json")).unwrap();
     let mut lock: PluginLockfile = serde_json::from_slice(
@@ -166,7 +174,13 @@ fn art_integrity_verification_rejects_package_and_lockfile_tampering() {
         serde_json::to_vec_pretty(&lock).unwrap(),
     )
     .unwrap();
-    assert!(verify_art_package_integrity(&root, &tool, &framework).is_err());
+    let error = verify_art_package_integrity(&root, &tool, &framework)
+        .expect_err("changed lockfile package version must fail");
+    assert!(matches!(
+        error,
+        ArtInstallError::InvalidPackage(reason)
+            if reason == "Art lockfile identity, version, or schema version is invalid"
+    ));
 
     lock.package_version = original_version;
     lock.schema_version = u32::MAX;
@@ -175,6 +189,12 @@ fn art_integrity_verification_rejects_package_and_lockfile_tampering() {
         serde_json::to_vec_pretty(&lock).unwrap(),
     )
     .unwrap();
-    assert!(verify_art_package_integrity(&root, &tool, &framework).is_err());
+    let error = verify_art_package_integrity(&root, &tool, &framework)
+        .expect_err("changed lockfile schema version must fail");
+    assert!(matches!(
+        error,
+        ArtInstallError::InvalidPackage(reason)
+            if reason == "Art lockfile identity, version, or schema version is invalid"
+    ));
     std::fs::remove_dir_all(&root).ok();
 }

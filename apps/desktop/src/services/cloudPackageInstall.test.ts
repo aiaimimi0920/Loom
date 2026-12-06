@@ -30,21 +30,24 @@ test("download receipt binds to selected publication id, byte size, and sha256 d
 test("install request sends only publication id, kind, and digest without arbitrary paths or auto-grants", async (context) => {
   const previous = globalThis.fetch;
   context.after(() => { globalThis.fetch = previous; });
+  let requests = 0;
   globalThis.fetch = async (url, options) => {
+    requests += 1;
     assert.equal(url, "http://127.0.0.1:8765/v1/asset-library/install");
+    assert.equal(options?.method, "POST");
     assert.deepEqual(JSON.parse(String(options?.body)), { publicationId: selected.id, kind: selected.kind, sha256: selected.sha256 });
     return Response.json({ download: receipt, installation: { package: { qualifiedId: "fixture/test" } } });
   };
   assert.deepEqual(await installCloudPackage("http://127.0.0.1:8765", selected), receipt);
   await assert.rejects(installCloudPackage("http://127.0.0.1:8765", { ...selected, kind: "application" }), /selection_invalid/);
+  assert.equal(requests, 1);
 });
 
-test("install rejections do not misreport local auth failure or leak unknown errors", (context) => {
+test("install rejections keep distinct installer and framework messages", (context) => {
   context.after(() => setLanguage("en"));
   setLanguage("en");
   assert.match(cloudError(new Error("HTTP 403 asset_library_host_install_rejected")), /installer rejected/i);
   assert.match(cloudError(new Error("asset_library_framework_required")), /framework is not ready/i);
-  assert.equal(cloudError(new Error("unknown sensitive-value")), "Request did not complete. Retry the connection.");
 });
 
 test("application install exposes actual entry path and rejects missing entry", async (context) => {

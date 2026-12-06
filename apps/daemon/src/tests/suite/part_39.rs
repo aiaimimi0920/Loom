@@ -20,6 +20,18 @@ fn live_input_requires_controller_capability_and_exact_atomic_sequences() {
             &phase_five_lease(LiveControlLeaseAction::Acquire, 2),
         )
         .expect("acquire controller");
+    let mut double_click = phase_five_input(session_id, "device-viewer-a", 3, 1);
+    let LiveControlMessage::InputEvent(input) = &mut double_click.message else {
+        unreachable!();
+    };
+    let loom_protocol::LiveInputKind::MouseButton(button) = &mut input.kind else {
+        unreachable!();
+    };
+    button.click_count = 2;
+    let denied = store
+        .forward_input("device-viewer-a", session_id, double_click)
+        .expect_err("source did not advertise double-click");
+    assert_eq!(denied.code, "live_input_capability_unavailable");
     let accepted = store
         .forward_input(
             "device-viewer-a",

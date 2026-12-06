@@ -286,8 +286,8 @@ mod tests {
         .expect("wait ok");
         assert_eq!(ok_state.completed.load(Ordering::Acquire), 65536);
         assert_eq!(
-            fs::read(ok_dir.join("payload.zip")).expect("read").len(),
-            65536
+            fs::read(ok_dir.join("payload.zip")).expect("read"),
+            vec![b'z'; 65536]
         );
 
         let cancel_dir = root.join("cancel");
@@ -311,6 +311,14 @@ mod tests {
         assert!(cancel_task.wait().is_err());
 
         server.join().expect("join server");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while cancel_dir.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            !cancel_dir.exists(),
+            "cancelled staging directory was retained"
+        );
         let _ = fs::remove_dir_all(root);
     }
 }

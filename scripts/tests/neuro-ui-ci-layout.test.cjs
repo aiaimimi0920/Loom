@@ -190,6 +190,7 @@ test('publication verifies the same-run transfer before attesting or uploading a
   assert.equal(scalar(step('Attest release SBOM'), 'subject-path', 10), binary);
   assert.equal(scalar(step('Attest release SBOM'), 'sbom-path', 10), `${inputsRoot}/sbom/Loom-\${{ env.LOOM_TAG }}.cdx.json`);
   assert.equal(scalar(step('Create verified draft release'), 'body_path', 10), 'docs/GITHUB_RELEASE_BODY.md');
+  assert.equal(scalar(step('Create verified draft release'), 'fail_on_unmatched_files', 10), 'true');
   assert.deepEqual(blockList(step('Create verified draft release'), 'files'), [binary, sdk, source].flatMap((asset) => [asset, `${asset}.sha256`]));
   assert.equal(scalar(step('Verify assets and publish draft release'), 'LOOM_PACKAGE_DIRECTORY', 10), inputsRoot);
   const verification = 'Verify the transferred release inputs';

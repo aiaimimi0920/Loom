@@ -7,7 +7,7 @@ use super::super::*;
 use crate::unix_time_millis;
 
 #[test]
-fn oversized_backing_file_is_rejected_without_reading_the_entire_file() {
+fn oversized_backing_file_is_rejected() {
     let root = std::env::temp_dir().join(format!("loom-surface-bounded-{}", Uuid::new_v4()));
     let mut store = SurfaceResourceStore::new(&root).unwrap();
     let lease = store
@@ -25,7 +25,7 @@ fn oversized_backing_file_is_rejected_without_reading_the_entire_file() {
         .write(true)
         .open(root.join(format!("{digest}.bin")))
         .unwrap()
-        .set_len(128 * 1024 * 1024)
+        .set_len(MAX_SURFACE_RESOURCE_BYTES as u64 + 1)
         .unwrap();
     assert!(matches!(
         store.get(digest),
@@ -124,7 +124,7 @@ fn resources_are_content_addressed_reused_and_verified_after_restart() {
 fn persisted_resource_can_receive_a_fresh_lease_after_the_old_lease_expires() {
     let root = std::env::temp_dir().join(format!("loom-surface-renew-{}", Uuid::new_v4()));
     let mut store = SurfaceResourceStore::new(&root).expect("open store");
-    let expired = store
+    let mut expired = store
         .register(
             SurfaceResourceKind::Binary,
             "application/octet-stream",
@@ -134,13 +134,17 @@ fn persisted_resource_can_receive_a_fresh_lease_after_the_old_lease_expires() {
             None,
         )
         .expect("register resource");
+    expired.expires_at_ms = 0;
     store
         .leases
         .get_mut(&expired.lease_id)
         .expect("stored lease")
-        .expires_at_ms = 0;
+        .expires_at_ms = expired.expires_at_ms;
     store.persist_leases().expect("persist expired lease");
+    drop(store);
 
+    let mut store = SurfaceResourceStore::new(&root).expect("reopen store");
+    assert!(!store.leases.contains_key(&expired.lease_id));
     let renewed = store
         .renew_loom_resource_lease(&expired)
         .expect("renew persisted resource lease");
@@ -159,6 +163,7 @@ fn persisted_resource_can_receive_a_fresh_lease_after_the_old_lease_expires() {
             .bytes,
         b"persistent-resource"
     );
+    drop(store);
     let _ = fs::remove_dir_all(root);
 }
 
@@ -189,27 +194,16 @@ fn descriptor_validation_trusts_an_unchanged_payload_and_re_verifies_a_changed_o
         .expect("registration stamps the payload it just wrote");
 
     // Same length and restored mtime exercise the deliberately cheap stamp fast path.
-    let times = fs::FileTimes::new()
-        .set_accessed(
-            fs::metadata(&payload_path)
-                .expect("payload metadata")
-                .accessed()
-                .expect("accessed time"),
-        )
-        .set_modified(
-            fs::metadata(&payload_path)
-                .expect("payload metadata")
-                .modified()
-                .expect("modified time"),
-        );
+    let modified = fs::metadata(&payload_path).unwrap().modified().unwrap();
     assert_eq!(b"tampered-paylod".len(), b"stamped-payload".len());
     fs::write(&payload_path, b"tampered-paylod").expect("tamper with the payload");
-    fs::File::options()
+    let payload = fs::File::options()
         .write(true)
         .open(&payload_path)
-        .expect("reopen payload")
-        .set_times(times)
-        .expect("restore the payload timestamps");
+        .expect("reopen payload");
+    payload
+        .set_times(fs::FileTimes::new().set_modified(modified))
+        .expect("restore the payload mtime");
 
     store
         .validate_descriptor(&lease.resource)
@@ -218,9 +212,26 @@ fn descriptor_validation_trusts_an_unchanged_payload_and_re_verifies_a_changed_o
         store.get(&digest),
         Err(SurfaceResourceStoreError::Invalid(_))
     ));
+    assert!(!store.verified.contains_key(&lease.resource.resource_id));
+
+    fs::write(&payload_path, b"stamped-payload").expect("restore the original payload");
+    payload
+        .set_times(fs::FileTimes::new().set_modified(modified))
+        .expect("restore the original stamp");
+    store
+        .validate_descriptor(&lease.resource)
+        .expect("cache a fresh verified stamp before changing it");
+
+    fs::write(&payload_path, b"tampered-paylod").expect("tamper with the payload again");
+    let changed = modified - std::time::Duration::from_secs(60);
+    payload
+        .set_times(fs::FileTimes::new().set_modified(changed))
+        .expect("change only the payload stamp");
     assert!(matches!(
         store.validate_descriptor(&lease.resource),
         Err(SurfaceResourceStoreError::Invalid(_))
     ));
+    assert!(!store.verified.contains_key(&lease.resource.resource_id));
+    drop(payload);
     let _ = fs::remove_dir_all(root);
 }

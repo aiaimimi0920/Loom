@@ -89,10 +89,18 @@ mod tests {
             }]),
             Err(Error::Limit)
         );
-        assert!(SubmitImages::parse(
-            br#"{"protocolVersion":"x","call":{},"images":[],"path":"c:/secret"}"#
-        )
-        .is_err());
+        let mut request = serde_json::to_value(SubmitImages {
+            protocol_version: PROTOCOL.into(),
+            call: super::super::tests::submit_fixture(),
+            images: vec![Image { png: "AQID".into() }],
+        })
+        .unwrap();
+        SubmitImages::parse(&serde_json::to_vec(&request).unwrap()).unwrap();
+        request["path"] = serde_json::json!("fixture.png");
+        assert_eq!(
+            SubmitImages::parse(&serde_json::to_vec(&request).unwrap()).unwrap_err(),
+            Error::Wire
+        );
         assert_eq!(
             SubmitImages::parse(&vec![b' '; MAX_REQUEST + 1]).unwrap_err(),
             Error::Limit

@@ -61,13 +61,18 @@ fn live_lan_routes_are_exact_bounded_and_keep_encoded_session_identity() {
     ] {
         assert!(parse("GET", path, "").is_err(), "{path}");
     }
-    assert!(parse("GET", "/v1/live/status", "Content-Length: 1\r\n").is_err());
-    assert!(parse(
+    let get_body = parse("GET", "/v1/live/status", "Content-Length: 1\r\n")
+        .err()
+        .expect("reject GET body");
+    assert_eq!(get_body.to_string(), "LAN GET body is not allowed");
+    let oversized = parse(
         "POST",
         "/v1/live/sessions",
-        "Content-Type: application/json\r\nContent-Length: 1048577\r\n"
+        "Content-Type: application/json\r\nContent-Length: 1048577\r\n",
     )
-    .is_err());
+    .err()
+    .expect("reject oversized Live body");
+    assert_eq!(oversized.to_string(), "LAN request body exceeds limit");
 }
 
 #[test]

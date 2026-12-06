@@ -7,10 +7,11 @@ fn extension_image_upload_becomes_an_invocation_scoped_resource() {
     ));
     let mut invocation = extension_upload_invocation();
     let snapshot = extension_upload_snapshot(&[EXTENSION_IMAGE_READ_PERMISSION]);
+    let png = test_png_bytes();
     let upload = ExtensionResourceUpload {
         kind: SurfaceResourceKind::Image,
         mime: "image/png".to_owned(),
-        data_base64: format!("data:image/png;base64,{}", BASE64.encode(b"png-fixture")),
+        data_base64: format!("data:image/png;base64,{}", BASE64.encode(&png)),
     };
 
     let lease =
@@ -19,6 +20,7 @@ fn extension_image_upload_becomes_an_invocation_scoped_resource() {
     assert_eq!(invocation.resource_refs.len(), 1);
     let resource = invocation.resource_refs[0].clone();
     assert_eq!(resource.kind, ExtensionResourceKind::SharedImage);
+    assert_eq!(resource.byte_length, png.len() as u64);
     resources
         .lock()
         .unwrap()
@@ -41,6 +43,8 @@ fn extension_image_upload_requires_the_command_permission() {
         SurfaceResourceStore::new(root.join("surface-resources")).expect("resource store"),
     ));
     let mut invocation = extension_upload_invocation();
+    let mut snapshot = extension_upload_snapshot(&[EXTENSION_IMAGE_READ_PERMISSION]);
+    snapshot.contributions.commands[0].payload["permissions"] = json!([]);
     let upload = ExtensionResourceUpload {
         kind: SurfaceResourceKind::Image,
         mime: "image/png".to_owned(),
@@ -50,7 +54,7 @@ fn extension_image_upload_requires_the_command_permission() {
     let error = match stage_extension_resource_uploads(
         vec![upload],
         &mut invocation,
-        &extension_upload_snapshot(&[]),
+        &snapshot,
         &resources,
     ) {
         Err(error) => error,

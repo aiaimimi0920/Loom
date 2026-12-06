@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
 import { appToastSubscribers, type AppToastEntry } from "../src/components/feedback/AppFeedback";
-import { OtterCanvasThumbnail } from "../src/components/otter/OtterCanvasThumbnail";
+import { OtterCanvasThumbnail, type WorkflowArtCreationRequest } from "../src/components/otter/OtterCanvasThumbnail";
 import { LIVE_WORKFLOW_ID } from "../src/components/otter/otterCanvasThumbnailModel";
 import { setLanguage } from "../src/i18n/index";
 import { DEFAULT_LIVE_CANVAS_TARGET } from "../src/services/otterCanvas";
@@ -38,7 +38,7 @@ function barrier() {
 const frozen = barrier(), sources = barrier(), remote = barrier(), switchedList = barrier();
 const calls = { frozen: 0, sources: 0, remote: 0, selected: 0, switchedList: 0 };
 const writes: Array<{ path: string; method: string; body: string }> = [];
-const artRequests: string[] = [];
+const artRequests: WorkflowArtCreationRequest[] = [];
 const notices: AppToastEntry[] = [];
 appToastSubscribers.add(entry => notices.push(entry));
 let holdSources = false;
@@ -58,8 +58,9 @@ window.fetch = async (input, init) => {
     return Response.json({});
   }
   if (path.endsWith("/workflows")) {
-    if (path.startsWith("/other/")) { calls.switchedList++; await switchedList.wait; }
-    return Response.json({ workflows: ids.map(id => ({ id, name: id, nodeCount: 1, savedAt: 1 })) });
+    const otherDaemon = path.startsWith("/other/");
+    if (otherDaemon) { calls.switchedList++; await switchedList.wait; }
+    return Response.json({ workflows: (otherDaemon ? ["cedar"] : ids).map(id => ({ id, name: id, nodeCount: 1, savedAt: 1 })) });
   }
   if (path.endsWith("/workflows/atlas")) return Response.json(graph("atlas-node"));
   if (path.endsWith("/workflows/birch")) {
@@ -82,7 +83,7 @@ function Fixture() {
   const [baseUrl, setBaseUrl] = useState("/first");
   return <><button id="switch-daemon" onClick={() => setBaseUrl("/other")}>Switch daemon</button>
     <OtterCanvasThumbnail snapshot={null} error={null} baseUrl={baseUrl} tools={tools}
-      onCreateWorkflowArt={request => artRequests.push(request.workflowId)} /></>;
+      onCreateWorkflowArt={request => artRequests.push(request)} /></>;
 }
 const workflow = ".otter-canvas-workflow-select select";
 const target = ".otter-canvas-target-select select";
@@ -132,14 +133,17 @@ async function run() {
   await until(() => writes.length === 1 && notices.some(n => n.level === "info") &&
     action("Create Art")?.disabled === false, "desktop action did not finish");
   const desktop = JSON.parse(writes[0].body);
-  check(writes[0].path.endsWith("/instantiate") && writes[0].method === "POST" &&
-    desktop.workflowId === "birch" && desktop.nodes[0].id === "birch-node", "wrong desktop graph");
+  check(writes[0].path === "/first/v1/hook-bridge/workflows/instantiate" && writes[0].method === "POST" &&
+    desktop.mode === "reference" && desktop.workflowId === "birch" && desktop.nodes[0].id === "birch-node", "wrong desktop graph or mode");
   action("Create Art")!.click();
   await until(() => artRequests.length === 1 && !document.querySelector<HTMLSelectElement>(workflow)!.disabled,
     "Art action did not finish");
-  check(artRequests[0] === "birch" && writes[1].method === "PUT" && writes[1].path === "/first/v1/workflows/birch" &&
-    JSON.parse(writes[1].body).data.includes("birch-node") && JSON.parse(writes[1].body).data.includes("birch-value") &&
-    !writes[1].body.includes("atlas-"), "wrong saved YAML or parameter exposure leaked from A");
+  check(artRequests[0].workflowId === "birch" && artRequests[0].workflowName === "birch"
+    && artRequests[0].tool.id === "otter-wf-birch" && artRequests[0].tool.params?.length === 0,
+  "Art inherited the exposed level from A or returned the wrong tool");
+  const yaml = JSON.parse(writes[1].body).data;
+  check(writes[1].method === "PUT" && writes[1].path === "/first/v1/workflows/birch" &&
+    yaml.includes("birch-node") && yaml.includes("birch-value") && !yaml.includes("atlas-"), "wrong saved YAML");
 
   choose(workflow, LIVE_WORKFLOW_ID);
   await until(() => !!document.querySelector(`${target} option[value="device:remote"]`) &&
@@ -183,6 +187,8 @@ async function run() {
   check(!hasNode("new-target-node") && !document.querySelector(`${workflow} option[value="birch"]`),
     "new daemon exposed the previous daemon's live target or workflow list");
   switchedList.release();
+  await until(() => document.querySelector(`${workflow} option[value="cedar"]`), "replacement daemon workflow list did not load");
+  check(!document.querySelector(`${workflow} option[value="birch"]`), "replacement list retained old workflows");
   root.unmount();
   setNativeDisplayVisible(false); setNativeDisplayVisible(true);
   check(!polls.size, "unmounted polls were rearmed");

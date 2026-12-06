@@ -242,6 +242,9 @@ fn daemon_records_failed_ai_gateway_chat_with_run_evidence() {
     assert_eq!(events["events"][0]["kind"], "run_started");
     assert_eq!(events["events"][1]["kind"], "capability_failed");
     assert_eq!(events["events"][1]["error"]["code"], "ai_gateway_failed");
+    let serialized_events = events.to_string();
+    assert!(!serialized_events.contains("failure-secret"));
+    assert!(!serialized_events.contains("fixture Gateway echoed"));
 
     shutdown_tx.send(()).expect("shutdown");
     server.join().expect("server thread");

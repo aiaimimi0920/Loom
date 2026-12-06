@@ -12,9 +12,14 @@ import { ioSnapshot, pipeline } from "./otterCanvas.test-fixtures.ts";
 
 test("fitViewport centers the whole snapshot into the surface", () => {
   const viewport = fitViewport(pipeline, 1000, 620, 40);
-  assert.ok(viewport.scale > 0);
-  assert.ok(Number.isFinite(viewport.offsetX));
-  assert.ok(Number.isFinite(viewport.offsetY));
+  const { x, y, width, height } = pipeline.bounds;
+  const left = (x - viewport.offsetX) * viewport.scale;
+  const top = (y - viewport.offsetY) * viewport.scale;
+  const right = left + width * viewport.scale;
+  const bottom = top + height * viewport.scale;
+  for (const [actual, expected] of [[left, 40], [right, 960], [top, 80], [bottom, 540]]) {
+    assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+  }
 });
 
 test("viewportLayout maps world coordinates through scale and pan offset", () => {

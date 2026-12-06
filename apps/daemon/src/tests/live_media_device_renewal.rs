@@ -100,6 +100,15 @@ fn member_recovery_cursor_retains_input_position_without_reacquiring_authority()
         .session
         .controller_device
         .is_none());
+    let recovered = store
+        .get_for_member(id, actor)
+        .unwrap()
+        .requester_control
+        .unwrap();
+    assert_eq!(
+        (recovered.control_sequence, recovered.input_sequence),
+        (5, 1)
+    );
     let peer = store
         .get_for_member(id, "device-viewer-b")
         .unwrap()
