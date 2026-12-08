@@ -63,11 +63,14 @@ where
             writeln!(writer, "{status}")?;
         }
         ["catalog", "validate", catalog, trust_store] => {
-            let status = validate_capability_catalog(
-                Path::new(catalog),
-                Path::new(trust_store),
-            )?;
+            let status = validate_capability_catalog(Path::new(catalog), Path::new(trust_store))?;
             writeln!(writer, "{status}")?;
+        }
+        ["trust", "official-pin"] => {
+            let pin = loom_plugin_security::official_publisher_pin()?
+                .context("neuro.official publisher pin is not enrolled in this build")?;
+            serde_json::to_writer(&mut *writer, &pin)?;
+            writer.write_all(b"\n")?;
         }
         ["trust", "add", store_path, publisher_id, key_path] => {
             trust_publisher(Path::new(store_path), publisher_id, Path::new(key_path))?;
@@ -129,6 +132,7 @@ fn help_text() -> &'static str {
         "  sign <PACKAGE_DIR> <KEY_FILE> <PUBLISHER> Sign a framework or Art package\n",
         "  catalog sign <PAYLOAD> <KEY_FILE> <OUTPUT> Sign an official Capability catalog\n",
         "  catalog validate <CATALOG> <TRUST_STORE> Validate a signed Capability catalog\n",
+        "  trust official-pin                     Print the build's enrolled public publisher pin\n",
         "  trust add <STORE> <PUBLISHER> <KEY_FILE> Trust a publisher key\n",
         "  trust revoke <STORE> <PUBLISHER> <KEY_ID> Revoke a publisher key\n",
         "\n",

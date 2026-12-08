@@ -67,7 +67,8 @@ fn allowed(method: &str, path: &str) -> bool {
             | "/v1/art/local/service/poll-confirmable"
             | "/v1/art/local/service/confirm"
             | "/v1/art/local/service/poll"
-            | "/v1/art/local/service/cancel",
+            | "/v1/art/local/service/cancel"
+            | loom_protocol::local_art::service::ACKNOWLEDGE_PATH,
         ) => true,
         ("POST", path) => matches!(
             path.strip_prefix("/v1/projections/v2/"),
@@ -182,6 +183,7 @@ fn body_limit(path: &str) -> usize {
             | "/v1/art/local/service/poll-confirmable"
             | "/v1/art/local/service/confirm"
             | "/v1/art/local/service/cancel"
+            | loom_protocol::local_art::service::ACKNOWLEDGE_PATH
     ) {
         96 * 1024
     } else if matches!(

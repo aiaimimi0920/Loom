@@ -24,6 +24,7 @@ use crate::{ToolDefinition, ToolExecution};
 
 mod catalog;
 mod dependencies;
+mod dependency_install;
 mod execution_admission;
 mod model;
 mod package_runtime;
@@ -40,8 +41,8 @@ pub use loom_protocol::{
 };
 
 pub use model::{
-    framework_id_for_execution, read_dependencies, ArtBinary, ArtDependencies,
-    ArtMcpServerDependency, FrameworkStatus,
+    framework_id_for_execution, read_dependencies, ArtBinary, ArtCapabilityDependency,
+    ArtDependencies, ArtMcpServerDependency, FrameworkStatus,
 };
 pub use package_runtime::FrameworkError;
 pub use permissions::{
@@ -78,7 +79,7 @@ const FRAMEWORK_LIFECYCLE_FILE: &str = "lifecycle.json";
 const FRAMEWORK_UNINSTALL_TOMBSTONE_PREFIX: &str = ".loom-delete-framework-";
 const WINDOWS_X64_PLATFORM: &str = "windows-x64";
 const FRAMEWORK_PACKAGE_CATALOG_ENV: &str = "LOOM_FRAMEWORK_PACKAGE_CATALOG_DIR";
-const FRAMEWORK_PACKAGE_MAX_BYTES: u64 = 32 * 1024 * 1024;
+pub const FRAMEWORK_PACKAGE_MAX_BYTES: u64 = 32 * 1024 * 1024;
 pub(crate) const FRAMEWORK_METADATA_MAX_BYTES: u64 = 4 * 1024 * 1024;
 /// Subdir under the control-plane root holding installed framework packages:
 /// `<control-plane>/frameworks/<id>/`.

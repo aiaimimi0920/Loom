@@ -3,7 +3,8 @@ param(
     [string]$FrameworkArtifactRoot = ".loom-art-store-data\frameworks",
     [string]$McpServerArtifactRoot = ".loom-art-store-data\mcp-servers",
     [string]$ArtArtifactRoot = ".loom-art-store-data\arts",
-    [string]$LargeImagePath = ""
+    [string]$LargeImagePath = "",
+    [string]$OtterImageSearchTestExecutable = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -89,12 +90,13 @@ $stockApiStdoutPath = Join-Path $controlPlane "stock-api.stdout.log"
 $stockApiStderrPath = Join-Path $controlPlane "stock-api.stderr.log"
 $succeeded = $false
 $oldEnvironment = @{}
-foreach ($name in @("LOOM_DAEMON_HOST", "LOOM_DAEMON_PORT", "LOOM_DAEMON_TOKEN", "LOOM_IMAGE_SEARCH_ALLOW_LOOPBACK_IMAGES", "LOOM_CONTROL_PLANE_ROOT", "LOOM_CONFIGURATION_ROOT", "LOOM_RUN_STORE_PATH")) {
+foreach ($name in @("LOOM_DAEMON_HOST", "LOOM_DAEMON_PORT", "LOOM_DAEMON_TOKEN", "LOOM_IMAGE_SEARCH_ALLOW_LOOPBACK_IMAGES", "LOOM_CONTROL_PLANE_ROOT", "LOOM_CONFIGURATION_ROOT", "LOOM_RUN_STORE_PATH", "LOOM_CAPABILITY_MANIFEST_DIR")) {
     $oldEnvironment[$name] = [System.Environment]::GetEnvironmentVariable($name)
 }
 [Environment]::SetEnvironmentVariable("LOOM_IMAGE_SEARCH_ALLOW_LOOPBACK_IMAGES", "1", "Process")
 
-$image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII="
+$image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+$comparisonImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGNwaDjQAMIAEQkEAYDcaYUAAAAASUVORK5CYII="
 $frameworkIds = @("process", "cloud_api", "mcp", "workflow")
 $colorTransferParams = @{
     strength = 80
@@ -121,6 +123,7 @@ $artCases = @(
     @{ id = "custom-1770146354922"; arguments = @{ inputs = @{ input = $image }; params = @{ quality_num = 90; lossless = $true } } },
     @{ id = "custom-remove-bg-cloud"; arguments = @{ inputs = @{ input = $image }; params = @{} } },
     @{ id = "custom-1770131241684"; arguments = @{ inputs = @{ input = $image; reference = $image }; params = $colorTransferParams } },
+    @{ id = "image-ab-compare"; arguments = @{ inputs = @{ input = $image; reference = $comparisonImage }; params = @{} } },
     @{ id = "custom-image-search"; arguments = @{ inputs = @{}; params = @{ query = "loom package smoke"; count = 3 } } }
 )
 
@@ -143,7 +146,7 @@ try {
     Assert-True (Test-Path -LiteralPath $loopbackImageFixture -PathType Leaf) "Loopback image fixture is missing: $loopbackImageFixture"
     $imageFixture = Start-PowerShellFixtureProcess `
         -ScriptPath $loopbackImageFixture `
-        -Parameters @{ Port = $imageFixturePort; ReadyPath = $imageFixtureReadyPath; RequestPath = $imageFixtureRequestPath; ImageBase64 = $image.Split(',', 2)[1] } `
+        -Parameters @{ Port = $imageFixturePort; ReadyPath = $imageFixtureReadyPath; RequestPath = $imageFixtureRequestPath; ImageBase64 = $image.Split(',', 2)[1]; SecondImageBase64 = $comparisonImage.Split(',', 2)[1] } `
         -StdoutPath $imageFixtureStdoutPath `
         -StderrPath $imageFixtureStderrPath
     $imageFixtureDeadline = [DateTime]::UtcNow.AddSeconds(10)
@@ -160,6 +163,7 @@ try {
         -ReadyPath $imageSearchApiReadyPath `
         -RequestPath $imageSearchApiRequestPath `
         -ImageUrl "http://127.0.0.1:$imageFixturePort/fixture.png" `
+        -SecondImageUrl "http://127.0.0.1:$imageFixturePort/fixture-b.png" `
         -StdoutPath $imageSearchApiStdoutPath `
         -StderrPath $imageSearchApiStderrPath
     $fixtureDeadline = [DateTime]::UtcNow.AddSeconds(10)
@@ -206,6 +210,7 @@ try {
     $env:LOOM_CONTROL_PLANE_ROOT = $controlPlane
     $env:LOOM_CONFIGURATION_ROOT = $configuration
     $env:LOOM_RUN_STORE_PATH = $runStore
+    $env:LOOM_CAPABILITY_MANIFEST_DIR = Join-Path $controlPlane "discovery"
     $daemon = Start-Process -FilePath $daemonPath -WorkingDirectory $repoRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
 
     $ready = $false
@@ -285,6 +290,22 @@ try {
     Assert-True ([string](@($colorTransferManagement.parameters | Where-Object { [string]$_.id -eq "skin_protection" })[0].parameterType) -eq "boolean") "Color Transfer skin protection parameter type was not preserved."
 
     foreach ($case in $artCases) {
+        if ($case.id -eq "custom-image-search") {
+            if ($OtterImageSearchTestExecutable) {
+                Invoke-OtterImageSearchJointTest -BaseUrl $baseUrl -WorkRoot $controlPlane `
+                    -Executable $OtterImageSearchTestExecutable
+            }
+            else {
+                Assert-InstalledImageSearchSelection -Url "$baseUrl/v1/tools/$($case.id)/execute" `
+                    -Arguments $case.arguments -ImageA $image -ImageB $comparisonImage
+            }
+            continue
+        }
+        if ($case.id -eq "custom-remove-bg-cloud" -and
+                (Test-BackgroundRemovalCredentialBroker -BaseUrl $baseUrl -Arguments $case.arguments)) {
+            Write-Host "PASS installed/configured $($case.id) (no provider call)"
+            continue
+        }
         $executed = Invoke-LoomJson -Method Post -Url "$baseUrl/v1/tools/$($case.id)/execute" -Body @{ arguments = $case.arguments }
         Assert-True ([string]$executed.status -eq "succeeded") "Art execution failed: $($case.id) -> $($executed | ConvertTo-Json -Depth 20 -Compress)"
         $outputBase64 = ""
@@ -310,6 +331,10 @@ try {
             }
         }
         Assert-True ($outputBase64.StartsWith("data:image/", [System.StringComparison]::Ordinal)) "Art execution did not return an image data URL: $($case.id)"
+        if ($case.id -eq "image-ab-compare") {
+            $comparisonBase64 = [string]$executed.result.comparison_image.content[0].data
+            Assert-True ($comparisonBase64 -ceq $comparisonImage -and $outputBase64 -ceq $image) "A/B execution must return both original images on their distinct ports."
+        }
         if ($case.id -eq "custom-1770131241684") {
             Assert-True ([string]$executed.result.algorithm -eq "oklab-statistical-transfer") "Installed Color Transfer did not execute the restored algorithm."
             $appliedParameterIds = @($executed.result.applied_params.PSObject.Properties.Name)
@@ -364,7 +389,7 @@ try {
     $stockFormalQuote = $stockFinal.record.latestResult.outputs.quote.value
     Assert-True ([string]$stockFormalQuote.provider -eq "stock-api") "Installed Stock Monitor provider mismatch."
     Assert-True ([string]$stockFormalQuote.providerVersion -eq "2.9.0") "Installed Stock Monitor provider version mismatch."
-    Assert-True ([string]$stockFormalQuote.source -eq "eastmoney") "Installed Stock Monitor source mismatch."
+    Assert-True ([string]$stockFormalQuote.source -eq "tencent") "Installed Stock Monitor quote source mismatch."
     Assert-True ([string]$stockFormalQuote.code -eq "SZ000034") "Installed Stock Monitor code mismatch."
     Assert-True ([double]$stockFormalQuote.price -eq 24.99) "Installed Stock Monitor price mismatch."
     Assert-True ([int]$stockFormalQuote.history.rowCount -eq 3) "Installed Stock Monitor formal history row count mismatch."
@@ -372,22 +397,30 @@ try {
     $stockCurrentAttachment = Get-PropertyValue (Get-PropertyValue $stockFinal.record "attachments") $stockAttachmentId
     $installedStockHistoryRows = @($stockCurrentAttachment.snapshot.authoritativeState.history)
     Assert-True ($installedStockHistoryRows.Count -eq 3) "Installed Stock Monitor K-line count mismatch: count=$($installedStockHistoryRows.Count) history=$($stockFormalQuote.history | ConvertTo-Json -Depth 10 -Compress)"
+    $favoriteCodes = @($stockCurrentAttachment.snapshot.authoritativeState.favoriteQuotes | ForEach-Object { [string]$_.code })
+    Assert-True (($favoriteCodes -join ",") -eq "SZ000034,SH600519,HK00700,USAAPL") "Installed Stock Monitor did not populate the cross-market favorites: $($favoriteCodes -join ',')"
+    Assert-True (@($stockCurrentAttachment.snapshot.authoritativeState.favoriteQuotes | Where-Object { $_.source -eq "tencent" }).Count -eq 4) "The favorites must retain the actual quote source."
     Assert-True ([string]$stockCurrentAttachment.snapshot.authoritativeState.status -eq "ready") "Installed Stock Monitor authoritative state is not ready."
     Assert-True $stockApiFixture.WaitForExit(10000) "Stock Monitor API fixture did not observe stock-api quote and K-line requests."
     $stockFixtureError = Read-BoundedRedactedText -Path $stockApiStderrPath
     Assert-True ([string]::IsNullOrWhiteSpace($stockFixtureError)) "Stock Monitor API fixture failed: $stockFixtureError"
     $capturedStockRequests = Read-BoundedUtf8Text -Path $stockApiRequestPath
-    Assert-True ($capturedStockRequests -match 'GET https://push2delay\.eastmoney\.com/api/qt/stock/get\?') "Installed stock-api MCP did not inspect the Eastmoney quote source."
+    Assert-True ($capturedStockRequests -match '(?m)^GET https://qt\.gtimg\.cn/q=sz000034$') "Installed stock-api MCP did not request the Tencent quote."
+    Assert-True ($capturedStockRequests -match '(?m)^GET https://qt\.gtimg\.cn/q=sz000034,sh600519,hk00700,usAAPL$') "Installed stock-api MCP did not request the Tencent favorites batch."
     Assert-True ($capturedStockRequests -match 'GET https://7\.push2his\.eastmoney\.com/api/qt/stock/kline/get\?') "Installed stock-api MCP did not request daily K-line data from the preferred history host."
     Write-Host "PASS installed/executed Surface custom-stock-monitor"
 
     Assert-True $imageSearchApiFixture.WaitForExit(10000) "Image-search API fixture did not observe the search request."
     Assert-True ($imageSearchApiFixture.ExitCode -eq 0) "Image-search API fixture failed: $(Read-BoundedRedactedText -Path $imageSearchApiStderrPath)"
     $capturedImageSearchRequests = Read-BoundedUtf8Text -Path $imageSearchApiRequestPath
-    Assert-True ($capturedImageSearchRequests -match 'GET /res/v1/images/search\?q=loom%20package%20smoke&count=3&safesearch=strict HTTP/1\.1') "Installed image-search MCP request URI is invalid."
-    Assert-True ($capturedImageSearchRequests -match '(?im)^X-Subscription-Token:\s*loom-package-smoke-key\s*$') "Installed image-search MCP did not receive the MCP-scoped credential."
+    $searchRequests = @($capturedImageSearchRequests -split '\r?\n' | Where-Object { $_ -clike 'GET *' })
+    $expectedSearchRequest = "GET /res/v1/images/search?q=loom%20package%20smoke&count=3&safesearch=strict HTTP/1.1"
+    Assert-True ($searchRequests.Count -eq 3 -and @($searchRequests | Where-Object { $_ -cne $expectedSearchRequest }).Count -eq 0) "Image Search must not send its candidate ID to the provider."
+    $credentialHeaders = [regex]::Matches($capturedImageSearchRequests, '(?im)^X-Subscription-Token:[ \t]*loom-package-smoke-key[ \t]*\r?$')
+    Assert-True ($credentialHeaders.Count -eq 3) "Installed image-search MCP did not use its scoped fixture credential on all three provider requests."
     $capturedImageRequests = Read-BoundedUtf8Text -Path $imageFixtureRequestPath
     Assert-True ($capturedImageRequests -match '(?m)^GET /fixture\.png$') "Installed image-search Art did not download the selected image."
+    Assert-True ($capturedImageRequests -match '(?m)^GET /fixture-b\.png$') "Installed image-search Art did not download candidate B."
     $uninstallImageSearch = Invoke-LoomJson `
         -Method Post `
         -Url "$baseUrl/v1/arts/neuro.official%2Fcustom-image-search/uninstall" `
@@ -436,6 +469,7 @@ finally {
             @{ label = "image-search API stderr"; path = $imageSearchApiStderrPath },
             @{ label = "image fixture requests"; path = $imageFixtureRequestPath },
             @{ label = "image fixture stderr"; path = $imageFixtureStderrPath },
+            @{ label = "stock fixture requests"; path = $stockApiRequestPath },
             @{ label = "stock fixture stderr"; path = $stockApiStderrPath }
         )) {
             Write-Host "--- $($diagnostic.label) ---"

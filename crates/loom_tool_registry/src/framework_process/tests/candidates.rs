@@ -225,3 +225,41 @@ fn framework_image_output_drops_the_self_declared_base64_copy() {
 
     fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn named_image_outputs_are_confined_and_materialized_per_declared_port() {
+    let temp = TempDirectoryGuard::create(std::env::temp_dir().join(request_id())).unwrap();
+    let allowed = temp.path().join("allowed");
+    fs::create_dir(&allowed).unwrap();
+    let write = |path: &std::path::Path, rgba: &[u8]| {
+        let url = loom_image_io::rgba8_to_png_data_url(1, 1, rgba).unwrap();
+        fs::write(path, loom_image_io::decode_data_url_bytes(&url).unwrap()).unwrap();
+        url
+    };
+    let a_path = allowed.join("a.png");
+    let b_path = allowed.join("b.png");
+    let outside = temp.path().join("outside.png");
+    let a = write(&a_path, &[255, 0, 0, 255]);
+    let b = write(&b_path, &[0, 255, 0, 128]);
+    write(&outside, &[0, 0, 255, 255]);
+    let mut tool = image_candidate_tool();
+    tool.outputs
+        .push(json!({"name":"comparison_image","type":"image"}));
+    tool.outputs.push(json!({"name":"note","type":"text"}));
+    let make = |b: &std::path::Path| {
+        json!({
+            "output":{"output_path":a_path},
+            "comparison_image":{"output_path":b},
+            "note":{"output_path":outside},
+        })
+    };
+    let mut denied = make(&outside);
+    assert!(normalize_framework_image_output(&tool, "process", &mut denied, &[&allowed]).is_err());
+    let mut result = make(&b_path);
+    normalize_framework_image_output(&tool, "process", &mut result, &[&allowed]).unwrap();
+    assert_eq!(result["output"]["content"][0]["data"], a);
+    assert_eq!(result["comparison_image"]["content"][0]["data"], b);
+    assert!(result["output"].get("output_path").is_none());
+    assert!(result["comparison_image"].get("output_path").is_none());
+    assert_eq!(result["note"], json!({"output_path":outside}));
+}

@@ -52,6 +52,15 @@ fn signed_framework_package_zip(
     version: &str,
     key: &loom_plugin_security::SigningKeyDocument,
 ) -> Vec<u8> {
+    signed_framework_package_zip_for(id, version, "publisher.test", key)
+}
+
+fn signed_framework_package_zip_for(
+    id: &str,
+    version: &str,
+    publisher: &str,
+    key: &loom_plugin_security::SigningKeyDocument,
+) -> Vec<u8> {
     let command = match id {
         "process" => "runtime/loom-framework-process.exe",
         "cloud_api" => "runtime/loom-framework-cloud-api.exe",
@@ -67,7 +76,7 @@ fn signed_framework_package_zip(
         "description": "daemon framework package test",
         "version": version,
         "publisher": {
-            "id": "publisher.test",
+            "id": publisher,
             "name": "Publisher Test",
             "keyId": key.key_id.clone()
         },

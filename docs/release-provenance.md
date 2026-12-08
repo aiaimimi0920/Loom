@@ -68,3 +68,68 @@ Formal manifests must record `gitDirty=false`, `sourceGitDirty=false`, and `sour
 ## Cross-product release qualification
 
 For coordinated Otter + Loom releases, retain commit-bound evidence for clean-source builds in both repositories, strict effective-code-line compliance, OSV dependency scans, packaged `verify-release.ps1 -RunSmoke -RequireCleanSource`, native Otter Surface/Bridge runs, and applicable [Tile Wall protocol checks](../protocol/WALL_PROTOCOL.md). Dirty worktree candidates (`-DevelopmentOnly`) remain local diagnostic builds and never substitute for a clean formal release.
+
+### Official Art Node rollout
+
+Before using any release key, exercise the Windows loopback store trial with an explicitly generated `trial-only-…` key. Build the actual Art and MCP ZIPs with `loom-plugin/scripts/build_examples.py` and `build_stock.py`, the framework ZIPs with `Build-LoomArtFrameworkPackages.ps1`, and the AssetLibrary Worker with `pnpm build` in the AssetLibrary checkout. Pass absolute paths to the Worker `index.js`, the test executable printed by Cargo, and the fresh artifacts:
+
+```powershell
+cargo test --locked -p loom-daemon --no-default-features --features runtime-defaults,scoped-tests,test-cloud --lib --no-run
+node scripts/tests/Test-LoomOfficialArtStore.mjs <AssetLibraryRepo> <WorkerIndex> <DaemonTestExe> <ExamplesOut> <StockOut> <FrameworkOut> <TestTrustJson>
+```
+
+The trial applies the local Worker schema, publishes unmodified test-signed ZIPs to local D1/R2, and uses an isolated Loom registry. Require six `OFFICIAL_ART_INSTALLED` entries and three `OFFICIAL_ART_EXECUTED` entries (compression, color transfer, and A/B). It uses synthetic accounts and a test transport; it is not production admission, third-party API verification, or Otter UI acceptance.
+
+For the stock candidate, use the same test-signed stock Art, `stock-api` and MCP framework ZIPs. On Windows, set `LOOM_STOCK_TRIAL_ART`, `LOOM_STOCK_TRIAL_MCP`, `LOOM_STOCK_TRIAL_FRAMEWORK` and `LOOM_STOCK_TRIAL_TRUST` to their absolute local `C:` paths and the trial publisher's public trust JSON. Use a disposable test temp directory, no stock provider credentials, and network access to the public quote provider. Run:
+
+```powershell
+cargo nextest run --locked -p loom-daemon --no-default-features --features runtime-defaults,scoped-tests,test-art --config-file .config/nextest.toml --run-ignored ignored-only --no-capture --no-tests=fail -E 'test(official_stock_trial_uses_signed_local_art_and_real_quote)'
+```
+
+The test uses `require_trusted`, rejects execution before approval, and checks and acknowledges a real quote through a paired Device session. Disabling and re-enabling the device must reject the old credential with HTTP 401. The same key must be able to issue a fresh session and obtain a new grant and quote without new Art consent. Revoking the Art consent then blocks grants even with the new session. `OFFICIAL_STOCK_ART` prints the three ZIP digests and the rotation checks. This is a read-only test of the Loom action path, not acceptance of Otter TLS reconnection, foreground refresh, or each upstream feed.
+
+For the native Otter joint run, first build the `otter-native` library test executable from the Otter checkout with `cargo test --locked --manifest-path native/Cargo.toml -p otter-native --lib --features test-surface,test-loom --no-run`. Set `OTTER_NATIVE_TEST_EXE` to that exact executable and replace the filter above with `test(official_stock_joint_runs_in_otter_quickjs)`. Require `OFFICIAL_STOCK_OTTER_JOINT` with the same ZIP digests, a rendered formal quote and revocation enforcement.
+
+For the sustained native test, additionally set `LOOM_STOCK_TRIAL_SUSTAIN=1`. Build the Loom
+library test executable with the same `runtime-defaults,scoped-tests,test-art` features and
+`--lib --no-run`, then invoke that executable directly with
+`--exact tests::local_art_http::official_stock_joint_runs_in_otter_quickjs --ignored --nocapture`.
+Use an isolated `TEMP`/`TMP` under `linshi` and allow up to nine minutes after build. Require
+`sustained.elapsedMs > 300000`, interim quotes, and a real quote from the same native worker
+after the original five-minute grant expired and was replaced. The test uses public read-only
+quotes over an isolated Loom TLS Device session. It does not claim foreground desktop or
+Device session rotation coverage.
+
+For the reconnect test, set `LOOM_STOCK_TRIAL_RECONNECT=1` and run the same exact test.
+It stops the isolated TLS listener after the initial quote, verifies that refresh publishes
+no quote, then invalidates the old Device session without changing the paired key or Art
+approval. After restoring the listener, require `reconnected.oldSessionRejected`,
+`distinctDeviceSession`, `freshExecutionGrant`, `newInstance`, and a fresh rendered quote.
+This is a native worker test, not a foreground reconnect or automatic reopen claim.
+
+1. Obtain the `neuro.official` key ID and Ed25519 public key from the existing authorized signing environment. Have the publisher owner independently confirm both values. Enroll only `{ "keyId": "...", "publicKey": "..." }` in `crates/loom_plugin_security/src/official_publisher.json` on the reviewed release commit; `null` means **not enrolled**. Do not copy the full signing-key document or obtain the pin from a store package.
+2. From the Plugin SDK built from that commit, run `loom-plugin trust official-pin`. Require success and compare its `publisherId`, `keyId`, and `publicKey` with the independently approved values and each signed dependency and Art ZIP. This check is not a substitute for actually verifying the complete ZIP signature and contents in a new Loom profile.
+3. Use the existing AssetLibrary publishing controls. Read back the official runtimes before publishing the six Arts. Separately verify the image-search MCP through the ordinary catalog. Have the store release owner review the six Art resource IDs, qualified IDs, and signed ZIP digests in AssetLibrary's `approvedLoomArts`. Check that the ordinary publication catalog returns `official: true` for those exact releases; the ZIP's self-declared publisher and `signed` flag are not approval. Then use an ordinary fresh account with no `plugin-trust.json` to install and run each node on the packaged Loom and Otter. Existing profiles with an explicit trust store are not overwritten and may require deliberate administrator enrollment.
+
+### Official runtime download gate
+
+On Windows x64, prepare a reviewed public JSON receipt from the original release artifacts, not
+from AssetLibrary responses. Its top-level fields are `pin` (`keyId` and `publicKey` only) and
+`artifacts` (exactly `process`, `mcp`, `cloud_api`, `workflow`, and `stock-api`). Each artifact
+has a `version` (an exact SemVer; `stock-api` must be `2.9.0`) and a lowercase `sha256` of the
+signed ZIP. The four framework entries can be taken from the reviewed build's `summary.json`.
+
+From the reviewed Loom release commit, set `LOOM_OFFICIAL_RUNTIME_READBACK` to the absolute
+receipt path and `TEMP`/`TMP` to the configured scratch directory. Run:
+
+```powershell
+cargo nextest run --locked -p loom-daemon --no-default-features --features runtime-defaults,scoped-tests,test-cloud --config-file .config/nextest.toml --run-ignored ignored-only --no-capture --no-tests=fail -E 'test(production_official_runtime_readback)'
+```
+
+Require five `OFFICIAL_RUNTIME_READBACK production` rows and a passing test in the same run.
+This only uses the production downloader, a disposable local profile, and the separately approved
+pin embedded in the build. Missing enrollment, a trial pin, or a mismatch stops before network I/O.
+The ZIP digest, signature, identity and version must all match; the stock MCP is not started.
+This gate neither publishes nor changes cloud state, and it does not replace the ordinary-account
+desktop acceptance. `Test-LoomOfficialArtStore.mjs` exercises the same verification with distinct
+`local-trial` output against local Worker/D1/R2 and a test-only signer.

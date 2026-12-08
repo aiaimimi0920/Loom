@@ -25,20 +25,14 @@ fn install_asset_library_package(
             ),
         };
     }
-    let path = if package.kind == "capability" {
-        "/v1/capability-plugins/install"
-    } else if package.kind == "mcp" {
-        "/v1/mcp/servers/install"
-    } else {
-        "/v1/arts/install"
-    };
-    let request = ParsedHttpRequest {
-        method: "POST".into(),
-        path: path.into(),
-        headers: vec![],
-        body: serde_json::to_string(&json!({"zipBase64": BASE64.encode(&package.bytes)}))?,
-    };
     let response = if package.kind == "capability" {
+        let path = "/v1/capability-plugins/install";
+        let request = ParsedHttpRequest {
+            method: "POST".into(),
+            path: path.into(),
+            headers: vec![],
+            body: serde_json::to_string(&json!({"zipBase64": BASE64.encode(&package.bytes)}))?,
+        };
         // Reuse the original route's mutation lock and manifest broadcast; never auto-approve permissions or enable after installation.
         route_capability_plugins(
             &request,
@@ -51,26 +45,58 @@ fn install_asset_library_package(
         .expect("fixed capability install route")?
     } else if package.kind == "mcp" {
         // Reuse host signature verification and config persistence; updates preserve existing enabled state and credential bindings.
-        install_mcp_server_package(
-            &request.body,
+        install_mcp_server_bytes(
+            &package.bytes,
             mcp_servers,
             control_plane_root,
             &mcp_server_store_path(control_plane_root),
+            None,
         )?
     } else {
-        // Request omits bundledCatalog and passes an explicitly empty allowlist so bundled package trust bypass is never used.
-        install_art(
-            &request.body,
-            tool_registry,
-            framework_registry,
-            workflow_store,
+        let plan = match loom_tool_registry::install::plan_asset_library_art_dependencies(
+            &package.bytes,
             control_plane_root,
-            hook_bridge,
-            &BTreeSet::new(),
-        )?
+        ) {
+            Ok(plan) => plan,
+            Err(_) => {
+                return structured_error(
+                    400,
+                    json!({
+                        "code": "asset_library_host_install_rejected", "message": "asset_library_host_install_rejected",
+                        "hostCode": "art_install_failed"
+                    }),
+                )
+            }
+        };
+        if let Some(plan) = plan {
+            asset_library_art_graph::Installer {
+                root: control_plane_root,
+                servers: mcp_servers,
+                tools: tool_registry,
+                frameworks: framework_registry,
+                workflows: workflow_store,
+                bridge: hook_bridge,
+            }
+            .install(&package.bytes, plan)?
+        } else {
+            // Legacy packages have no remote dependency authority or bundled trust bypass.
+            install_art_bytes(
+                &package.bytes,
+                tool_registry,
+                framework_registry,
+                workflow_store,
+                control_plane_root,
+                hook_bridge,
+                false,
+                &BTreeSet::new(),
+            )?
+        }
     };
     if response.0 >= 400 {
         let payload: Value = serde_json::from_str(&response.1)?;
+        if payload["error"]["dependencyKind"].is_string() {
+            return Ok(response);
+        }
         let code = if payload["error"]["code"] == "framework_not_ready" {
             "asset_library_framework_required"
         } else {

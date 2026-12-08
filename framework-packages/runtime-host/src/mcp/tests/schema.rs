@@ -92,6 +92,48 @@ fn schema_enforces_required_and_rejects_nested_or_composed_features() {
 }
 
 #[test]
+fn schema_supports_bounded_string_array_arguments_without_coercion() {
+    let schema = |property| json!({"properties": {"codes": property}, "required": ["codes"]});
+    let normalize = |codes, property| {
+        normalize_arguments(
+            &json!({"codes": codes}),
+            &schema(property),
+            &BTreeMap::new(),
+        )
+    };
+    let list = json!({"type": "array", "minItems": 1, "maxItems": 4,
+                     "items": {"type": "string", "minLength": 1, "maxLength": 12}});
+    let batch = json!(["SZ000034", "SH600519", "HK00700", "USAAPL"]);
+    assert_eq!(
+        normalize(batch.clone(), list.clone()).unwrap(),
+        json!({"codes": batch})
+    );
+    for rejected in [
+        json!([]),
+        json!("SZ000034"),
+        json!([123]),
+        json!([""]),
+        json!([["SZ000034"]]),
+        json!(["1234567890123"]),
+        json!(["a", "b", "c", "d", "e"]),
+    ] {
+        assert!(normalize(rejected, list.clone()).is_err());
+    }
+    let unbounded = json!({"type": "array", "items": {"type": "string"}});
+    assert!(normalize(json!(vec!["A"; 33]), unbounded.clone()).is_err());
+    assert!(normalize(json!(["a".repeat(513)]), unbounded).is_err());
+    for unsupported in [
+        json!({"type": "array", "items": {"type": "object"}}),
+        json!({"type": "array", "items": {"type": "array"}}),
+        json!({"type": ["array", "null"], "items": {"type": "string"}}),
+        json!({"type": "array", "items": {"type": "string", "pattern": "x"}}),
+        json!({"type": "array", "uniqueItems": true, "items": {"type": "string"}}),
+    ] {
+        assert!(normalize(json!(["x"]), unsupported).is_err());
+    }
+}
+
+#[test]
 fn argument_aliases_are_manifest_directed_and_bounded() {
     let aliases = BTreeMap::from([(
         "locale".to_owned(),

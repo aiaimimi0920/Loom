@@ -33,6 +33,7 @@ assert.deepEqual(sourceFiles, [
   "surface/modules/data.js",
   "surface/modules/template.js",
   "surface/modules/actions.js",
+  "surface/modules/local-art.js",
   "surface/modules/dom-summary.js",
   "surface/modules/dom-market.js",
   "surface/modules/chart.js",

@@ -38,12 +38,15 @@ pub enum ArtInstallError {
     Json(#[from] serde_json::Error),
     #[error("tool registry error: {0}")]
     Registry(String),
+    #[error("Art dependency `{0}` became installed while preparing its package")]
+    DependencyAlreadyInstalled(String),
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtInstallReport {
     pub tool_id: String,
+    pub qualified_id: String,
     pub framework: String,
     pub art_dir: PathBuf,
     pub installed_files: Vec<String>,

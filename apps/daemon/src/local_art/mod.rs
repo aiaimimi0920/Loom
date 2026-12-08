@@ -9,7 +9,9 @@ mod live_trigger;
 mod live_viewer;
 mod package;
 mod policy;
+mod policy_consent;
 mod service;
+mod service_action;
 mod service_execution;
 mod service_image_output;
 mod service_images;
@@ -49,6 +51,7 @@ pub(crate) fn device_route(method: &str, path: &str) -> bool {
                     | "/v1/art/local/service/confirm"
                     | "/v1/art/local/service/poll"
                     | "/v1/art/local/service/cancel"
+                    | loom_protocol::local_art::service::ACKNOWLEDGE_PATH
             ))
 }
 pub(crate) struct Services<'a> {
@@ -110,6 +113,12 @@ fn handle(
         }
         return policy::manage(s.root, request);
     }
+    if matches!(path, policy_consent::PREVIEW | policy_consent::CHANGE) {
+        if !admin {
+            return Err(fail(403, "local_art_admin_required"));
+        }
+        return policy_consent::handle(request, path, s);
+    }
     let actor = actor.ok_or_else(|| fail(403, "local_art_device_required"))?;
     let guard = device_guard(request, actor, s.devices)?;
     if path == "/v1/art/local/live-viewer/attach" {
@@ -169,7 +178,7 @@ fn handle(
         return Err(fail(400, "local_art_invalid_origin"));
     }
     // Do not hold the policy lock while package verification performs bounded disk work.
-    let approval = policy::approved(s.root, &grant, time)?;
+    let approval = policy::approved(s.root, &grant, time, &guard)?;
     let _preparation = s.tasks.enter_preparation()?;
     let loaded = source::resolve(s, &grant)?;
     for entry in &loaded.resources {
@@ -186,7 +195,7 @@ fn handle(
     let _lock = policy::LOCK
         .lock()
         .map_err(|_| fail(503, "local_art_policy_unavailable"))?;
-    if policy::approved_unlocked(s.root, &grant, unix_time_millis())? != approval {
+    if policy::approved_unlocked(s.root, &grant, unix_time_millis(), &guard)? != approval {
         return Err(fail(409, "local_art_approval_changed"));
     }
     let current = device_guard(request, actor, s.devices)?;

@@ -67,8 +67,20 @@ try {
 
   const quote = structuredContent(await send("tools/call", {
     name: "get_stock",
-    arguments: { code: "SZ000034", source: "eastmoney" },
+    arguments: { code: "SZ000034", source: "tencent" },
   }), "get_stock");
+  const favoriteCodes = ["SZ000034", "SH600519", "HK00700", "USAAPL"];
+  const favoriteResult = structuredContent(await send("tools/call", {
+    name: "get_stocks",
+    arguments: { codes: favoriteCodes, source: "tencent" },
+  }), "get_stocks");
+  if (favoriteResult?.input?.source !== "tencent") throw new Error("invalid live favorites source");
+  const favorites = favoriteResult.response?.stocks;
+  for (const code of favoriteCodes) {
+    if (!favorites?.some((stock) => stock.code === code && stock.now > 0)) {
+      throw new Error(`invalid live favorite quote: ${code}`);
+    }
+  }
   const requestedPeriods = [
     ["minute", 240],
     ["five-day", 2000],
@@ -105,7 +117,7 @@ try {
   if (initialized?.serverInfo?.version !== "2.9.0") {
     throw new Error(`unexpected wrapper version: ${initialized?.serverInfo?.version}`);
   }
-  if (stock?.code !== "SZ000034" || stock?.source !== "eastmoney" || !(stock?.now > 0)) {
+  if (stock?.code !== "SZ000034" || quote?.input?.source !== "tencent" || !(stock?.now > 0)) {
     throw new Error(`invalid live quote: ${JSON.stringify(stock)}`);
   }
   const orderBook = structuredContent(await send("tools/call", {
@@ -124,7 +136,8 @@ try {
     code: stock.code,
     name: stock.name,
     price: stock.now,
-    source: stock.source,
+    source: stock.source ?? quote.input.source,
+    favoriteCodes,
     liveProvider: orderBook.provider,
     series: liveSeries,
     orderBook: {

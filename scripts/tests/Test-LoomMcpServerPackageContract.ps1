@@ -41,7 +41,7 @@ $servers = @($summary.servers)
 $expected = [ordered]@{
     "neuro-image-search" = [ordered]@{
         qualifiedId = "neuro.official/neuro-image-search"
-        version = "0.1.0"
+        version = "0.1.1"
         tools = @("brave_image_search")
         runtime = "runtime/image-search-mcp.ps1"
     }
@@ -49,7 +49,7 @@ $expected = [ordered]@{
         qualifiedId = "neuro.official/stock-api"
         version = "2.9.0"
         tools = @("get_stock", "get_stocks", "get_klines", "get_market_series", "get_order_book", "search_stocks", "inspect_stock")
-        runtime = "runtime/stock-api-mcp.ps1"
+        runtime = "runtime/stock-api-entry.js"
     }
 }
 if ($Selection -eq "Stock") { $expected.Remove("neuro-image-search") }
@@ -87,6 +87,9 @@ foreach ($entry in $expected.GetEnumerator()) {
         Assert-True ($entries -contains [string]$entry.Value.runtime) "MCP ZIP runtime is missing: $($entry.Key)"
         Assert-True (-not ($entries -contains "manifest.json")) "MCP ZIP must not contain an Art manifest: $($entry.Key)"
         if ($entry.Key -eq "stock-api") {
+            $manifestReader = [IO.StreamReader]::new($archive.GetEntry("mcp.server.json").Open())
+            try { $manifest = $manifestReader.ReadToEnd() | ConvertFrom-Json } finally { $manifestReader.Dispose() }
+            Assert-True ([string]$manifest.entry.command -ceq $entry.Value.runtime) "stock-api must launch its JavaScript entry directly."
             Assert-True ((Get-Item -LiteralPath $zipPath).Length -le 64MB) "stock-api MCP ZIP exceeds the installer package limit."
             foreach ($requiredPath in @(
                 "runtime/stock-api-entry.js",

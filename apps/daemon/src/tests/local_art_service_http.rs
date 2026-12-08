@@ -1,6 +1,15 @@
 // Real HTTP → current issuer verification → bounded task → signed child → terminal response.
 impl Fixture {
     fn service_submit(&self, call: &str, input: Value, timeout: u64) -> Value {
+        self.scoped_service_submit(call, SERVICE_ID, input, timeout)
+    }
+    fn scoped_service_submit(
+        &self,
+        call: &str,
+        service: &str,
+        input: Value,
+        timeout: u64,
+    ) -> Value {
         let (status, prepared) = self.prepare(self.request.clone());
         assert_eq!(status, 200, "{prepared}");
         let bytes = serde_json::to_vec(&prepared["grant"]).unwrap();
@@ -10,7 +19,7 @@ impl Fixture {
             self.issuer["publicKey"].as_str().unwrap(),
         )
         .unwrap();
-        json!({"protocolVersion":"loom.art.local.service.v1","owner":{"binding":grant.binding,"grantId":grant.grant_id,"callId":call,"service":SERVICE_ID},"grant":prepared["grant"],"input":input,"timeoutMs":timeout})
+        json!({"protocolVersion":"loom.art.local.service.v1","owner":{"binding":grant.binding,"grantId":grant.grant_id,"callId":call,"service":service},"grant":prepared["grant"],"input":input,"timeoutMs":timeout})
     }
     fn service(&self, action: &str, body: Value) -> (u16, Value) {
         device(
@@ -37,7 +46,10 @@ impl Fixture {
         }
     }
     fn service_final(&self, submit: &Value) -> Value {
-        let deadline = Instant::now() + Duration::from_secs(8);
+        self.service_final_within(submit, Duration::from_secs(8))
+    }
+    fn service_final_within(&self, submit: &Value, budget: Duration) -> Value {
+        let deadline = Instant::now() + budget;
         loop {
             let (status, reply) = self.service("poll", Self::service_control(submit));
             assert_eq!(status, 200, "{reply}");

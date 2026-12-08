@@ -180,6 +180,7 @@ pub(super) fn verify_active_mcp_package(
 pub(super) fn resolve_mcp_dependency_locks(
     control_plane_root: &Path,
     dependencies: &[ArtMcpServerDependency],
+    require_trusted: bool,
 ) -> Result<Vec<ResolvedDependency>, ArtInstallError> {
     if dependencies.is_empty() {
         return Ok(Vec::new());
@@ -250,6 +251,10 @@ pub(super) fn resolve_mcp_dependency_locks(
             )));
         }
         let package_dir = verify_active_mcp_package(control_plane_root, package)?;
+        if require_trusted {
+            loom_mcp::package::verify_trusted_dependency(control_plane_root, server, &package_dir)
+                .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
+        }
         let digest = canonical_package_digest(&package_dir, None)
             .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
         resolved.push(ResolvedDependency {

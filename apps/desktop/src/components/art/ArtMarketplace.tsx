@@ -33,22 +33,17 @@ export function ArtStoreCard({
   const [catalog, setCatalog] = useState<CloudArtEntry[]>([]);
   const [nextAfter, setNextAfter] = useState<string | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
-  const [installingId, setInstallingId] = useState<string | null>(null);
+  const [installingPublicationId, setInstallingPublicationId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const catalogLoadVersion = useRef(0);
   const visibleCatalog = useMemo(
     () => filterArtStoreEntries(catalog, frameworks, selectedFrameworkIds, searchText, officialOnly),
     [catalog, frameworks, officialOnly, searchText, selectedFrameworkIds],
   );
-  const installedIdentities = useMemo(() => {
-    const ids = new Set<string>();
-    for (const tool of installedTools) {
-      ids.add(tool.id);
-      const pkg = artPackageIdentity(tool);
-      if (pkg) ids.add(pkg);
-    }
-    return ids;
-  }, [installedTools]);
+  const installedIdentities = useMemo(
+    () => new Set(installedTools.map((tool) => artPackageIdentity(tool) ?? tool.id)),
+    [installedTools],
+  );
 
   const loadCatalog = useCallback(
     async (after = "") => {
@@ -94,7 +89,7 @@ export function ArtStoreCard({
       }))
     )
       return;
-    setInstallingId(art.id);
+    setInstallingPublicationId(art.publication.id);
     setMessage(null);
     try {
       await installCloudPackage(baseUrl, art.publication);
@@ -103,7 +98,7 @@ export function ArtStoreCard({
     } catch (err) {
       setMessage({ ok: false, text: err instanceof Error ? err.message : t("art.store.installFailed") });
     } finally {
-      setInstallingId(null);
+      setInstallingPublicationId(null);
     }
   };
 
@@ -128,19 +123,13 @@ export function ArtStoreCard({
         <EmptyState title={t("art.store.empty")} />
       ) : null}
       <div className="mcp-card-grid art-store-grid">
-        {visibleCatalog.map((entry) => {
-          const art =
-            catalog.find(
-              (item) => (item.qualifiedId || item.id) === (entry.qualifiedId || entry.id),
-            ) ?? (entry as CloudArtEntry);
+        {visibleCatalog.map((art) => {
           const frameworkLabel = officialFrameworkDisplayName(art.framework) ?? art.framework ?? "Art";
-          const installing = installingId === art.id;
-          const isInstalled =
-            installedIdentities.has(art.id) ||
-            (art.qualifiedId ? installedIdentities.has(art.qualifiedId) : false);
+          const installing = installingPublicationId === art.publication.id;
+          const isInstalled = installedIdentities.has(art.qualifiedId || art.id);
 
           return (
-            <Panel className="mcp-card mcp-store-card art-market-entry" key={art.qualifiedId || art.id}>
+            <Panel className="mcp-card mcp-store-card art-market-entry" key={art.publication.id}>
               <div className="mcp-store-card__top">
                 <div className="mcp-store-card__title">
                   <span className="art-registry-row__tag">{frameworkLabel}</span>
@@ -157,7 +146,7 @@ export function ArtStoreCard({
                       compact
                       loading={installing}
                       onClick={() => void install(art)}
-                      disabled={installingId !== null || !canInstallCloudPackage(art.publication)}
+                      disabled={installingPublicationId !== null || !canInstallCloudPackage(art.publication)}
                     >
                       {canInstallCloudPackage(art.publication)
                         ? t("art.action.install")
@@ -183,7 +172,7 @@ export function ArtStoreCard({
           compact
           className="art-store__next"
           loading={catalogLoading}
-          disabled={catalogLoading || installingId !== null}
+          disabled={catalogLoading || installingPublicationId !== null}
           onClick={() => void loadCatalog(nextAfter)}
         >
           {t("art.store.nextPage")}

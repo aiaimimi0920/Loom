@@ -12,11 +12,14 @@ struct Manifest {
     resources: Vec<super::source_resources::Entry>,
 }
 pub(super) struct Loaded {
+    pub tool: loom_tool_registry::ToolDefinition,
     pub bytes: Vec<u8>,
     pub directory: PathBuf,
     pub resources: Vec<super::source_resources::Entry>,
     pub ports: Option<loom_protocol::local_art::package::ports::Ports>,
     pub visibility: Option<loom_protocol::local_art::package::visibility::Visibility>,
+    pub declared_permissions: Vec<Permission>,
+    pub declared_services: Vec<String>,
 }
 pub(super) fn enabled(s: &Services<'_>, grant: &Grant) -> LocalResult<()> {
     if !s
@@ -33,9 +36,29 @@ pub(super) fn load(s: &Services<'_>, grant: &Grant) -> LocalResult<Vec<u8>> {
     Ok(resolve(s, grant)?.bytes)
 }
 pub(super) fn resolve(s: &Services<'_>, grant: &Grant) -> LocalResult<Loaded> {
+    let require_trusted = grant
+        .services
+        .iter()
+        .any(|name| super::service_action::name(name).is_some());
+    resolve_scoped(s, grant, require_trusted)
+}
+
+pub(super) fn resolve_scoped(
+    s: &Services<'_>,
+    grant: &Grant,
+    require_trusted: bool,
+) -> LocalResult<Loaded> {
     enabled(s, grant)?;
     let b = &grant.binding;
-    let tool = loom_tool_registry::install::resolve_installed_art_package(
+    use loom_tool_registry::install::{
+        resolve_installed_art_package, resolve_trusted_installed_art_package,
+    };
+    let resolver = if require_trusted {
+        resolve_trusted_installed_art_package
+    } else {
+        resolve_installed_art_package
+    };
+    let tool = resolver(
         s.root,
         &b.art_id,
         &b.art_version,
@@ -117,6 +140,9 @@ pub(super) fn resolve(s: &Services<'_>, grant: &Grant) -> LocalResult<Loaded> {
         visibility: super::source_ports::visibility(&tool).ok(),
         bytes,
         directory: PathBuf::from(directory),
+        tool,
         resources: manifest.resources,
+        declared_permissions: declared.permissions,
+        declared_services: declared.services,
     })
 }

@@ -84,6 +84,7 @@ impl CapabilityPluginRegistry {
         &self,
         manifest: &CapabilityPackageManifest,
         installed: CapabilityInstalledVersion,
+        new_only: bool,
     ) -> CapabilityResult<CapabilityPluginRecord> {
         let path = self.registry_path();
         let _lock = lock_private_file(&path)?;
@@ -94,6 +95,11 @@ impl CapabilityPluginRegistry {
             .iter_mut()
             .find(|plugin| plugin.qualified_id == qualified_id)
         {
+            if new_only {
+                return Err(CapabilityInstallError::Conflict(
+                    "capability dependency is already installed".into(),
+                ));
+            }
             existing.name.clone_from(&manifest.name);
             existing.description.clone_from(&manifest.description);
             existing

@@ -1,4 +1,31 @@
 use super::*;
+use staging::{stage_art, StagedArt};
+
+static ART_PACKAGE_COMMIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub struct TrustedArtSelection<'a> {
+    pub qualified_id: &'a str,
+    pub version: &'a semver::Version,
+    pub dependency_only: bool,
+}
+
+/// Re-check an AssetLibrary selection at commit; catalog metadata is not authority.
+pub fn install_trusted_asset_library_art(
+    zip_bytes: &[u8],
+    control_plane_root: &Path,
+    framework_registry: &FrameworkRegistry,
+    tool_registry: &ToolRegistry,
+    selected: TrustedArtSelection<'_>,
+) -> Result<ArtInstallReport, ArtInstallError> {
+    install_art_package(
+        zip_bytes,
+        control_plane_root,
+        framework_registry,
+        tool_registry,
+        ArtInstallSource::ExternalPackage,
+        Some(selected),
+    )
+}
 
 /// Install an art package into an immutable publisher-scoped version directory.
 pub fn install_art_from_zip(
@@ -53,65 +80,60 @@ pub(super) fn install_art_from_zip_with_source(
     tool_registry: &ToolRegistry,
     source: ArtInstallSource,
 ) -> Result<ArtInstallReport, ArtInstallError> {
-    let mut tool = read_manifest_from_zip(zip_bytes)?;
-    if !is_safe_art_id(&tool.id) {
-        return Err(ArtInstallError::InvalidArtId(tool.id.clone()));
-    }
-    tool.validate()
-        .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
-    let qualified_id = qualified_art_id(&tool)?;
+    install_art_package(
+        zip_bytes,
+        control_plane_root,
+        framework_registry,
+        tool_registry,
+        source,
+        None,
+    )
+}
 
-    // Framework must be installed + ready before we lay down files.
+fn install_art_package(
+    zip_bytes: &[u8],
+    control_plane_root: &Path,
+    framework_registry: &FrameworkRegistry,
+    tool_registry: &ToolRegistry,
+    source: ArtInstallSource,
+    selected: Option<TrustedArtSelection<'_>>,
+) -> Result<ArtInstallReport, ArtInstallError> {
+    let StagedArt {
+        directory,
+        mut tool,
+        qualified_id,
+        security,
+        installed_files,
+        trust_status,
+    } = stage_art(zip_bytes, control_plane_root, source)?;
+
+    if let Some(selected) = &selected {
+        loom_plugin_security::TrustPolicy::RequireTrusted
+            .enforce(trust_status.clone())
+            .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
+        let version = semver::Version::parse(required_art_package_version(&security)?)
+            .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
+        if selected.qualified_id != qualified_id || &version != selected.version {
+            return Err(ArtInstallError::InvalidPackage(
+                "Art identity or version differs from the selected package".into(),
+            ));
+        }
+    }
+
+    // Framework must be installed + ready before the verified stage can be committed.
+    let capabilities = declared_capability_dependencies(&tool)?;
     let deps = read_dependencies(&tool);
     let framework = deps.framework.clone().unwrap_or_else(|| {
         crate::framework::framework_id_for_execution(&tool.execution).to_owned()
     });
-    if !framework_registry.is_installed(&framework) {
-        return Err(ArtInstallError::FrameworkNotReady {
-            art_id: tool.id.clone(),
-            framework,
-            reason: "installed".to_owned(),
-        });
-    }
-    let (ready, _) = framework_registry.readiness(&framework);
-    if !ready {
-        return Err(ArtInstallError::FrameworkNotReady {
-            art_id: tool.id.clone(),
-            framework,
-            reason: "ready".to_owned(),
-        });
-    }
-    if let Some(requirement) = deps.framework_version.as_deref() {
-        let requirement = semver::VersionReq::parse(requirement).map_err(|error| {
-            ArtInstallError::InvalidPackage(format!(
-                "invalid frameworkVersion requirement `{requirement}`: {error}"
-            ))
-        })?;
-        let installed_version = framework_registry
-            .statuses()
-            .into_iter()
-            .find(|status| status.qualified_id == framework || status.id == framework)
-            .and_then(|status| status.version)
-            .ok_or_else(|| ArtInstallError::FrameworkNotReady {
-                art_id: tool.id.clone(),
-                framework: framework.clone(),
-                reason: "versioned".to_owned(),
-            })?;
-        let installed_version = semver::Version::parse(&installed_version).map_err(|error| {
-            ArtInstallError::InvalidPackage(format!(
-                "installed framework version `{installed_version}` is invalid: {error}"
-            ))
-        })?;
-        if !requirement.matches(&installed_version) {
-            return Err(ArtInstallError::FrameworkNotReady {
-                art_id: tool.id.clone(),
-                framework: framework.clone(),
-                reason: format!(
-                    "compatible: requires {requirement}, installed {installed_version}"
-                ),
-            });
-        }
-    }
+    let framework_status = lockfile::ready_art_framework(
+        framework_registry,
+        &tool.id,
+        &qualified_id,
+        &framework,
+        deps.framework_version.as_deref(),
+        selected.is_some(),
+    )?;
 
     validate_mcp_execution_dependency(&tool, &deps.mcp_servers)?;
 
@@ -123,46 +145,24 @@ pub(super) fn install_art_from_zip_with_source(
         &deps.arts,
         framework_registry,
         tool_registry,
+        selected.as_ref().map(|_| qualified_id.as_str()),
     )?;
     locked_dependencies.extend(resolve_mcp_dependency_locks(
         control_plane_root,
         &deps.mcp_servers,
+        selected.is_some(),
     )?);
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or_default();
-    let staging = control_plane_root.join(format!(".loom-art-{}-{nonce}", tool.id));
-    let result = (|| {
-        if staging.exists() {
-            std::fs::remove_dir_all(&staging)?;
-        }
-        std::fs::create_dir_all(&staging)?;
-        let installed_files = crate::secure_zip::extract_zip_securely(zip_bytes, &staging)
-            .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
-
-        let security = read_art_package_security(&tool);
-        let trust_store = TrustStore::load(&control_plane_root.join("plugin-trust.json"))
-            .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
-        let trust_status = verify_package_signature(
-            &staging,
-            security.publisher.as_ref(),
-            security.signature.as_ref(),
-            &trust_store,
-        )
-        .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
-        if source == ArtInstallSource::ExternalPackage {
-            trust_store
-                .effective_policy()
-                .enforce(trust_status.clone())
-                .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
-        }
-
+    locked_dependencies.extend(resolve_capability_dependency_locks(
+        control_plane_root,
+        &capabilities,
+    )?);
+    let staging = directory.path();
+    {
         // Resolve declared third-party binaries before activation. Bundled
         // files are verified in staging; downloads cannot alter the active Art.
-        let binaries = resolve_binaries(&deps.binaries, &staging, &installed_files)?;
+        let binaries = resolve_binaries(&deps.binaries, staging, &installed_files)?;
         let digest = canonical_package_digest(
-            &staging,
+            staging,
             security
                 .signature
                 .as_ref()
@@ -170,6 +170,24 @@ pub(super) fn install_art_from_zip_with_source(
         )
         .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
         let version = required_art_package_version(&security)?;
+        let _commit = ART_PACKAGE_COMMIT
+            .lock()
+            .map_err(|_| ArtInstallError::Registry("lock Art installation commit".into()))?;
+        if selected
+            .as_ref()
+            .is_some_and(|selection| selection.dependency_only)
+        {
+            let existing = tool_registry
+                .list_tools()
+                .map_err(|error| ArtInstallError::Registry(error.to_string()))?;
+            // A packaged install would also evict an unpublished tool of the same short ID.
+            if existing.iter().any(|existing| {
+                existing.qualified_id() == qualified_id
+                    || (existing.id == tool.id && existing.publisher_identity().is_none())
+            }) {
+                return Err(ArtInstallError::DependencyAlreadyInstalled(qualified_id));
+            }
+        }
         let version_dir = format!("{}-{}", sanitize_version_for_path(version), &digest[..12]);
         let mut active_relative = Path::new("versions").join(&version_dir);
         let mut art_dir = art_root.join(&active_relative);
@@ -232,10 +250,10 @@ pub(super) fn install_art_from_zip_with_source(
             Err(error) => return Err(ArtInstallError::Io(error)),
         };
         let target_created = if target_exists {
-            std::fs::remove_dir_all(&staging)?;
+            remove_tree(staging)?;
             false
         } else {
-            std::fs::rename(&staging, &art_dir)?;
+            std::fs::rename(staging, &art_dir)?;
             true
         };
 
@@ -251,8 +269,7 @@ pub(super) fn install_art_from_zip_with_source(
             &lockfile,
             &qualified_id,
             version,
-            &framework,
-            framework_registry,
+            framework_status,
             &deps.binaries,
             &art_dir,
             &locked_dependencies,
@@ -333,6 +350,7 @@ pub(super) fn install_art_from_zip_with_source(
 
         Ok(ArtInstallReport {
             tool_id,
+            qualified_id,
             framework,
             art_dir,
             installed_files,
@@ -340,9 +358,5 @@ pub(super) fn install_art_from_zip_with_source(
             dependent_arts: deps.arts,
             trust_status,
         })
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_dir_all(&staging);
     }
-    result
 }

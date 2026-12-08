@@ -2,6 +2,34 @@
 
 use super::*;
 
+/// Re-check publisher trust against the current keys, not install-time cached status.
+pub fn verify_trusted_dependency(
+    control_plane_root: &Path,
+    config: &McpServerConfig,
+    verified_package_dir: &Path,
+) -> Result<(), McpPackageError> {
+    let package = config
+        .package
+        .as_ref()
+        .ok_or_else(|| McpPackageError::Integrity("MCP dependency is not package backed".into()))?;
+    let manifest: McpServerPackageManifest = serde_json::from_slice(&read_bounded_file(
+        &verified_package_dir.join(MCP_SERVER_PACKAGE_MANIFEST),
+        MAX_PACKAGE_MANIFEST_BYTES,
+        "MCP dependency manifest",
+    )?)
+    .map_err(|error| McpPackageError::InvalidManifest(error.to_string()))?;
+    if manifest.qualified_id() != package.qualified_id || manifest.version != package.version {
+        return Err(McpPackageError::Integrity(
+            "MCP dependency identity changed".into(),
+        ));
+    }
+    let status = verify_package_trust(control_plane_root, &manifest, verified_package_dir)?;
+    loom_plugin_security::TrustPolicy::RequireTrusted
+        .enforce(status)
+        .map_err(|error| McpPackageError::Trust(error.to_string()))?;
+    verify_installed_entry(config)
+}
+
 /// Read the `active.json` written for an installed package.
 pub fn read_active_state(
     control_plane_root: &Path,
@@ -41,11 +69,18 @@ pub fn read_active_state(
 /// installed package's publisher, version, and digest while pointing `command` at any file on the
 /// machine, and the operator UI would still present it as that package.
 pub fn verify_installed_entry(config: &McpServerConfig) -> Result<(), McpPackageError> {
+    verify_stdio_launch(config).map(|_| ())
+}
+
+/// Return the exact bundled interpreter checked against the installed package state.
+pub(crate) fn verify_stdio_launch(
+    config: &McpServerConfig,
+) -> Result<Option<PathBuf>, McpPackageError> {
     let Some(package) = &config.package else {
-        return Ok(());
+        return Ok(None);
     };
     if config.transport != McpTransport::Stdio {
-        return Ok(());
+        return Ok(None);
     }
     let command = Path::new(&config.command);
     let entry_key = command
@@ -157,5 +192,5 @@ pub fn verify_installed_entry(config: &McpServerConfig) -> Result<(), McpPackage
             config.id
         )));
     }
-    Ok(())
+    super::node_runtime::verify(command, &resolved_package_dir, package, &active)
 }

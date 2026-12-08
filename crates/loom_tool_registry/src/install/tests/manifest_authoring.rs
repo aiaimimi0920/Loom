@@ -35,6 +35,7 @@ fn resolves_mcp_dependency_from_the_installer_immutable_directory() {
             id: package.qualified_id.clone(),
             version: "^1.2".to_owned(),
         }],
+        false,
     )
     .expect("resolve installed MCP package");
     assert_eq!(resolved.len(), 1);

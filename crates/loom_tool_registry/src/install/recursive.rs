@@ -28,11 +28,13 @@ where
     where
         F: Fn(&str) -> Result<Vec<u8>, ArtInstallError>,
     {
-        let manifest = read_manifest_from_zip(zip)?;
-        if !is_safe_art_id(&manifest.id) {
-            return Err(ArtInstallError::InvalidArtId(manifest.id));
-        }
-        let identity = manifest.qualified_id();
+        // Check the configured policy before a legacy store package can cause
+        // its dependencies to be fetched. The final installer checks it again.
+        let (identity, dependencies) = {
+            let staged =
+                staging::stage_art(zip, control_plane_root, ArtInstallSource::ExternalPackage)?;
+            (staged.qualified_id, read_dependencies(&staged.tool).arts)
+        };
         let was_installed = tool_registry
             .list_tools()
             .map_err(|error| ArtInstallError::Registry(error.to_string()))?
@@ -52,7 +54,6 @@ where
         }
 
         let result = (|| {
-            let dependencies = read_dependencies(&manifest).arts;
             let mut descendants = Vec::new();
             for reference in dependencies {
                 if !is_safe_art_reference(&reference) {

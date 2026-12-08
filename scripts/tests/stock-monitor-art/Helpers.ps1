@@ -250,7 +250,8 @@ function Invoke-StockRuntime {
         [AllowNull()][object]$Payload,
         [AllowNull()][object]$AuthoritativeState,
         [AllowNull()][object]$FrameworkData,
-        [AllowNull()][object]$Params = @{}
+        [AllowNull()][object]$Params = @{},
+        [string]$AttachmentId = ""
     )
 
     $request = [ordered]@{
@@ -267,6 +268,7 @@ function Invoke-StockRuntime {
             payload = if ($null -eq $Payload) { @{} } else { $Payload }
             authoritativeState = if ($null -eq $AuthoritativeState) { @{} } else { $AuthoritativeState }
         }
+        if ($AttachmentId) { $request.surfaceAction.attachmentId = $AttachmentId }
     }
     return Invoke-StockRuntimeRequest -ArtDirectory $ArtDirectory -Request $request
 }

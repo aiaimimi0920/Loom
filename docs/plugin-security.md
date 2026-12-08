@@ -30,6 +30,14 @@ Signing writes publisher metadata into the manifest and emits `signature.json` (
 
 Trust evaluation produces four valid states (`Unsigned`, `Verified`, `Trusted`, `Revoked`) and rejects malformed or invalid signatures as hard errors. Trust-store mutations write a create-new sibling temporary file, flush to disk, and atomically replace `plugin-trust.json` with owner-only permissions (`SYSTEM` retained on Windows; parent directory synced on Unix). Revoked keys fail validation, readiness, integrity checks, and rollback—including versions installed prior to revocation.
 
+For a fresh control plane without `plugin-trust.json`, Loom can seed the
+in-memory trust store with the `neuro.official` public key embedded at build
+time. This neither writes policy nor grants permissions. An existing trust
+store, including an explicit revocation or a store from which the publisher
+was removed, remains authoritative. Never seed this key from AssetLibrary or
+from a package signature. Use `loom-plugin trust official-pin` to inspect the
+build's public pin; it exits nonzero if the pin is not enrolled.
+
 ### Runtime trust policy
 
 The desktop workbench persists Art install policy in `plugin-trust.json` (`allow_unsigned`, `require_signed`, or `require_trusted`), while `LOOM_PLUGIN_TRUST_POLICY` acts as an operator override covering both Framework and Art enforcement:

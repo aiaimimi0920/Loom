@@ -257,7 +257,6 @@ pub(super) fn activate_art_pointer(
             target.digest,
         )));
     }
-    let mut verifying = std::collections::BTreeSet::from([tool.qualified_id()]);
     verify_art_lockfile(
         control_plane_root,
         Path::new(&target.lockfile),
@@ -265,7 +264,7 @@ pub(super) fn activate_art_pointer(
         &target_dir,
         &tool,
         framework_registry,
-        &mut verifying,
+        &mut LockVerification::new(tool.qualified_id(), false),
     )?;
     let state_dir = art_root.join("state");
     let cache_dir = art_root.join("cache");

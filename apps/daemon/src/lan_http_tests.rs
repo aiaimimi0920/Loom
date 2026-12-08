@@ -44,6 +44,10 @@ fn local_art_routes_preserve_device_only_exact_scope_and_body_limits() {
         ("/v1/art/local/service/poll-image-output", 96 * 1024),
         ("/v1/art/local/service/poll", 96 * 1024),
         ("/v1/art/local/service/cancel", 96 * 1024),
+        (
+            loom_protocol::local_art::service::ACKNOWLEDGE_PATH,
+            96 * 1024,
+        ),
     ] {
         assert!(allowed("POST", path));
         assert!(!allowed("GET", path));
@@ -71,6 +75,8 @@ fn local_art_routes_preserve_device_only_exact_scope_and_body_limits() {
         "/v1/art/local/prepare-package",
         "/v2/art/local/prepare-package",
         "/v1/art/local/approvals",
+        "/v1/art/local/approvals/preview",
+        "/v1/art/local/approvals/change",
         "/v1/invoke",
         "/v1/art/local/service/admin",
     ] {

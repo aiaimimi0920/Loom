@@ -23,7 +23,7 @@ fn persisted_ed25519_key_and_signature_match_rfc8032_vector_one() {
     assert!(verify_message(&key.public_key, b"x", expected).is_err());
 }
 
-fn temp_dir(name: &str) -> PathBuf {
+pub(super) fn temp_dir(name: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!(
         "loom-plugin-security-{name}-{}-{}",
         std::process::id(),

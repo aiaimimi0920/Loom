@@ -271,6 +271,8 @@ pub enum OtterArtPortValue {
         mime: String,
         #[serde(rename = "dataBase64")]
         data_base64: String,
+        #[serde(rename = "encodedFile", default, skip_serializing_if = "is_false")]
+        encoded_file: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         width: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -286,6 +288,10 @@ pub enum OtterArtPortValue {
     Resource {
         resource: SurfaceResourceDescriptor,
     },
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

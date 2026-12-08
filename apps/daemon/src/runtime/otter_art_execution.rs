@@ -487,18 +487,6 @@ fn execute_otter_art_request(
         return Err(WorkflowRuntimeError::Cancelled);
     }
     let candidates = result.pointer("/loomMetadata/candidates").cloned();
-    let outputs = otter_art_result_outputs(
-        &tool,
-        &result,
-        shared_images,
-        request
-            .output_transports
-            .contains(&OtterTransportMode::SharedMemory),
-    );
-    let handles = otter_art_output_resource_handles(&outputs);
-    if !register_otter_art_resource_handles(request, &handles, true) {
-        release_shared_image_handles(shared_images, handles);
-        return Err(WorkflowRuntimeError::Cancelled);
-    }
+    let outputs = prepare_otter_art_final_outputs(request, &tool, &result, shared_images)?;
     Ok((outputs, candidates))
 }

@@ -9,9 +9,45 @@ pub(super) fn normalize_framework_image_output(
     if !tool.outputs.iter().any(is_image_output_definition) {
         return Ok(());
     }
-    let Some(path) = framework_image_output_path(output) else {
+    let mut remaining = MAX_FRAMEWORK_IMAGE_OUTPUT_BYTES;
+    if framework_image_output_path(output).is_some() {
+        return normalize_image_file(tool, framework, output, allowed_roots, &mut remaining);
+    }
+    let Some(outputs) = output.as_object_mut() else {
         return Ok(());
     };
+    for port in tool
+        .outputs
+        .iter()
+        .filter(|port| is_image_output_definition(port))
+    {
+        let Some(name) = port
+            .get("name")
+            .or_else(|| port.get("id"))
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        let Some(value) = outputs.get_mut(name).filter(|value| value.is_object()) else {
+            continue;
+        };
+        // Only declared image ports opt into named file materialization. A scalar
+        // string in a result remains a value; it must not become a file read.
+        if framework_image_output_path(value).is_some() {
+            normalize_image_file(tool, framework, value, allowed_roots, &mut remaining)?;
+        }
+    }
+    Ok(())
+}
+
+fn normalize_image_file(
+    tool: &ToolDefinition,
+    framework: &str,
+    output: &mut Value,
+    allowed_roots: &[&Path],
+    remaining: &mut u64,
+) -> ToolRegistryResult<()> {
+    let path = framework_image_output_path(output).expect("caller selected a path result");
     let path = PathBuf::from(path);
     if !path.is_absolute() {
         return Err(framework_image_output_error(
@@ -20,6 +56,9 @@ pub(super) fn normalize_framework_image_output(
             "image output path must be absolute",
         ));
     }
+    loom_security::network::validate_local_path(&path).map_err(|_| {
+        framework_image_output_error(tool, framework, "image output must be a local file")
+    })?;
     let canonical_path = fs::canonicalize(&path).map_err(|error| {
         framework_image_output_error(
             tool,
@@ -55,16 +94,16 @@ pub(super) fn normalize_framework_image_output(
             )
         })?
         .len();
-    if bytes > MAX_FRAMEWORK_IMAGE_OUTPUT_BYTES {
-        return Err(framework_image_output_error(
+    *remaining = remaining.checked_sub(bytes).ok_or_else(|| {
+        framework_image_output_error(
             tool,
             framework,
             format!(
-                "image output exceeds the {} byte limit",
+                "image output files exceed the {} byte limit",
                 MAX_FRAMEWORK_IMAGE_OUTPUT_BYTES
             ),
-        ));
-    }
+        )
+    })?;
     let image =
         loom_image_io::read_image_path_as_web_data_url(&canonical_path).map_err(|error| {
             framework_image_output_error(

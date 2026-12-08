@@ -246,13 +246,13 @@ export function isLocallyAuthoredTool(tool: LoomToolDefinition): boolean {
   return asRecord(metadata?.authoring) !== null && asRecord(packageSecurity?.publisher) === null;
 }
 
-export function filterArtStoreEntries(
-  entries: ArtStoreEntry[],
+export function filterArtStoreEntries<T extends ArtStoreEntry>(
+  entries: readonly T[],
   frameworks: LoomFramework[],
   selectedFrameworkIds: ReadonlySet<string> | null,
   searchText: string,
   officialOnly: boolean,
-): ArtStoreEntry[] {
+): T[] {
   const query = searchText.trim().toLocaleLowerCase();
   const selectedFrameworks =
     selectedFrameworkIds === null

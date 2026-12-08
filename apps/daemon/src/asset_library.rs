@@ -58,13 +58,28 @@ pub(crate) fn cancel_account_downloads(root: &Path) {
 }
 pub(crate) mod application;
 mod aria2_relay;
+pub(crate) mod candidates;
+pub(crate) mod frameworks;
 mod install;
 pub(crate) mod publish;
 use crate::naccount::{access_token, error, Result};
 #[cfg(test)]
 pub(crate) use install::prepare_trial_install;
 pub(crate) use install::{prepare_install, InstallPackage};
+#[cfg(all(
+    test,
+    windows,
+    any(not(feature = "scoped-tests"), feature = "test-cloud")
+))]
+#[path = "asset_library/official_art_trial.rs"]
+mod official_art_trial;
 use loom_security::network::{secure_client, OutboundPolicy};
+#[cfg(all(
+    test,
+    windows,
+    any(not(feature = "scoped-tests"), feature = "test-cloud")
+))]
+pub(crate) use official_art_trial::OfficialArtTrial;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{io::Read, path::Path, time::Duration};

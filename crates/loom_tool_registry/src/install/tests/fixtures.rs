@@ -113,6 +113,17 @@ pub(super) fn signed_art_zip(
     payload: &[u8],
     key: &loom_plugin_security::SigningKeyDocument,
 ) -> Vec<u8> {
+    signed_art_zip_with_dependencies(id, version, publisher, payload, key, serde_json::json!({}))
+}
+
+pub(super) fn signed_art_zip_with_dependencies(
+    id: &str,
+    version: &str,
+    publisher: &str,
+    payload: &[u8],
+    key: &loom_plugin_security::SigningKeyDocument,
+    dependencies: serde_json::Value,
+) -> Vec<u8> {
     let package_root = temp_root();
     let package = package_root.join("signed-art");
     std::fs::create_dir_all(package.join("bin")).expect("package directory");
@@ -124,6 +135,7 @@ pub(super) fn signed_art_zip(
         "execution": { "type": "framework_art", "framework": "process" },
         "metadata": {
             "art": { "qualifiedId": format!("{publisher}/{id}") },
+            "dependencies": dependencies,
             "packageSecurity": {
                 "version": version,
                 "publisher": { "id": publisher, "keyId": key.key_id.clone() },

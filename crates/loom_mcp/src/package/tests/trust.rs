@@ -3,6 +3,60 @@
 use super::*;
 
 #[test]
+fn dependency_install_accepts_only_the_selected_version_from_the_pinned_publisher() {
+    let root = std::env::temp_dir().join(staging_name());
+    let key = generate_signing_key("fixture-key");
+    let signed = signed_package_bytes(&key, b"Write-Output ready");
+    let id = "publisher.test/fixture-search";
+    let version = Version::new(1, 2, 3);
+    for (bytes, verdict) in [
+        (stdio_package_bytes(), "Unsigned"),
+        (signed.clone(), "Verified"),
+    ] {
+        let err = install_trusted_server_dependency(&root, &bytes, id, &version, |_| {
+            panic!("untrusted dependency reached commit")
+        })
+        .unwrap_err();
+        assert!(matches!(err, McpPackageError::Trust(message) if message.contains(verdict)));
+    }
+    write_trust_store(
+        &root,
+        &TrustStore {
+            publishers: vec![PublisherTrustRecord {
+                publisher_id: "publisher.test".to_owned(),
+                key_id: key.key_id.clone(),
+                public_key: key.public_key.clone(),
+                revoked: false,
+            }],
+            ..TrustStore::default()
+        },
+    );
+    for (wrong_id, wrong_version) in [
+        ("other.publisher/fixture-search", version.clone()),
+        (id, Version::new(1, 2, 4)),
+    ] {
+        let err =
+            install_trusted_server_dependency(&root, &signed, wrong_id, &wrong_version, |_| {
+                panic!("different package reached commit")
+            })
+            .unwrap_err();
+        assert!(
+            matches!(err, McpPackageError::InvalidManifest(message) if message.contains("selected package"))
+        );
+    }
+    assert!(!root.join("mcp/packages").exists());
+    assert_eq!(fs::read_dir(root.join("mcp/staging")).unwrap().count(), 0);
+    let installed = install_trusted_server_dependency(&root, &signed, id, &version, |_| Ok(()))
+        .expect("install exact trusted dependency");
+    let package = installed.package.as_ref().unwrap();
+    assert_eq!(package.qualified_id, id);
+    assert_eq!(package.version, "1.2.3");
+    assert_eq!(package.trust_status, PackageTrustStatus::Trusted);
+    verify_installed_entry(&installed).expect("verify trusted installed package");
+    fs::remove_dir_all(&root).expect("clean MCP fixture");
+}
+
+#[test]
 fn refuses_an_unsigned_package_when_the_trust_policy_requires_a_signature() {
     // The trust policy used to apply to Arts only, so an operator who required signatures still
     // got unsigned MCP servers installed without a word.

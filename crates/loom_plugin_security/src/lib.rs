@@ -5,6 +5,7 @@ mod digest;
 mod error;
 pub mod local_art_grant;
 mod model;
+mod official_publisher;
 mod permissions;
 mod replace_file;
 mod signing;
@@ -14,6 +15,7 @@ mod verify;
 pub use digest::canonical_package_digest;
 pub use error::PluginSecurityError;
 pub use model::{SigningKeyDocument, TrustPolicy};
+pub use official_publisher::official_publisher_pin;
 pub use permissions::{repair_private_tree_permissions, restrict_private_path_permissions};
 pub use replace_file::replace_file_atomic;
 pub use signing::{

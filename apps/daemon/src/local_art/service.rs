@@ -1,7 +1,7 @@
 //! Device-exclusive service entrypoint; only the current issuer, exact Art grant, and originating session may read or mutate tasks.
 use super::*;
 use loom_protocol::local_art::service::confirmation;
-use loom_protocol::local_art::service::{Control, Submit};
+use loom_protocol::local_art::service::{Acknowledgement, Control, Submit, ACKNOWLEDGE_PATH};
 
 pub(super) fn handle(
     request: &ParsedHttpRequest,
@@ -57,14 +57,37 @@ pub(super) fn handle(
         input
             .validate(&grant, actor, unix_time_millis())
             .map_err(contract_error)?;
-        let command = command_id(&input.owner.service)?;
-        let approval = policy::approved(s.root, &grant, unix_time_millis())?;
+        let action = service_action::name(&input.owner.service);
+        let command = if action.is_none() {
+            Some(command_id(&input.owner.service)?)
+        } else {
+            if !path.ends_with("/submit") {
+                return Err(fail(400, "local_art_service_unsupported"));
+            }
+            None
+        };
+        let approval = policy::approved(s.root, &grant, unix_time_millis(), &guard)?;
         // Repeat immutable source/trust admission before dispatch, not on every poll.
         let _preparation = s.tasks.enter_preparation()?;
-        let bytes = source::load(s, &grant)?;
-        if bytes.len() as u64 != grant.source.size || sha256_bytes(&bytes) != grant.source.digest {
+        let loaded = source::resolve(s, &grant)?;
+        if loaded.bytes.len() as u64 != grant.source.size
+            || sha256_bytes(&loaded.bytes) != grant.source.digest
+        {
             return Err(fail(403, "local_art_source_changed"));
         }
+        let operation = if let Some(action) = action {
+            let action = service_action::Action::new(
+                loaded.tool,
+                s.tools.clone().with_control_plane_root(s.root),
+                action,
+                &input,
+            )?;
+            service_tasks::Operation::Art(Box::new(action))
+        } else {
+            service_tasks::Operation::Capability(
+                command.ok_or_else(|| fail(400, "local_art_service_unsupported"))?,
+            )
+        };
         let lease = service_lease::Lease::new(s, grant, approval, guard);
         if !lease.valid() {
             return Err(fail(403, "local_art_authorization_changed"));
@@ -72,7 +95,7 @@ pub(super) fn handle(
         let owner = input.owner.clone();
         let reply = s.tasks.submit(
             input,
-            command,
+            operation,
             lease,
             Arc::clone(s.runtime),
             images,
@@ -98,6 +121,7 @@ pub(super) fn handle(
             | "/v1/art/local/service/poll-image-output"
             | "/v1/art/local/service/poll-confirmable"
             | "/v1/art/local/service/confirm"
+            | ACKNOWLEDGE_PATH
     ) {
         return Err(fail(404, "local_art_route_not_found"));
     }
@@ -105,16 +129,20 @@ pub(super) fn handle(
         path,
         "/v1/art/local/service/poll-confirmable" | "/v1/art/local/service/confirm"
     );
-    let (input, decision) = if confirmed {
+    let (input, decision, acknowledged) = if path == ACKNOWLEDGE_PATH {
+        let input = Acknowledgement::parse(request.body.as_bytes()).map_err(contract_error)?;
+        (input.control, None, Some(input.sequence))
+    } else if confirmed {
         let input = confirmation::RequestControl::parse(
             request.body.as_bytes(),
             path.ends_with("/confirm"),
         )
         .map_err(contract_error)?;
-        (input.control, input.decision)
+        (input.control, input.decision, None)
     } else {
         (
             Control::parse(request.body.as_bytes()).map_err(contract_error)?,
+            None,
             None,
         )
     };
@@ -125,10 +153,14 @@ pub(super) fn handle(
     input
         .validate(&grant, actor, unix_time_millis())
         .map_err(contract_error)?;
-    let approval = policy::approved(s.root, &grant, unix_time_millis())?;
+    let approval = policy::approved(s.root, &grant, unix_time_millis(), &guard)?;
     let lease = service_lease::Lease::new(s, grant, approval, guard);
     if !lease.valid() {
         return Err(fail(403, "local_art_authorization_changed"));
+    }
+    if let Some(sequence) = acknowledged {
+        s.tasks.acknowledge(&input.owner, &lease, sequence)?;
+        return Ok(json!({"acknowledged":true}));
     }
     if let Some(decision) = decision {
         s.tasks.decide(&input.owner, &lease, &decision)?;

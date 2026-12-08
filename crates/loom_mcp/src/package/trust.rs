@@ -23,6 +23,15 @@ pub(super) fn verify_package_trust(
         .package_security
         .as_ref()
         .and_then(|security| security.signature.as_ref());
+    if signature.is_some_and(|signature| {
+        signature
+            .file
+            .eq_ignore_ascii_case(MCP_SERVER_PACKAGE_MANIFEST)
+    }) {
+        return Err(McpPackageError::Trust(
+            "MCP manifest must be covered by the package signature".to_owned(),
+        ));
+    }
     let publisher = PublisherIdentity {
         id: manifest.publisher.id.clone(),
         name: Some(manifest.publisher.name.clone()),

@@ -22,7 +22,7 @@ pub use catalog::{
 pub use faults::{CAPABILITY_FAILURE_WINDOW_MILLIS, CAPABILITY_MAX_RUNTIME_FAILURES};
 pub use install::{
     install_capability_from_catalog_zip, install_capability_from_zip,
-    CapabilityCatalogInstallExpectation,
+    install_trusted_capability_dependency, CapabilityCatalogInstallExpectation,
 };
 pub use registry::CapabilityPluginRegistry;
 pub use runtime_package::VerifiedCapabilityPackage;

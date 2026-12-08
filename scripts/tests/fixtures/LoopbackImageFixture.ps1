@@ -2,11 +2,12 @@ param(
     [Parameter(Mandatory = $true)][int]$Port,
     [Parameter(Mandatory = $true)][string]$ReadyPath,
     [Parameter(Mandatory = $true)][string]$ImageBase64,
+    [string]$SecondImageBase64 = "",
     [string]$RequestPath = "",
     [int]$MaxRequests = 8
 )
 
-# A loopback HTTP server that serves one image, for tests that need an image URL a guarded Art is
+# A loopback HTTP server that serves fixed images, for tests that need an image URL a guarded Art is
 # allowed to fetch. It runs as its own process because the Art runtime blocks the test while it
 # downloads, so the server cannot share the test's thread.
 
@@ -21,6 +22,7 @@ function Write-Utf8NoBom {
 }
 
 $imageBytes = [Convert]::FromBase64String($ImageBase64)
+$secondImageBytes = [Convert]::FromBase64String($SecondImageBase64)
 
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://127.0.0.1:$Port/")
@@ -41,7 +43,11 @@ try {
                 [Text.UTF8Encoding]::new($false)
             )
         }
-        if ($context.Request.Url.AbsolutePath -ne "/fixture.png") {
+        $body = switch -CaseSensitive ($context.Request.Url.AbsolutePath) {
+            "/fixture.png" { ,$imageBytes }
+            "/fixture-b.png" { if ($secondImageBytes.Length -gt 0) { ,$secondImageBytes } }
+        }
+        if ($null -eq $body) {
             $context.Response.StatusCode = 404
             $context.Response.ContentLength64 = 0
             $context.Response.OutputStream.Close()
@@ -49,8 +55,8 @@ try {
         }
         $context.Response.StatusCode = 200
         $context.Response.ContentType = "image/png"
-        $context.Response.ContentLength64 = $imageBytes.Length
-        $context.Response.OutputStream.Write($imageBytes, 0, $imageBytes.Length)
+        $context.Response.ContentLength64 = $body.Length
+        $context.Response.OutputStream.Write($body, 0, $body.Length)
         $context.Response.OutputStream.Close()
     }
 }

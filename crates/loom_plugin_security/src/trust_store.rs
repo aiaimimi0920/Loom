@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use crate::atomic::{read_bounded, write_bytes_atomic};
 use crate::error::invalid_data;
 use crate::{
-    restrict_private_path_permissions, PluginSecurityError, TrustPolicy, MAX_TRUST_STORE_BYTES,
-    TRUST_STORE_SCHEMA_VERSION,
+    official_publisher_pin, restrict_private_path_permissions, PluginSecurityError, TrustPolicy,
+    MAX_TRUST_STORE_BYTES, TRUST_STORE_SCHEMA_VERSION,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +43,13 @@ const fn default_trust_store_schema_version() -> u32 {
 
 impl TrustStore {
     pub fn load(path: &Path) -> Result<Self, PluginSecurityError> {
+        Self::load_with_release_pin(path, official_publisher_pin)
+    }
+
+    pub(super) fn load_with_release_pin(
+        path: &Path,
+        release_pin: impl FnOnce() -> Result<Option<PublisherTrustRecord>, PluginSecurityError>,
+    ) -> Result<Self, PluginSecurityError> {
         // Repair legacy ACLs before opening a trust store created by older Loom builds.
         match restrict_private_path_permissions(path, false) {
             Ok(()) => {
@@ -51,7 +58,13 @@ impl TrustStore {
                 store.validate()?;
                 Ok(store)
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let mut store = Self::default();
+                if let Some(record) = release_pin()? {
+                    store.trust(record);
+                }
+                Ok(store)
+            }
             Err(error) => Err(PluginSecurityError::Io(error)),
         }
     }

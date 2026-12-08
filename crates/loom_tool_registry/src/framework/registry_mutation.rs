@@ -1,7 +1,13 @@
 //! Framework lifecycle mutations: install, upgrade, rollback, enable, and uninstall.
+use super::dependency_install::{invalid, verify_version, FrameworkDependencySelection};
 use super::*;
+use crate::private_store::{lock_private_file, PrivateFileLock};
 
 impl FrameworkRegistry {
+    fn lock_framework_mutation(&self) -> Result<PrivateFileLock, FrameworkError> {
+        Ok(lock_private_file(&self.path)?)
+    }
+
     /// Install a framework package from the configured store. The package
     /// manifest and process entry must be present before the state is saved.
     pub fn install(&self, id: &str) -> Result<FrameworkStatus, FrameworkError> {
@@ -23,7 +29,7 @@ impl FrameworkRegistry {
             return Err(FrameworkError::UnknownFramework(id.to_owned()));
         }
         let package = fetch_runtime(id)?;
-        self.install_framework_package_zip(&package, Some(id))
+        self.install_framework_package_zip(&package, Some(id), None)
     }
 
     /// Install a framework package supplied as a ZIP. The ZIP must contain a
@@ -32,7 +38,7 @@ impl FrameworkRegistry {
         &self,
         zip_bytes: &[u8],
     ) -> Result<FrameworkStatus, FrameworkError> {
-        self.install_framework_package_zip(zip_bytes, None)
+        self.install_framework_package_zip(zip_bytes, None, None)
     }
 
     /// Upgrade a specific installed framework package and reject a ZIP whose
@@ -48,7 +54,7 @@ impl FrameworkRegistry {
         let key = self
             .resolve_state_key(id)?
             .ok_or_else(|| FrameworkError::FrameworkNotInstalled(id.to_owned()))?;
-        self.install_framework_package_zip(zip_bytes, Some(&key))
+        self.install_framework_package_zip(zip_bytes, Some(&key), None)
     }
 
     /// Enable an installed framework package.
@@ -69,6 +75,7 @@ impl FrameworkRegistry {
         if !is_valid_framework_reference(id) {
             return Err(FrameworkError::UnknownFramework(id.to_owned()));
         }
+        let _mutation = self.lock_framework_mutation()?;
         let key = self
             .resolve_state_key(id)?
             .ok_or_else(|| FrameworkError::FrameworkNotInstalled(id.to_owned()))?;
@@ -88,7 +95,23 @@ impl FrameworkRegistry {
         &self,
         zip_bytes: &[u8],
         expected_id: Option<&str>,
+        dependency: Option<FrameworkDependencySelection<'_>>,
     ) -> Result<FrameworkStatus, FrameworkError> {
+        let _mutation = self.lock_framework_mutation()?;
+        if let Some(selection) = &dependency {
+            // Recheck after the download while excluding another install/disable.
+            if let Some(existing) =
+                self.inspect_trusted_dependency(selection.reference, selection.range)?
+            {
+                if existing.qualified_id != selection.identity {
+                    return Err(invalid(
+                        selection.reference,
+                        "a different framework was installed during download",
+                    ));
+                }
+                return Ok(existing);
+            }
+        }
         let staging = self.staging_dir(framework_local_id(expected_id.unwrap_or("package")));
         let mut staging_owned = false;
         let result = (|| {
@@ -110,6 +133,15 @@ impl FrameworkRegistry {
                     });
                 }
             }
+            if let Some(selection) = &dependency {
+                if manifest.qualified_id() != selection.identity {
+                    return Err(invalid(
+                        selection.reference,
+                        "framework identity differs from the selected package",
+                    ));
+                }
+                verify_version(selection.reference, &manifest.version, selection.range)?;
+            }
             validate_framework_manifest(&manifest, &staging)?;
             enforce_framework_permission_policy(&manifest).map_err(|reason| {
                 FrameworkError::InvalidPackage {
@@ -117,8 +149,6 @@ impl FrameworkRegistry {
                     reason,
                 }
             })?;
-            let resolved_dependencies =
-                resolve_framework_dependencies(&self.root, &manifest, &staging)?;
             let trust_store = self.trust_store()?;
             let trust_status = verify_package_signature(
                 &staging,
@@ -126,7 +156,12 @@ impl FrameworkRegistry {
                 manifest.signature.as_ref(),
                 &trust_store,
             )?;
+            if dependency.is_some() {
+                TrustPolicy::RequireTrusted.enforce(trust_status.clone())?;
+            }
             trust_store.effective_policy().enforce(trust_status)?;
+            let resolved_dependencies =
+                resolve_framework_dependencies(&self.root, &manifest, &staging)?;
             run_framework_self_test(&manifest, &staging)?;
 
             let storage_key = manifest.qualified_id();
@@ -307,6 +342,7 @@ impl FrameworkRegistry {
     }
 
     pub fn rollback(&self, id: &str) -> Result<FrameworkStatus, FrameworkError> {
+        let _mutation = self.lock_framework_mutation()?;
         let key = self
             .resolve_state_key(id)?
             .ok_or_else(|| FrameworkError::FrameworkNotInstalled(id.to_owned()))?;
@@ -418,6 +454,7 @@ impl FrameworkRegistry {
         if !is_valid_framework_reference(id) {
             return Err(FrameworkError::UnknownFramework(id.to_owned()));
         }
+        let _mutation = self.lock_framework_mutation()?;
         let key = self
             .resolve_state_key(id)?
             .ok_or_else(|| FrameworkError::FrameworkNotInstalled(id.to_owned()))?;

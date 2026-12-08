@@ -22,6 +22,47 @@ pub fn resolve_installed_art_package(
     tool_registry: &ToolRegistry,
     framework_registry: &FrameworkRegistry,
 ) -> Result<ToolDefinition, ArtInstallError> {
+    resolve_installed(
+        control_plane_root,
+        art_id,
+        version,
+        digest,
+        tool_registry,
+        framework_registry,
+        false,
+    )
+}
+
+/// Resolves an exact installed package with pinned publisher trust and strict
+/// dependency locks, regardless of the user-configured unsigned install policy.
+pub fn resolve_trusted_installed_art_package(
+    control_plane_root: &Path,
+    art_id: &str,
+    version: &str,
+    digest: &str,
+    tool_registry: &ToolRegistry,
+    framework_registry: &FrameworkRegistry,
+) -> Result<ToolDefinition, ArtInstallError> {
+    resolve_installed(
+        control_plane_root,
+        art_id,
+        version,
+        digest,
+        tool_registry,
+        framework_registry,
+        true,
+    )
+}
+
+fn resolve_installed(
+    control_plane_root: &Path,
+    art_id: &str,
+    version: &str,
+    digest: &str,
+    tool_registry: &ToolRegistry,
+    framework_registry: &FrameworkRegistry,
+    require_trusted: bool,
+) -> Result<ToolDefinition, ArtInstallError> {
     if !is_safe_art_reference(art_id) {
         return Err(ArtInstallError::InvalidArtId(art_id.to_owned()));
     }
@@ -114,14 +155,17 @@ pub fn resolve_installed_art_package(
         &trust_store,
     )
     .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
-    if !activation.local_authoring && !activation.bundled_catalog {
+    if require_trusted {
+        loom_plugin_security::TrustPolicy::RequireTrusted
+            .enforce(trust_status.clone())
+            .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
+    } else if !activation.local_authoring && !activation.bundled_catalog {
         trust_store
             .effective_policy()
             .enforce(trust_status.clone())
             .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
     }
     let lockfile = art_root.join("locks").join(format!("{digest}.json"));
-    let mut verifying = std::collections::BTreeSet::from([identity]);
     verify_art_lockfile(
         control_plane_root,
         &lockfile,
@@ -129,7 +173,7 @@ pub fn resolve_installed_art_package(
         &art_dir,
         &tool,
         framework_registry,
-        &mut verifying,
+        &mut LockVerification::new(identity, require_trusted),
     )?;
     let state_dir = art_root.join("state");
     let cache_dir = art_root.join("cache");
@@ -156,13 +200,14 @@ pub fn resolve_installed_art_package(
         .iter()
         .filter(|dependency| dependency.kind == "art")
     {
-        let child = resolve_installed_art_package(
+        let child = resolve_installed(
             control_plane_root,
             &dependency.id,
             &dependency.version,
             &dependency.sha256,
             tool_registry,
             framework_registry,
+            require_trusted,
         )?;
         locked_arts.insert(dependency.id.clone(), serde_json::to_value(child)?);
     }

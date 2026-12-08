@@ -95,6 +95,7 @@
             "kind": { "const": "inline_resource" },
             "mime": { "type": "string", "minLength": 1, "maxLength": 160 },
             "dataBase64": { "type": "string", "minLength": 1 },
+            "encodedFile": { "type": "boolean" },
             "width": { "type": "integer", "minimum": 1 },
             "height": { "type": "integer", "minimum": 1 }
           },

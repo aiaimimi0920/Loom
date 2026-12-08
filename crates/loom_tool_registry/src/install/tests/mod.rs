@@ -11,6 +11,7 @@ mod fixtures;
 mod install_core;
 mod manifest_authoring;
 mod package;
+mod preflight;
 mod recovery;
 
 use fixtures::*;
