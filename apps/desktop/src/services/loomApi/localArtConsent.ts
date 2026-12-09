@@ -2,6 +2,10 @@
 import { postJson } from "./transport.ts";
 
 type Permission = "local_state" | "preview" | "loom_service" | "workspace_result";
+export type LocalArtConsentDecision = "allow" | "allow_until_revoked" | "revoke";
+
+// Wire sentinel; unlike a normal timestamp it is outside JavaScript's Date range.
+export const LOCAL_ART_UNTIL_REVOKED_MS = Number.MAX_SAFE_INTEGER;
 
 interface LocalArtApproval {
   deviceId: string;
@@ -18,6 +22,7 @@ export interface LocalArtConsentPreview {
   artVersion: string;
   packageDigest: string;
   approvalDurationMs: number;
+  supportsPermanentApproval?: boolean;
   permissions: Permission[];
   services: string[];
   approvals: LocalArtApproval[];
@@ -31,7 +36,7 @@ export function changeLocalArtConsent(
   baseUrl: string,
   preview: LocalArtConsentPreview,
   deviceId: string,
-  decision: "allow" | "revoke",
+  decision: LocalArtConsentDecision,
   expectedDevicePublicKey?: string,
 ) {
   const { artId, artVersion, packageDigest, revision } = preview;

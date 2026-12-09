@@ -2,6 +2,9 @@
 use super::*;
 pub(super) static LOCK: Mutex<()> = Mutex::new(());
 const MAX_BYTES: u64 = 256 * 1024;
+// Keep the persisted timestamp schema and old daemon readers compatible.
+// The sentinel removes only the approval deadline, not the grant or session deadline.
+pub(super) const UNTIL_REVOKED_MS: u64 = 9_007_199_254_740_991;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Approval {
@@ -50,7 +53,7 @@ fn validate(rows: &[Approval]) -> LocalResult<()> {
             &row.art_version,
             &row.package_digest,
         )) || row.valid_until_ms < 2
-            || row.valid_until_ms > 9_007_199_254_740_991
+            || row.valid_until_ms > UNTIL_REVOKED_MS
             || row.offline_ttl_ms > loom_protocol::local_art::MAX_VALIDITY_MS
             || row
                 .device_public_key

@@ -27,6 +27,7 @@ struct Change {
 #[serde(rename_all = "snake_case")]
 enum Decision {
     Allow,
+    AllowUntilRevoked,
     Revoke,
 }
 
@@ -103,7 +104,8 @@ fn preview(s: &Services<'_>, request: &ParsedHttpRequest) -> LocalResult<Value> 
         "revision": document.revision, "artId": input.art_id,
         "artVersion": active.0, "packageDigest": active.1,
         "permissions": permissions, "services": services,
-        "approvalDurationMs": APPROVAL_MS, "approvals": approvals,
+        "approvalDurationMs": APPROVAL_MS, "supportsPermanentApproval": true,
+        "approvals": approvals,
     }))
 }
 
@@ -111,7 +113,7 @@ fn change(s: &Services<'_>, request: &ParsedHttpRequest) -> LocalResult<Value> {
     let input: Change = parse(&request.body)?;
     let identity = (input.art_version, input.package_digest);
     let scope = match input.decision {
-        Decision::Allow => {
+        Decision::Allow | Decision::AllowUntilRevoked => {
             still_active(s, &input.art_id, &identity)?;
             Some(verified_scope(s, &input.art_id, &identity)?)
         }
@@ -156,7 +158,11 @@ fn change(s: &Services<'_>, request: &ParsedHttpRequest) -> LocalResult<Value> {
             package_digest: identity.1,
             permissions,
             services,
-            valid_until_ms: now.saturating_add(APPROVAL_MS),
+            valid_until_ms: if matches!(input.decision, Decision::AllowUntilRevoked) {
+                policy::UNTIL_REVOKED_MS
+            } else {
+                now.saturating_add(APPROVAL_MS)
+            },
             offline_ttl_ms: 0,
         });
         policy::save_unlocked(s.root, &mut document)?;

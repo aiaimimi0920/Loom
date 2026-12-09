@@ -40,7 +40,7 @@ mod consent_tests {
                 &f.token,
                 "POST",
                 CHANGE,
-                Some(change_body(&f, "allow", 0))
+                Some(change_body(&f, "allow_until_revoked", 0))
             )
             .0,
             403
@@ -76,9 +76,16 @@ mod consent_tests {
 
     #[cfg(windows)]
     #[test]
-    fn local_art_online_reprepare_signs_same_scope_and_rechecks_revoked_consent() {
+    fn local_art_online_reprepare_keeps_permanent_consent_online_short_lived_and_revocable() {
         let f = action_fixture();
-        assert_eq!(change(&f, change_body(&f, "allow", 0)).0, 200);
+        assert_eq!(change(&f, change_body(&f, "allow_until_revoked", 0)).0, 200);
+        let (status, policy) = admin(f.port, "GET", "/v1/art/local/approvals", None);
+        assert_eq!(status, 200);
+        assert_eq!(
+            policy["approvals"][0]["validUntilMs"],
+            9_007_199_254_740_991u64
+        );
+        assert_eq!(policy["approvals"][0]["offlineTtlMs"], 0);
         let verify = |response: &Value| {
             let key_id = f.issuer["keyId"].as_str().unwrap();
             let public_key = f.issuer["publicKey"].as_str().unwrap();
@@ -95,6 +102,8 @@ mod consent_tests {
             )
             .unwrap();
             assert_eq!(grant, proof.package.grant);
+            assert!(grant.expires_at_ms > grant.issued_at_ms);
+            assert!(grant.expires_at_ms - grant.issued_at_ms <= 300_000);
             assert_eq!(grant.offline_until_ms, 0);
             assert!(proof.package.device_public_key.is_empty());
             proof
@@ -137,6 +146,7 @@ mod consent_tests {
         let (status, before) = preview(&f);
         assert_eq!(status, 200, "{before}");
         assert_eq!(before["revision"], 0);
+        assert_eq!(before["supportsPermanentApproval"], true);
         assert_eq!(before["permissions"], f.request["permissions"]);
         assert_eq!(before["services"], f.request["services"]);
         assert_eq!(before["approvals"], json!([]));
@@ -151,11 +161,11 @@ mod consent_tests {
             ("permissions", json!(["workspace_result"]), 400),
             ("offlineTtlMs", json!(1000), 400),
         ] {
-            let mut input = change_body(&f, "allow", 0);
+            let mut input = change_body(&f, "allow_until_revoked", 0);
             input[field] = value;
             assert_eq!(change(&f, input).0, expected_status, "{field}");
         }
-        let mut other = change_body(&f, "allow", 0);
+        let mut other = change_body(&f, "allow_until_revoked", 0);
         other["deviceId"] = json!(other_id);
         other["expectedDevicePublicKey"] =
             json!(BASE64.encode(other_key.verifying_key().as_bytes()));
@@ -206,6 +216,10 @@ mod consent_tests {
         let (_, remaining) = admin(f.port, "GET", "/v1/art/local/approvals", None);
         assert_eq!(remaining["approvals"].as_array().unwrap().len(), 1);
         assert_eq!(remaining["approvals"][0]["deviceId"], other_id);
+        assert_eq!(
+            remaining["approvals"][0]["validUntilMs"],
+            9_007_199_254_740_991u64
+        );
         assert_eq!(f.prepare(f.request.clone()).0, 403);
     }
 }

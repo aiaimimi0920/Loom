@@ -15,6 +15,7 @@ test("Local Art consent uses an exact version, digest and revision without sendi
     packageDigest: "a".repeat(64),
     revision: 3,
     approvalDurationMs: 86_400_000,
+    supportsPermanentApproval: true,
     permissions: ["loom_service"],
     services: ["art-action:read"],
     approvals: [],
@@ -31,10 +32,12 @@ test("Local Art consent uses an exact version, digest and revision without sendi
     deviceId: "device-a", expectedRevision: scope.revision,
   };
   assert.deepEqual(await changeLocalArtConsent(baseUrl, preview, "device-a", "allow", "public-key"), { revision: 4 });
+  await changeLocalArtConsent(baseUrl, preview, "device-a", "allow_until_revoked", "public-key");
   await changeLocalArtConsent(baseUrl, preview, "device-a", "revoke");
   assert.deepEqual(calls, [
     ["/v1/art/local/approvals/preview", "POST", { artId: scope.artId }],
     ["/v1/art/local/approvals/change", "POST", { ...decision, decision: "allow", expectedDevicePublicKey: "public-key" }],
+    ["/v1/art/local/approvals/change", "POST", { ...decision, decision: "allow_until_revoked", expectedDevicePublicKey: "public-key" }],
     ["/v1/art/local/approvals/change", "POST", { ...decision, decision: "revoke" }],
   ]);
   assert.equal(declaresOtterExecution(null), false);

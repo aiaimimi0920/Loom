@@ -17,10 +17,11 @@ const entry = new Map([
   ["managed-settings", "./tests/managed-settings.browser.tsx"],
   ["frameworks", "./tests/framework-install.browser.tsx"],
   ["art-marketplace", "./tests/art-marketplace.browser.tsx"],
+  ["art-consent", "./tests/art-consent.browser.tsx"],
   ["ai-models", "./tests/ai-models.browser.tsx"],
   ["virtual-screens", "./tests/virtual-screens.browser.tsx"],
 ]).get(suite);
-if (!entry) throw new Error("Expected browser suite: account, canvas, settings, managed-settings, frameworks, art-marketplace, ai-models or virtual-screens");
+if (!entry) throw new Error("Expected browser suite: account, canvas, settings, managed-settings, frameworks, art-marketplace, art-consent, ai-models or virtual-screens");
 const candidates = [process.env.CHROME_BIN, process.env.ProgramFiles && join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe"),
   process.env["ProgramFiles(x86)"] && join(process.env["ProgramFiles(x86)"], "Microsoft/Edge/Application/msedge.exe")].filter(Boolean);
 let executable;
