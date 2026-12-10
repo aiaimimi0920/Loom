@@ -275,7 +275,7 @@ jobs:
             release-inputs/packages/*.tar.gz
 
       - name: Attest release SBOM
-        uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
           subject-path: release-inputs/packages/Loom-${{ env.LOOM_TAG }}-windows-x64.zip
           sbom-path: release-inputs/sbom/Loom-${{ env.LOOM_TAG }}.cdx.json
