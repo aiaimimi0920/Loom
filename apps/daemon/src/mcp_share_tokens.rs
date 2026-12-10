@@ -28,6 +28,8 @@ pub enum McpShareScope {
     CapabilitiesInvoke,
     #[serde(rename = "screen:read")]
     ScreenRead,
+    #[serde(rename = "otter:visual-context:read")]
+    OtterVisualContextRead,
     #[serde(rename = "devices:control")]
     DevicesControl,
     #[serde(rename = "projection:control")]
@@ -41,6 +43,7 @@ impl McpShareScope {
             Self::ArtsExecute,
             Self::CapabilitiesInvoke,
             Self::ScreenRead,
+            Self::OtterVisualContextRead,
             Self::DevicesControl,
             Self::ProjectionControl,
         ]

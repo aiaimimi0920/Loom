@@ -375,6 +375,9 @@ fn request_body_size_limit(headers: &str) -> usize {
         .split_whitespace();
     let method = request_line.next().unwrap_or_default();
     let path = request_line.next().unwrap_or_default();
+    if method == "POST" && path == otter_visual_wire::ROUTE {
+        return otter_visual_wire::MAX_BODY;
+    }
     let is_package_install = matches!(
         path,
         "/v1/frameworks/install" | "/v1/arts/install" | "/v1/capability-plugins/install"

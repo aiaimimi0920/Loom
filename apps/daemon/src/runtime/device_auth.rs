@@ -111,6 +111,7 @@ fn device_session_route_allowed(method: &str, path: &str) -> bool {
                 | "/v1/otter/locale-report"
                 | "/v1/otter/shortcut-report"
                 | otter_pin_interaction::REPORT
+                | otter_visual_wire::ROUTE
                 | "/v1/otter/watermark-report"
                 | "/v1/otter/relay/register"
                 | "/v1/otter/relay/results"

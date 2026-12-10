@@ -33,6 +33,8 @@ export const zhHansSettingsCloud = {
   "settings.mcpShare.scopeGroup.screenReadHint": "实时捕获与贴图画面",
   "settings.mcpShare.scopeGroup.screenPush": "屏幕投送",
   "settings.mcpShare.scopeGroup.screenPushHint": "推送贴图与虚拟屏内容",
+  "settings.mcpShare.scopeGroup.otterVisual": "Otter 视觉收件箱",
+  "settings.mcpShare.scopeGroup.otterVisualHint": "读取显式共享的截图与可选 OCR 文本",
   "settings.mcpShare.scopeGroup.devices": "设备控制",
   "settings.mcpShare.scopeGroup.devicesHint": "节点状态与跨端同步",
   "settings.mcpShare.panelAria": "对外 MCP",

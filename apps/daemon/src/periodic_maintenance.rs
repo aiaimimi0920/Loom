@@ -45,6 +45,37 @@ impl Drop for PeriodicMaintenance {
     }
 }
 
+pub(super) fn start_daemon(
+    runtime: std::sync::Arc<super::DaemonRuntime>,
+) -> std::io::Result<PeriodicMaintenance> {
+    PeriodicMaintenance::start(Duration::from_secs(1), move || {
+        #[cfg(test)]
+        if let Some(observer) = runtime.maintenance_observer.as_ref() {
+            observer.record();
+        }
+        runtime.otter_visual_inbox.prune();
+        super::prune_wall_surfaces(
+            &runtime.walls,
+            &runtime.device_registry,
+            &runtime.surface_instances,
+            &runtime.surface_resources,
+            &runtime.shared_images,
+        );
+        runtime
+            .live_sessions
+            .prune_wall_controllers(&runtime.walls, &runtime.device_registry);
+        if let Err(error) = runtime.capability_runtime.prune_idle() {
+            super::runtime_log_warn(format!(
+                "Capability Plugin idle maintenance failed: {error}"
+            ));
+        }
+        runtime.local_art_tasks.prune();
+        if let Some(models) = runtime.ai_gateway.model_center() {
+            models.maintenance();
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

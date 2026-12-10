@@ -214,6 +214,7 @@ impl LoomDaemon {
         let runtime = DaemonRuntime {
             shutting_down: AtomicBool::new(false),
             local_art_tasks: local_art::Tasks::default(),
+            otter_visual_inbox: otter_visual_inbox::Inbox::default(),
             offline_peers,
             projection_owner: ProjectionOwner::new(control_plane_root.to_path_buf())?,
             run_store: Arc::new(Mutex::new(run_store)),
@@ -361,34 +362,7 @@ impl LoomDaemon {
         let mut pending_reads = ConnectionReadBacklog::default();
 
         let mut read_stage_result: std::io::Result<()> = Ok(());
-        let maintenance_runtime = Arc::clone(&self.runtime);
-        let mut maintenance =
-            periodic_maintenance::PeriodicMaintenance::start(Duration::from_secs(1), move || {
-                #[cfg(test)]
-                if let Some(observer) = maintenance_runtime.maintenance_observer.as_ref() {
-                    observer.record();
-                }
-                prune_wall_surfaces(
-                    &maintenance_runtime.walls,
-                    &maintenance_runtime.device_registry,
-                    &maintenance_runtime.surface_instances,
-                    &maintenance_runtime.surface_resources,
-                    &maintenance_runtime.shared_images,
-                );
-                maintenance_runtime.live_sessions.prune_wall_controllers(
-                    &maintenance_runtime.walls,
-                    &maintenance_runtime.device_registry,
-                );
-                if let Err(error) = maintenance_runtime.capability_runtime.prune_idle() {
-                    runtime_log_warn(format!(
-                        "Capability Plugin idle maintenance failed: {error}"
-                    ));
-                }
-                maintenance_runtime.local_art_tasks.prune();
-                if let Some(models) = maintenance_runtime.ai_gateway.model_center() {
-                    models.maintenance();
-                }
-            })?;
+        let mut maintenance = periodic_maintenance::start_daemon(Arc::clone(&self.runtime))?;
         let mut interrupted = None;
         let serve_result: Result<()> = 'serve: loop {
             if stop_requested(&self.shutdown, &mut legacy_stop) {

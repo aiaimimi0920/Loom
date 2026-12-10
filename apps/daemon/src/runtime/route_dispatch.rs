@@ -11,6 +11,9 @@ fn route_with_runtime(
         return response;
     }
     let path = request.path.split('?').next().unwrap_or_default();
+    if path == otter_visual_wire::ROUTE {
+        return otter_visual_tools::receive(runtime, request);
+    }
     if offline_peers::OfflinePeers::handles(path) {
         // Peer proofs have their own pinned-key authentication; config remains admin-only.
         return match runtime.offline_peers.handle(

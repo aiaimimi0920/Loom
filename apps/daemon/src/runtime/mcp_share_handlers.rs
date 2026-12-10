@@ -25,6 +25,10 @@ fn handle_outbound_mcp_tool_call(
         .get("arguments")
         .cloned()
         .unwrap_or_else(|| json!({}));
+    if let Some(result) = otter_visual_tools::call(&runtime.otter_visual_inbox, grant, name, &args)
+    {
+        return result;
+    }
 
     if name == "loom_art_execute" || name.starts_with("art__") {
         if !grant.allows(McpShareScope::ArtsExecute) {
@@ -237,8 +241,11 @@ fn handle_outbound_mcp_tool_call(
             }
             let id = args.get("id").and_then(Value::as_str);
             let platform = args.get("platform").and_then(Value::as_str);
-            let resolved =
-                hosted_accounts::mcp_resolve_credentials(&runtime.control_plane_root, id, platform)?;
+            let resolved = hosted_accounts::mcp_resolve_credentials(
+                &runtime.control_plane_root,
+                id,
+                platform,
+            )?;
             Ok(mcp_text_result(resolved))
         }
         _ => Err((-32601, format!("unknown MCP tool `{name}`"))),

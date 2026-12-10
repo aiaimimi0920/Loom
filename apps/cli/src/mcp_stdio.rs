@@ -6,11 +6,14 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 
-use crate::{parse_http_url, MAX_CLI_RESPONSE_BYTES};
+use crate::parse_http_url;
 
 const MCP_STDIO_REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 // /mcp uses the daemon's ordinary 1 MiB request-body limit.
 const MAX_MCP_STDIO_BODY_BYTES: usize = 1024 * 1024;
+// /mcp can return a 16 MiB Otter PNG expanded to Base64, plus JSON and OCR.
+// Keep this larger allowance exclusive to the explicitly selected MCP bridge.
+const MAX_MCP_STDIO_RESPONSE_BYTES: usize = 24 * 1024 * 1024;
 
 pub(crate) fn run_mcp_stdio_bridge<R, W>(
     reader: R,
@@ -102,10 +105,10 @@ fn post_mcp_jsonrpc(
 
     let mut response_bytes = Vec::new();
     stream
-        .take((MAX_CLI_RESPONSE_BYTES + 1) as u64)
+        .take((MAX_MCP_STDIO_RESPONSE_BYTES + 1) as u64)
         .read_to_end(&mut response_bytes)?;
-    if response_bytes.len() > MAX_CLI_RESPONSE_BYTES {
-        bail!("Loom /mcp response exceeded {MAX_CLI_RESPONSE_BYTES} bytes");
+    if response_bytes.len() > MAX_MCP_STDIO_RESPONSE_BYTES {
+        bail!("Loom /mcp response exceeded {MAX_MCP_STDIO_RESPONSE_BYTES} bytes");
     }
     let response = String::from_utf8(response_bytes).context("Loom /mcp response is not UTF-8")?;
     let (head, resp_body) = response
@@ -172,6 +175,59 @@ mod tests {
         fixture.join().unwrap();
         assert!(result.unwrap_err().to_string().contains("HTTP 503"));
         assert!(out.is_empty());
+    }
+
+    #[test]
+    fn mcp_stdio_preserves_large_otter_image_content_without_raising_general_cli_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let request =
+            br#"{"id":1,"method":"tools/call","params":{"name":"otter_get_visual_context"}}"#;
+        let body = format!(
+            r#"{{"id":1,"result":{{"content":[{{"type":"image","mimeType":"image/png","data":"{}"}}]}}}}"#,
+            "A".repeat((16_usize * 1024 * 1024).div_ceil(3) * 4)
+        );
+        let expected = body.len();
+        let fixture = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            socket
+                .set_write_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut reader = BufReader::new(&socket);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let mut incoming = vec![0; request.len()];
+            reader.read_exact(&mut incoming).unwrap();
+            assert_eq!(&incoming, request);
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        let mut output = Vec::new();
+        let input = [request.as_slice(), b"\n"].concat();
+        run_mcp_stdio_bridge(
+            input.as_slice(),
+            &mut output,
+            &format!("http://{addr}"),
+            None,
+        )
+        .unwrap();
+        fixture.join().unwrap();
+        assert!(expected > crate::MAX_CLI_RESPONSE_BYTES);
+        assert_eq!(output.len(), expected + 1);
+        assert!(output.ends_with(b"\"}]}}\n"));
     }
 
     #[test]

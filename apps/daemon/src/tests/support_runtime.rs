@@ -105,6 +105,7 @@ fn test_daemon_runtime_from_config(
     DaemonRuntime {
         shutting_down: AtomicBool::new(false),
         local_art_tasks: local_art::Tasks::default(),
+        otter_visual_inbox: otter_visual_inbox::Inbox::default(),
         offline_peers: offline_peers::OfflinePeers::new(control_plane_root).expect("offline peers"),
         projection_owner: ProjectionOwner::new(control_plane_root.to_path_buf())
             .expect("projection owner"),
@@ -163,7 +164,10 @@ fn test_daemon_runtime_from_config(
     }
 }
 
-fn test_daemon_runtime(control_plane_root: &Path, auth_token: Option<&str>) -> DaemonRuntime {
+pub(super) fn test_daemon_runtime(
+    control_plane_root: &Path,
+    auth_token: Option<&str>,
+) -> DaemonRuntime {
     let mut config = DaemonConfig::localhost(0);
     if let Some(token) = auth_token {
         config = config.with_bearer_token(token);

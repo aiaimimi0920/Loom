@@ -62,6 +62,25 @@ Loom stores and executes Art and Otter workflows through `loom_workflow_store` a
 
 ## 6. Direct projection, Otter display language, and Companion App Settings Hub
 
+### Otter visual context
+
+`POST /v1/otter/mcp-visual-context` accepts `neuro.otter.mcp-visual-context.v1`
+from the local administrator channel or an authenticated, nonce-bearing paired
+device over pinned LAN TLS. Otter must obtain separate consent for each upload
+and send a single irreversibly flattened RGBA PNG. Requests are limited to
+16 MiB decoded PNG, 500 Unicode characters of intent, and 32 KiB optional
+verified OCR text. The server validates raster dimensions and the PNG digest
+before issuing a receipt with its own Loom ID and the `@otter:ctx_…` handle.
+
+The daemon retains at most 32 entries and 128 MiB in memory, with no disk
+history. Leases are 15 minutes, one hour, or first successful MCP read with a
+15-minute upper bound. In **Settings → Loom → MCP**, create a token with the
+separate **Otter visual inbox** (`otter:visual-context:read`) permission. Existing
+`screen:read` grants do not acquire it. `otter_list_visual_contexts` returns
+handles, dimensions, remaining time and short note previews, not pixels or OCR.
+`otter_get_visual_context` returns standard MCP PNG and text content. Reading a
+burn-on-read entry atomically consumes it; it cannot recall client-side copies.
+
 - **Direct projection**: same-Loom, offline-peer, collaborative editing, and account-coordinated v2 projections follow [PROJECTION_PROTOCOL.md](../protocol/PROJECTION_PROTOCOL.md) and [QR_PROJECTION_V2.md](../protocol/QR_PROJECTION_V2.md). Cloud Relay transport remains unimplemented (`501 cloud_relay_transport_unavailable`).
 - **Otter display language (`apps/daemon/src/otter_locale/`)**: Otter reports `POST /v1/otter/locale-report` every 2 s (`receiverId`, `receiverGeneration`, `language`, `revision`, `supportedLanguages`, 15 s active-receiver lease). Administrators switch an online Otter's UI language via `POST /v1/devices/{id}/locale-requests` (`202 Accepted`, 15 s TTL, `409` on revision/generation conflict).
 - **Otter export watermark**: in **Settings → Otter → General**, select one paired-device ID to edit only that device, or select **All** and use **Save and broadcast**. Loom confirms the result per paired receiver; there is no separate this-PC editor or local fallback. See the [paired watermark contract](../protocol/OTTER_WATERMARK.md).

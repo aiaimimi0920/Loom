@@ -10,10 +10,11 @@ type WireMcpShareScope =
   | "arts:execute"
   | "capabilities:invoke"
   | "screen:read"
+  | "otter:visual-context:read"
   | "devices:control"
   | "projection:control";
 
-type ScopeGroupId = "tools" | "screen_read" | "screen_push" | "devices";
+type ScopeGroupId = "tools" | "screen_read" | "otter_visual" | "screen_push" | "devices";
 
 interface ShareTokenSummary {
   id: string;
@@ -55,6 +56,12 @@ const SCOPE_GROUPS: readonly {
     labelKey: "settings.mcpShare.scopeGroup.screenRead",
     hintKey: "settings.mcpShare.scopeGroup.screenReadHint",
     wireScopes: ["screen:read"],
+  },
+  {
+    id: "otter_visual",
+    labelKey: "settings.mcpShare.scopeGroup.otterVisual",
+    hintKey: "settings.mcpShare.scopeGroup.otterVisualHint",
+    wireScopes: ["otter:visual-context:read"],
   },
   {
     id: "screen_push",

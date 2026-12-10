@@ -153,6 +153,7 @@ fn build_outbound_mcp_tools(
 ) -> Vec<Value> {
     use mcp_share_tokens::McpShareScope;
     let mut tools = Vec::new();
+    otter_visual_tools::append_tools(grant, &mut tools);
 
     if grant.allows(McpShareScope::ArtsExecute) {
         tools.push(json!({

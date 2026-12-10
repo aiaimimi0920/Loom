@@ -47,6 +47,7 @@ fn allowed(method: &str, path: &str) -> bool {
             | "/v1/otter/locale-report"
             | "/v1/otter/shortcut-report"
             | crate::otter_pin_interaction::REPORT
+            | crate::otter_visual_wire::ROUTE
             | "/v1/otter/watermark-report"
             | "/v1/device-sessions/challenges"
             | "/v1/device-sessions"
@@ -138,7 +139,9 @@ fn otter_sync_canvas(path: &str) -> bool {
 }
 
 fn body_limit(path: &str) -> usize {
-    if path == "/v1/otter/watermark-report" {
+    if path == crate::otter_visual_wire::ROUTE {
+        crate::otter_visual_wire::MAX_BODY
+    } else if path == "/v1/otter/watermark-report" {
         crate::otter_watermark::MAX_BODY
     } else if path == "/v1/otter/locale-report" {
         8 * 1024
@@ -215,9 +218,24 @@ pub(super) struct Request {
     pub(super) path: String,
     pub(super) headers: HashMap<String, String>,
     pub(super) body: Vec<u8>,
+    _visual_upload: Option<crate::otter_visual_wire::LanUpload>,
 }
 
+struct RequestHead {
+    method: String,
+    path: String,
+    headers: HashMap<String, String>,
+    length: usize,
+    visual_upload: Option<crate::otter_visual_wire::LanUpload>,
+}
+
+#[cfg(test)]
 fn read_request(stream: &mut impl Read, host: &str) -> Result<Request> {
+    let head = read_head(stream, host)?;
+    read_body(stream, head)
+}
+
+fn read_head(stream: &mut impl Read, host: &str) -> Result<RequestHead> {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
         ensure!(head.len() < 16 * 1024, "LAN headers too large");
@@ -274,11 +292,25 @@ fn read_request(stream: &mut impl Read, host: &str) -> Result<Request> {
             "LAN accepts only device sessions"
         );
     }
+    if path == crate::otter_visual_wire::ROUTE {
+        ensure!(
+            headers.contains_key("authorization") && headers.contains_key("x-loom-device-nonce"),
+            "Visual upload requires a device session"
+        );
+    }
     let length = headers
         .get("content-length")
         .map(|s| s.parse::<usize>())
         .transpose()?
         .unwrap_or(0);
+    let visual_upload = if path == crate::otter_visual_wire::ROUTE {
+        Some(
+            crate::otter_visual_wire::LanUpload::acquire()
+                .ok_or_else(|| anyhow::anyhow!("Visual upload busy"))?,
+        )
+    } else {
+        None
+    };
     ensure!(length <= body_limit(path), "LAN request body exceeds limit");
     ensure!(
         method != "GET" || length == 0,
@@ -292,14 +324,29 @@ fn read_request(stream: &mut impl Read, host: &str) -> Result<Request> {
             "JSON required"
         );
     }
-    let mut body = vec![0; length];
-    stream.read_exact(&mut body)?;
-    let request = Request {
+    Ok(RequestHead {
         method: method.into(),
         path: path.into(),
         headers,
+        length,
+        visual_upload,
+    })
+}
+
+fn read_body(stream: &mut impl Read, head: RequestHead) -> Result<Request> {
+    let mut body = Vec::new();
+    body.try_reserve_exact(head.length)
+        .map_err(|_| anyhow::anyhow!("LAN request memory unavailable"))?;
+    body.resize(head.length, 0);
+    stream.read_exact(&mut body)?;
+    let request = Request {
+        method: head.method,
+        path: head.path,
+        headers: head.headers,
         body,
+        _visual_upload: head.visual_upload,
     };
+    let path = request.path.as_str();
     if super::lan_http_live::media(path) {
         super::lan_http_live::validate(&request)?;
     }
@@ -387,22 +434,32 @@ pub(crate) fn serve(
     runtime: &std::sync::OnceLock<std::sync::Weak<crate::DaemonRuntime>>,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
-    let result = read_request(&mut stream, host).and_then(|request| {
-        if super::lan_http_live::media(&request.path) || super::lan_http_wall::media(&request.path)
-        {
-            // Only a temporary strong reference during admission, never a registry/runtime cycle.
-            let runtime = runtime
-                .get()
-                .and_then(std::sync::Weak::upgrade)
-                .ok_or_else(|| anyhow::anyhow!("LAN runtime unavailable"))?;
-            Ok(Err((
-                runtime,
-                super::lan_http_live::upgrade_request(request, backend),
-            )))
-        } else {
-            forward(request, backend, ingress).map(Ok)
-        }
-    });
+    let result = read_head(&mut stream, host)
+        .and_then(|head| {
+            if head.path == crate::otter_visual_wire::ROUTE {
+                stream
+                    .sock
+                    .set_operation_deadline(Instant::now() + Duration::from_secs(10));
+            }
+            read_body(&mut stream, head)
+        })
+        .and_then(|request| {
+            if super::lan_http_live::media(&request.path)
+                || super::lan_http_wall::media(&request.path)
+            {
+                // Only a temporary strong reference during admission, never a registry/runtime cycle.
+                let runtime = runtime
+                    .get()
+                    .and_then(std::sync::Weak::upgrade)
+                    .ok_or_else(|| anyhow::anyhow!("LAN runtime unavailable"))?;
+                Ok(Err((
+                    runtime,
+                    super::lan_http_live::upgrade_request(request, backend),
+                )))
+            } else {
+                forward(request, backend, ingress).map(Ok)
+            }
+        });
     if let Ok(Err((runtime, request))) = result {
         crate::handle_live_media_websocket_upgrade(
             crate::LanMediaStream::new(stream, stop),

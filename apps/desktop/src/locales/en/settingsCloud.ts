@@ -34,6 +34,8 @@ export const enSettingsCloud = {
   "settings.mcpShare.scopeGroup.screenReadHint": "Live capture & sticker frames",
   "settings.mcpShare.scopeGroup.screenPush": "Screen Push",
   "settings.mcpShare.scopeGroup.screenPushHint": "Stickers & virtual screens",
+  "settings.mcpShare.scopeGroup.otterVisual": "Otter visual inbox",
+  "settings.mcpShare.scopeGroup.otterVisualHint": "Explicitly shared screenshots and optional OCR",
   "settings.mcpShare.scopeGroup.devices": "Device Control",
   "settings.mcpShare.scopeGroup.devicesHint": "Node status & cross-device sync",
   "settings.mcpShare.panelAria": "Outbound MCP",
