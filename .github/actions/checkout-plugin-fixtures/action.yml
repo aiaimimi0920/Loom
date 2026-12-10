@@ -10,6 +10,6 @@ runs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       with:
         repository: aiaimimi0920/loom-plugin
-        ref: c74502091095d6bc78b2d6d2a5b4d847f266d938
+        ref: c2f5f680e253a485bc7a9206470dcc56ad44d64f
         path: ${{ inputs.path }}
         persist-credentials: false

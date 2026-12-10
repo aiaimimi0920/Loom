@@ -269,7 +269,7 @@ Assert-Workflow -Name "release-tag.yml" -RequiredText @(
     '-RunSmoke',
     '-RequireCleanSource',
     'actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be',
-    'actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b',
+    'actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e',
     'softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64',
     'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3',
     'Check release publication state',
@@ -349,17 +349,19 @@ Assert-Workflow -Name "docker.yml" -RequiredText @(
     '"$prefix/bin" >> "$GITHUB_PATH"',
     'provenance: false',
     'sbom: false',
+    'no-cache-filters: runtime',
     'aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25',
     'format: sarif',
     'output: trivy-results.sarif',
     'limit-severities-for-sarif: true',
-    'github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea',
+    'github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934',
     "if: always() && steps.trivy.outcome != 'skipped'",
     "if: always() && steps.trivy.outcome == 'failure'"
 )
 
 $dockerfile = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repoRoot "Dockerfile")
-Assert-True -Condition $dockerfile.Contains('FROM rust:1.99.1-slim-bookworm AS builder') -Message "Dockerfile must use the pinned Rust 1.99.1 builder."
+Assert-True -Condition $dockerfile.Contains('FROM rust:1.100.0-slim-bookworm AS builder') -Message "Dockerfile must use the pinned Rust 1.100.0 builder."
+Assert-True -Condition $dockerfile.Contains('FROM debian:bookworm-slim AS runtime') -Message "Dockerfile must name the runtime stage so Trivy scans freshly upgraded OS packages."
 Assert-True -Condition (-not $dockerfile.Contains('rust:1.91.1')) -Message "Dockerfile must not use the obsolete Rust 1.91.1 builder."
 
 $dockerIgnore = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repoRoot ".dockerignore")

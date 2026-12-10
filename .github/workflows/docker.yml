@@ -93,6 +93,8 @@ jobs:
           provenance: false
           sbom: false
           pull: true
+          # A cached apt upgrade cannot pick up fixes released after the base image.
+          no-cache-filters: runtime
           cache-from: type=gha,scope=loom-docker-scan
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=loom-docker-scan,mode=min,ignore-error=true' || '' }}
 
@@ -112,7 +114,7 @@ jobs:
 
       - name: Upload Trivy results to GitHub Code Scanning
         if: always() && steps.trivy.outcome != 'skipped'
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy-results.sarif
 
