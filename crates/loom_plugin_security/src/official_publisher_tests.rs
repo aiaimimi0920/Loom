@@ -27,9 +27,11 @@ fn release_pin_is_a_public_key_only_document() {
 
 #[test]
 fn fresh_profile_verifies_only_the_release_pinned_key_without_persisting_or_granting() {
-    let package = temp_dir("release-pin");
+    let profile = temp_dir("release-pin");
+    let package = profile.join("package");
+    fs::create_dir(&package).unwrap();
     fs::write(package.join("manifest.json"), b"{}\n").unwrap();
-    let trust_path = package.with_extension("trust.json");
+    let trust_path = profile.join("plugin-trust.json");
     let approved = generate_signing_key("official-release");
     let document = json!({"keyId":approved.key_id,"publicKey":approved.public_key}).to_string();
     let publisher = PublisherIdentity {
@@ -72,8 +74,7 @@ fn fresh_profile_verifies_only_the_release_pinned_key_without_persisting_or_gran
         verify_package_signature(&package, Some(&publisher), Some(&signature), &loaded).unwrap(),
         PackageTrustStatus::Revoked
     );
-    fs::remove_file(trust_path).unwrap();
-    fs::remove_dir_all(package).unwrap();
+    fs::remove_dir_all(profile).unwrap();
 }
 
 #[test]

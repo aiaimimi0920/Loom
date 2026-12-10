@@ -78,11 +78,16 @@ fn official_asset_library_art_cannot_fallback_without_a_pinned_key() {
     let root = temp_root();
     let key = generate_signing_key("official-art-fixture");
     let zip = signed_art_zip("official-art", "1.0.0", "neuro.official", b"fixture", &key);
+    let registry = FrameworkRegistry::new(&root);
+    // Exercise an explicitly unenrolled profile irrespective of the build's release pin.
+    TrustStore::default()
+        .write_atomic(&registry.trust_store_path())
+        .unwrap();
     let error = plan_asset_library_art_dependencies(&zip, &root).unwrap_err();
     assert!(error.to_string().contains("Verified"), "{error}");
     assert_no_install_or_staging(&root);
 
-    FrameworkRegistry::new(&root)
+    registry
         .trust_publisher(loom_protocol::PublisherTrustRecord {
             publisher_id: "neuro.official".to_owned(),
             key_id: key.key_id.clone(),

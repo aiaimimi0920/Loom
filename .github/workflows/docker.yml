@@ -93,6 +93,8 @@ jobs:
           provenance: false
           sbom: false
           pull: true
+          # A cached apt upgrade cannot pick up fixes released after the base image.
+          no-cache-filters: runtime
           cache-from: type=gha,scope=loom-docker-scan
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=loom-docker-scan,mode=min,ignore-error=true' || '' }}
 
