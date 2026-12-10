@@ -181,7 +181,7 @@ $seamImageSearchFrameworkData = @{
 }
 $cases = @(
     @{ id = "custom-1770146354922"; framework = "process"; params = @{ quality_num = 90; lossless = $true }; inputs = @{ input = $image } },
-    @{ id = "custom-remove-bg-cloud"; framework = "cloud_api"; params = @{}; inputs = @{ input = $image } },
+    @{ id = "custom-remove-bg-cloud"; label = "an execution without a brokered Photoroom key"; framework = "cloud_api"; params = @{}; inputs = @{ input = $image }; expectError = $true; expectErrorCode = "remove_bg_credential_missing" },
     @{ id = "custom-image-search"; framework = "mcp"; params = @{ query = "loom smoke"; count = 3; result_index = 1 }; inputs = @{}; frameworkData = $imageSearchFrameworkData; expectSelectedSecondCandidate = $true; expectUrlProvenance = $true },
     @{ id = "custom-image-search"; label = "a negative result_index"; framework = "mcp"; params = @{ query = "loom smoke"; count = 3; result_index = -1 }; inputs = @{}; frameworkData = $imageSearchFrameworkData; expectError = $true; expectErrorMessage = "result_index must be non-negative" },
     @{ id = "custom-image-search"; label = "a non-numeric result_index"; framework = "mcp"; params = @{ query = "loom smoke"; count = 3; result_index = "second" }; inputs = @{}; frameworkData = $imageSearchFrameworkData; expectError = $true; expectErrorMessage = "result_index must be an integer" },
@@ -291,8 +291,12 @@ function Invoke-Runtime {
     $response = $stdout.Trim() | ConvertFrom-Json
     if ($Case.ContainsKey("expectError") -and [bool]$Case.expectError) {
         Assert-True ([string]$response.status -eq "error") "$($Case.id) accepted $($Case.label): $stdout"
+        $expectedCode = if ($Case.ContainsKey("expectErrorCode")) { [string]$Case.expectErrorCode }
+            elseif ($Case.ContainsKey("expectErrorMessage")) { "image_search_failed" }
+        if ($expectedCode) {
+            Assert-True ([string]$response.error.code -eq $expectedCode) "$($Case.id) returned the wrong error code: $stdout"
+        }
         if ($Case.ContainsKey("expectErrorMessage")) {
-            Assert-True ([string]$response.error.code -eq "image_search_failed") "$($Case.id) returned the wrong error code: $stdout"
             Assert-True ([string]$response.error.message -eq [string]$Case.expectErrorMessage) "$($Case.id) returned the wrong error message: $stdout"
         }
         return $response
@@ -331,7 +335,8 @@ function Invoke-Runtime {
         Assert-True ([bool]$response.output.applied_params.skin_protection) "Color Transfer skin protection was not preserved: $stdout"
     }
     if ($Case.id -eq "custom-image-search" -and $Case.ContainsKey("expectSelectedSecondCandidate")) {
-        Assert-True ([string]$response.output.selectedCandidate -eq "brave-search-2") "Image Search did not select result_index=1: $stdout"
+        $candidateId = [string]@($response.candidates)[1].id
+        Assert-True ($candidateId -cmatch '^sha256:[a-f0-9]{64}\z' -and [string]$response.output.selectedCandidate -ceq $candidateId) "Image Search did not select result_index=1: $stdout"
         Assert-True ((Get-ResponseImageDataUrl -Output $response.output) -eq $imageSecond) "Image Search selected output did not match the second candidate: $stdout"
         $searchOutputBase64Property = $response.output.PSObject.Properties["output_base64"]
         Assert-True ($null -eq $searchOutputBase64Property) "Image Search must not duplicate the selected image beside its content block: $stdout"

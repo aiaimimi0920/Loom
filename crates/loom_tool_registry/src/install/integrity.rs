@@ -5,8 +5,17 @@ pub fn verify_art_package_integrity(
     tool: &ToolDefinition,
     framework_registry: &FrameworkRegistry,
 ) -> Result<(), ArtInstallError> {
-    let mut verifying = std::collections::BTreeSet::new();
-    verify_art_package_integrity_inner(control_plane_root, tool, framework_registry, &mut verifying)
+    verify_art_package_integrity_inner(control_plane_root, tool, framework_registry, false, None)
+        .map(|_| ())
+}
+
+/// Automatic store dependency reuse must re-check the currently pinned publisher key.
+pub fn verify_trusted_art_dependency(
+    control_plane_root: &Path,
+    tool: &ToolDefinition,
+    framework_registry: &FrameworkRegistry,
+) -> Result<(), ArtInstallError> {
+    verify_art_package_integrity_inner(control_plane_root, tool, framework_registry, true, None)
         .map(|_| ())
 }
 
@@ -14,15 +23,19 @@ pub(super) fn verify_art_package_integrity_inner(
     control_plane_root: &Path,
     tool: &ToolDefinition,
     framework_registry: &FrameworkRegistry,
-    verifying: &mut std::collections::BTreeSet<String>,
+    require_trusted: bool,
+    parent: Option<&str>,
 ) -> Result<ArtVersionPointer, ArtInstallError> {
     let identity = tool.qualified_id();
-    if !verifying.insert(identity.clone()) {
-        return Err(ArtInstallError::InvalidPackage(format!(
-            "Art dependency cycle detected at `{identity}`"
-        )));
+    let mut verification = LockVerification::new(identity.clone(), require_trusted);
+    if let Some(parent) = parent {
+        if !verification.visiting.insert(parent.to_owned()) {
+            return Err(ArtInstallError::InvalidPackage(format!(
+                "Art dependency cycle detected at `{identity}`"
+            )));
+        }
     }
-    let result = (|| {
+    {
         let art_root = art_root_for_tool(control_plane_root, tool)?;
         let activation = read_art_activation(&art_root.join("active.json")).ok_or_else(|| {
             ArtInstallError::InvalidPackage(format!("Art `{}` has no activation state", tool.id))
@@ -56,7 +69,11 @@ pub(super) fn verify_art_package_integrity_inner(
             &trust_store,
         )
         .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
-        if !activation.local_authoring && !activation.bundled_catalog {
+        if require_trusted {
+            loom_plugin_security::TrustPolicy::RequireTrusted
+                .enforce(trust_status)
+                .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
+        } else if !activation.local_authoring && !activation.bundled_catalog {
             trust_store
                 .effective_policy()
                 .enforce(trust_status)
@@ -82,12 +99,38 @@ pub(super) fn verify_art_package_integrity_inner(
             &active_dir,
             &package_tool,
             framework_registry,
-            verifying,
+            &mut verification,
         )?;
         Ok(activation.active)
-    })();
-    verifying.remove(&identity);
-    result
+    }
+}
+
+pub(super) struct LockVerification {
+    visiting: std::collections::BTreeSet<String>,
+    remaining: Option<usize>,
+}
+
+impl LockVerification {
+    pub(super) fn new(identity: String, trusted: bool) -> Self {
+        Self {
+            visiting: std::collections::BTreeSet::from([identity]),
+            remaining: trusted.then_some(64),
+        }
+    }
+
+    fn charge(&mut self, count: usize) -> Result<(), ArtInstallError> {
+        if let Some(remaining) = &mut self.remaining {
+            *remaining = remaining
+                .checked_sub(count)
+                .filter(|_| self.visiting.len() <= 8)
+                .ok_or_else(|| {
+                    ArtInstallError::InvalidPackage(
+                        "trusted Art lock verification budget exceeded".into(),
+                    )
+                })?;
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn verify_art_lockfile(
@@ -97,7 +140,7 @@ pub(super) fn verify_art_lockfile(
     art_dir: &Path,
     tool: &ToolDefinition,
     framework_registry: &FrameworkRegistry,
-    verifying: &mut std::collections::BTreeSet<String>,
+    verification: &mut LockVerification,
 ) -> Result<(), ArtInstallError> {
     let canonical_root = std::fs::canonicalize(art_root)?;
     let canonical_lockfile = std::fs::canonicalize(lockfile_path)?;
@@ -107,6 +150,8 @@ pub(super) fn verify_art_lockfile(
         ));
     }
     let lockfile: PluginLockfile = serde_json::from_slice(&std::fs::read(&canonical_lockfile)?)?;
+    let require_trusted = verification.remaining.is_some();
+    verification.charge(lockfile.resolved.len())?;
     let security = read_art_package_security(tool);
     let expected_version = security.version.as_deref().unwrap_or("0.0.0");
     let expected_identity = tool.qualified_id();
@@ -119,41 +164,27 @@ pub(super) fn verify_art_lockfile(
         ));
     }
     let declared = read_dependencies(tool);
+    let mut frameworks = lockfile
+        .resolved
+        .iter()
+        .filter(|dependency| dependency.kind == "framework");
+    let framework = frameworks
+        .next()
+        .filter(|_| frameworks.next().is_none())
+        .ok_or_else(|| {
+            ArtInstallError::InvalidPackage("Art must lock exactly one framework".to_owned())
+        })?;
+    verify_locked_framework(tool, framework, framework_registry, require_trusted)?;
     validate_art_dependency_lock_set(&declared.arts, &lockfile.resolved)?;
     validate_mcp_dependency_lock_set(&declared.mcp_servers, &lockfile.resolved)?;
+    verify_capability_dependency_locks(
+        control_plane_root,
+        &declared_capability_dependencies(tool)?,
+        &lockfile.resolved,
+    )?;
     for dependency in &lockfile.resolved {
         match dependency.kind.as_str() {
-            "framework" => {
-                let status = framework_registry
-                    .statuses()
-                    .into_iter()
-                    .find(|status| status.qualified_id == dependency.id)
-                    .ok_or_else(|| ArtInstallError::FrameworkNotReady {
-                        art_id: tool.id.clone(),
-                        framework: dependency.id.clone(),
-                        reason: "locked".to_owned(),
-                    })?;
-                if status.version.as_deref() != Some(dependency.version.as_str()) {
-                    return Err(ArtInstallError::InvalidPackage(format!(
-                        "locked framework `{}` version is no longer active",
-                        dependency.id
-                    )));
-                }
-                let runtime_dir = status.runtime_dir.ok_or_else(|| {
-                    ArtInstallError::InvalidPackage(format!(
-                        "locked framework `{}` has no runtime directory",
-                        dependency.id
-                    ))
-                })?;
-                let actual = canonical_package_digest(&runtime_dir, None)
-                    .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
-                if actual != dependency.sha256 {
-                    return Err(ArtInstallError::InvalidPackage(format!(
-                        "locked framework `{}` digest mismatch",
-                        dependency.id
-                    )));
-                }
-            }
+            "framework" => {}
             "binary" => {
                 let relative = Path::new(&dependency.id);
                 if relative.is_absolute()
@@ -194,8 +225,9 @@ pub(super) fn verify_art_lockfile(
                     &dependency.id,
                     &dependency.version,
                     &dependency.sha256,
+                    require_trusted,
                 )?;
-                if !verifying.insert(dependency.id.clone()) {
+                if !verification.visiting.insert(dependency.id.clone()) {
                     return Err(ArtInstallError::InvalidPackage(format!(
                         "Art dependency cycle detected at `{}`",
                         dependency.id
@@ -211,9 +243,9 @@ pub(super) fn verify_art_lockfile(
                     &child_dir,
                     &child_tool,
                     framework_registry,
-                    verifying,
+                    verification,
                 );
-                verifying.remove(&dependency.id);
+                verification.visiting.remove(&dependency.id);
                 verified?;
             }
             "mcp" => {
@@ -221,8 +253,11 @@ pub(super) fn verify_art_lockfile(
                     id: dependency.id.clone(),
                     version: format!("={}", dependency.version),
                 };
-                let active =
-                    resolve_mcp_dependency_locks(control_plane_root, std::slice::from_ref(&exact))?;
+                let active = resolve_mcp_dependency_locks(
+                    control_plane_root,
+                    std::slice::from_ref(&exact),
+                    require_trusted,
+                )?;
                 if active.len() != 1 || !active[0].sha256.eq_ignore_ascii_case(&dependency.sha256) {
                     return Err(ArtInstallError::InvalidPackage(format!(
                         "locked MCP dependency `{}` is unavailable or has changed",
@@ -230,6 +265,7 @@ pub(super) fn verify_art_lockfile(
                     )));
                 }
             }
+            "capability" => {} // Checked as a set against the signed manifest above.
             kind => {
                 return Err(ArtInstallError::InvalidPackage(format!(
                     "Art lockfile contains unsupported dependency kind `{kind}`"
@@ -240,11 +276,58 @@ pub(super) fn verify_art_lockfile(
     Ok(())
 }
 
+fn verify_locked_framework(
+    tool: &ToolDefinition,
+    dependency: &ResolvedDependency,
+    registry: &FrameworkRegistry,
+    require_trusted: bool,
+) -> Result<(), ArtInstallError> {
+    let reference = crate::framework::framework_id_for_execution(&tool.execution);
+    let status = if require_trusted {
+        registry.inspect_trusted_art_framework(
+            &tool.qualified_id(),
+            reference,
+            &semver::VersionReq::STAR,
+        )
+    } else {
+        registry.dependency_status(reference)
+    }
+    .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?
+    .filter(|status| status.qualified_id == dependency.id)
+    .ok_or_else(|| ArtInstallError::FrameworkNotReady {
+        art_id: tool.id.clone(),
+        framework: dependency.id.clone(),
+        reason: "locked".to_owned(),
+    })?;
+    if status.version.as_deref() != Some(dependency.version.as_str()) {
+        return Err(ArtInstallError::InvalidPackage(format!(
+            "locked framework `{}` version is no longer active",
+            dependency.id
+        )));
+    }
+    let runtime_dir = status.runtime_dir.ok_or_else(|| {
+        ArtInstallError::InvalidPackage(format!(
+            "locked framework `{}` has no runtime directory",
+            dependency.id
+        ))
+    })?;
+    let actual = canonical_package_digest(&runtime_dir, None)
+        .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
+    if actual != dependency.sha256 {
+        return Err(ArtInstallError::InvalidPackage(format!(
+            "locked framework `{}` digest mismatch",
+            dependency.id
+        )));
+    }
+    Ok(())
+}
+
 pub(super) fn locate_exact_installed_art_package(
     control_plane_root: &Path,
     art_id: &str,
     version: &str,
     digest: &str,
+    require_trusted: bool,
 ) -> Result<(PathBuf, PathBuf, ToolDefinition), ArtInstallError> {
     let art_root = art_root_for_reference(control_plane_root, art_id).ok_or_else(|| {
         ArtInstallError::InvalidPackage(format!(
@@ -295,7 +378,11 @@ pub(super) fn locate_exact_installed_art_package(
                 &trust_store,
             )
             .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
-            if !activation.local_authoring && !activation.bundled_catalog {
+            if require_trusted {
+                loom_plugin_security::TrustPolicy::RequireTrusted
+                    .enforce(trust_status)
+                    .map_err(|error| ArtInstallError::InvalidPackage(error.to_string()))?;
+            } else if !activation.local_authoring && !activation.bundled_catalog {
                 trust_store
                     .effective_policy()
                     .enforce(trust_status)

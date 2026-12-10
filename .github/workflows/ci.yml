@@ -249,6 +249,11 @@ jobs:
         working-directory: Project/Loom/apps/desktop
         run: npm run test:account-browser -- ai-models
 
+      - name: Exercise Otter pin interaction in Chromium
+        if: needs.change-scope.outputs.run_desktop_ui == 'true'
+        working-directory: Project/Loom/apps/desktop
+        run: npm run test:account-browser -- pin-interaction
+
       - name: Exercise Settings persistence in Chromium
         if: needs.change-scope.outputs.run_desktop_ui == 'true'
         working-directory: Project/Loom/apps/desktop

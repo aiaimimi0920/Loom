@@ -11,6 +11,7 @@ mod fixtures;
 mod hardening;
 mod install;
 mod integrity;
+mod node_runtime;
 mod trust;
 mod validation;
 

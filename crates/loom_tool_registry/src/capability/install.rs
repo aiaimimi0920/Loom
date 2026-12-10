@@ -35,18 +35,7 @@ pub fn install_capability_from_zip(
     zip_bytes: &[u8],
     registry: &CapabilityPluginRegistry,
 ) -> CapabilityResult<CapabilityInstallReport> {
-    let packages_root = registry.packages_root();
-    ensure_capability_root(&packages_root)?;
-    let _install_lock = lock_private_file(&packages_root.join("install-transaction"))?;
-    let staging_root = packages_root.join(".staging");
-    ensure_capability_root(&staging_root)?;
-    let staging = unique_staging_path(&staging_root);
-
-    let result = install_staged(zip_bytes, registry, &staging, None);
-    if result.is_err() {
-        let _ = remove_private_tree(&staging);
-    }
-    result
+    install_transaction(zip_bytes, registry, InstallSource::Local)
 }
 
 /// Installs catalog bytes only when signed metadata and package content agree.
@@ -55,13 +44,48 @@ pub fn install_capability_from_catalog_zip(
     registry: &CapabilityPluginRegistry,
     expected: &CapabilityCatalogInstallExpectation,
 ) -> CapabilityResult<CapabilityInstallReport> {
+    install_transaction(zip_bytes, registry, InstallSource::Catalog(expected))
+}
+
+/// AssetLibrary is a byte source, not a signing authority. Only the exact
+/// selected, locally trusted capability can be added, and never as an update.
+pub fn install_trusted_capability_dependency(
+    zip_bytes: &[u8],
+    registry: &CapabilityPluginRegistry,
+    qualified_id: &str,
+    version: &semver::Version,
+) -> CapabilityResult<CapabilityInstallReport> {
+    install_transaction(
+        zip_bytes,
+        registry,
+        InstallSource::Dependency {
+            qualified_id,
+            version,
+        },
+    )
+}
+
+enum InstallSource<'a> {
+    Local,
+    Catalog(&'a CapabilityCatalogInstallExpectation),
+    Dependency {
+        qualified_id: &'a str,
+        version: &'a semver::Version,
+    },
+}
+
+fn install_transaction(
+    zip_bytes: &[u8],
+    registry: &CapabilityPluginRegistry,
+    source: InstallSource<'_>,
+) -> CapabilityResult<CapabilityInstallReport> {
     let packages_root = registry.packages_root();
     ensure_capability_root(&packages_root)?;
     let _install_lock = lock_private_file(&packages_root.join("install-transaction"))?;
     let staging_root = packages_root.join(".staging");
     ensure_capability_root(&staging_root)?;
     let staging = unique_staging_path(&staging_root);
-    let result = install_staged(zip_bytes, registry, &staging, Some(expected));
+    let result = install_staged(zip_bytes, registry, &staging, source);
     if result.is_err() {
         let _ = remove_private_tree(&staging);
     }
@@ -72,7 +96,7 @@ fn install_staged(
     zip_bytes: &[u8],
     registry: &CapabilityPluginRegistry,
     staging: &Path,
-    expected: Option<&CapabilityCatalogInstallExpectation>,
+    source: InstallSource<'_>,
 ) -> CapabilityResult<CapabilityInstallReport> {
     let installed_files = crate::secure_zip::extract_zip_securely(zip_bytes, staging)
         .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?;
@@ -89,8 +113,21 @@ fn install_staged(
     )?;
     let manifest = parse_capability_manifest(&manifest_bytes)
         .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?;
-    if let Some(expected) = expected {
-        validate_catalog_expectation(&manifest, expected)?;
+    match source {
+        InstallSource::Catalog(expected) => validate_catalog_expectation(&manifest, expected)?,
+        InstallSource::Dependency {
+            qualified_id,
+            version,
+        } => {
+            if manifest.qualified_id() != qualified_id
+                || !semver::Version::parse(&manifest.version).is_ok_and(|actual| &actual == version)
+            {
+                return Err(CapabilityInstallError::InvalidPackage(
+                    "capability identity or version differs from the selected package".into(),
+                ));
+            }
+        }
+        InstallSource::Local => (),
     }
 
     let identity = PublisherIdentity {
@@ -109,7 +146,7 @@ fn install_staged(
     let trust_status =
         verify_package_signature(staging, Some(&identity), Some(&signature), &trust_store)
             .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?;
-    if expected.is_some() && trust_status != PackageTrustStatus::Trusted {
+    if !matches!(source, InstallSource::Local) && trust_status != PackageTrustStatus::Trusted {
         return Err(CapabilityInstallError::InvalidPackage(
             "catalog packages require a trusted package signature".to_owned(),
         ));
@@ -118,6 +155,13 @@ fn install_staged(
         .effective_policy()
         .enforce(trust_status.clone())
         .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?;
+
+    let new_only = matches!(source, InstallSource::Dependency { .. });
+    if new_only && registry.get(&manifest.qualified_id())?.is_some() {
+        return Err(CapabilityInstallError::Conflict(
+            "capability dependency is already installed".into(),
+        ));
+    }
 
     let digest = canonical_package_digest(staging, Some(&signature.file))
         .map_err(|error| CapabilityInstallError::InvalidPackage(error.to_string()))?;
@@ -154,6 +198,7 @@ fn install_staged(
                 installed_at: Utc::now().to_rfc3339(),
                 requested_permissions: manifest.permissions.clone(),
             },
+            new_only,
         )?;
         Ok(CapabilityInstallReport {
             qualified_id: manifest.qualified_id(),

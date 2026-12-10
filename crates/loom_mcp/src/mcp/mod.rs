@@ -28,6 +28,7 @@ mod diagnostics;
 mod error;
 mod http_client;
 mod http_response;
+pub(crate) mod node_runtime;
 mod protocol;
 mod runtime;
 mod spawn_windows;

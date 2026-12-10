@@ -120,6 +120,7 @@ mod listener_events;
 mod naccount;
 mod otter_canvas;
 mod otter_locale;
+mod otter_pin_interaction;
 mod otter_shortcuts;
 mod otter_watermark;
 mod periodic_maintenance;
@@ -241,6 +242,12 @@ include!("runtime/unified_store_routes.rs");
 include!("runtime/mcp_share_server.rs");
 include!("runtime/mcp_share_handlers.rs");
 include!("runtime/device_hierarchy_routes.rs");
+#[path = "runtime/asset_library_art_graph.rs"]
+mod asset_library_art_graph;
+#[path = "runtime/asset_library_capability_dependencies.rs"]
+mod asset_library_capability_dependencies;
+#[path = "runtime/asset_library_dependencies.rs"]
+mod asset_library_dependencies;
 include!("runtime/asset_library_install.rs");
 include!("runtime/route_dispatch/surfaces_devices.rs");
 include!("runtime/route_dispatch/mcp_art.rs");
@@ -262,6 +269,7 @@ include!("runtime/settings_mcp_servers.rs");
 include!("runtime/mcp_server_lifecycle.rs");
 include!("runtime/mcp_tool_execution.rs");
 include!("runtime/art_lifecycle.rs");
+include!("runtime/art_install_result.rs");
 include!("runtime/art_management.rs");
 include!("runtime/art_updates_publisher.rs");
 include!("runtime/publisher_store.rs");
@@ -397,6 +405,18 @@ mod tests {
     include!("tests/cloud_capability_update.rs");
     #[cfg(any(not(feature = "scoped-tests"), feature = "test-cloud"))]
     include!("tests/cloud_mcp_install.rs");
+    #[cfg(all(windows, any(not(feature = "scoped-tests"), feature = "test-cloud")))]
+    include!("tests/cloud_art_dependencies.rs");
+    #[cfg(all(windows, any(not(feature = "scoped-tests"), feature = "test-cloud")))]
+    include!("tests/cloud_art_graph.rs");
+    #[cfg(all(windows, any(not(feature = "scoped-tests"), feature = "test-cloud")))]
+    include!("tests/cloud_art_framework_dependencies.rs");
+    #[cfg(all(windows, any(not(feature = "scoped-tests"), feature = "test-cloud")))]
+    include!("tests/cloud_official_art_trial.rs");
+    #[cfg(all(windows, any(not(feature = "scoped-tests"), feature = "test-cloud")))]
+    include!("tests/cloud_official_runtime_readback.rs");
+    #[cfg(all(windows, any(not(feature = "scoped-tests"), feature = "test-cloud")))]
+    include!("tests/cloud_art_capability_dependencies.rs");
     #[cfg(any(not(feature = "scoped-tests"), feature = "test-cloud"))]
     include!("tests/cloud_application_install.rs");
     #[cfg(any(not(feature = "scoped-tests"), feature = "test-cloud"))]

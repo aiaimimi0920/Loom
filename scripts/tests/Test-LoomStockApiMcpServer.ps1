@@ -103,6 +103,7 @@ $moduleNames = @(
     "parsers.js",
     "providers.js",
     "server.js",
+    "tencent-beijing.js",
     "transport.js"
 )
 $nodePath = [string](Get-Command node.exe -ErrorAction Stop).Source
@@ -140,7 +141,7 @@ $captured = @()
 $dayHistoryRequests = 0
 try {
     [System.IO.File]::WriteAllText($ReadyPath, "ready", [System.Text.UTF8Encoding]::new($false))
-    for ($index = 0; $index -lt 28; $index++) {
+    for ($index = 0; $index -lt 29; $index++) {
         $client = $listener.AcceptTcpClient()
         try {
             $stream = $client.GetStream()
@@ -160,6 +161,7 @@ try {
             $target = [Uri]::UnescapeDataString($encodedTarget)
             $captured += $target
             $statusCode = 200
+            $contentType = "application/json; charset=utf-8"
             if ($target -match '/api/qt/stock/get\?' -and $target -match 'secid=0(?:%2E|\.)000034') {
                 $body = @{ rc = 0; data = @{ f57 = "000034"; f58 = "Digital China"; f43 = 24.99; f44 = 25.20; f45 = 24.60; f60 = 24.89; f170 = 0.4 } } | ConvertTo-Json -Depth 8 -Compress
             }
@@ -232,12 +234,19 @@ try {
                     trade_session = 0; timestamp = 1786000485000
                 }) } | ConvertTo-Json -Depth 8 -Compress
             }
+            elseif ($target -ceq "https://qt.gtimg.cn/q=bj920047") {
+                $fields = [string[]]::new(35)
+                $fields[1] = "Beijing fixture"; $fields[2] = "920047"
+                $fields[3] = "10.26"; $fields[4] = "10.60"; $fields[30] = "20261207153331"
+                $body = 'v_bj920047="' + ($fields -join '~') + '";'
+                $contentType = "text/plain; charset=gb18030"
+            }
             else {
                 throw "Unexpected stock-api target: $target"
             }
             $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($body)
             $statusText = if ($statusCode -eq 200) { "OK" } else { "Service Unavailable" }
-            $header = "HTTP/1.1 $statusCode $statusText`r`nContent-Type: application/json; charset=utf-8`r`nContent-Length: $($bodyBytes.Length)`r`nConnection: close`r`n`r`n"
+            $header = "HTTP/1.1 $statusCode $statusText`r`nContent-Type: $contentType`r`nContent-Length: $($bodyBytes.Length)`r`nConnection: close`r`n`r`n"
             $headerBytes = [System.Text.Encoding]::ASCII.GetBytes($header)
             $stream.Write($headerBytes, 0, $headerBytes.Length)
             $stream.Write($bodyBytes, 0, $bodyBytes.Length)
@@ -408,10 +417,23 @@ try {
     Assert-True ($null -eq $resynced.PSObject.Properties["error"]) "resynchronized tools/list must succeed."
     Assert-True (@($resynced.result.tools).Count -gt 0) "resynchronized tools/list returned no tools."
 
+    $currentBeijing = Send-JsonRpcRequest -Process $mcpProcess -ExpectedId 15 -Request ([ordered]@{
+        jsonrpc = "2.0"; id = 15; method = "tools/call"
+        params = [ordered]@{ name = "get_stock"; arguments = [ordered]@{ code = "BJ920047"; source = "tencent" } }
+    })
+    $current = $currentBeijing.result.structuredContent.response.stock
+    Assert-True ($current.code -eq "BJ920047" -and $current.source -eq "tencent" -and $current.now -eq 10.26) "Current Beijing quote or source mismatch."
+    Assert-True ($current.observedAt -ceq "2026-12-07T07:33:31.000Z") "Current Beijing quote lost the provider observation time."
+    $legacy = Send-JsonRpcRequest -Process $mcpProcess -ExpectedId 16 -Request ([ordered]@{
+        jsonrpc = "2.0"; id = 16; method = "tools/call"
+        params = [ordered]@{ name = "get_stock"; arguments = [ordered]@{ code = "BJ430047"; source = "tencent" } }
+    })
+    Assert-True ($legacy.result.isError -and $legacy.result.structuredContent.response.message -match "920-series") "Legacy code must not produce a Tencent quote."
+
     Assert-True $fixtureProcess.WaitForExit(10000) "stock-api fixture did not receive all provider requests."
     Assert-True ($fixtureProcess.ExitCode -eq 0) "stock-api fixture failed: $($fixtureProcess.StandardError.ReadToEnd())"
     $capturedRequests = @(Get-Content -Encoding UTF8 -LiteralPath $requestPath)
-    Assert-True ($capturedRequests.Count -eq 28) "stock-api fixture request count mismatch."
+    Assert-True ($capturedRequests.Count -eq 29 -and $capturedRequests[28] -ceq "https://qt.gtimg.cn/q=bj920047") "stock-api fixture request count or Tencent symbol mismatch."
     Assert-True ($capturedRequests[0] -match 'push2delay\.eastmoney\.com/.*/stock/get') "stock-api quote did not use the declared upstream library."
     Assert-True ($capturedRequests[1] -match '7\.push2his\.eastmoney\.com/.*/kline/get') "stock-api K-line did not prioritize the responsive upstream host."
     Assert-True ($capturedRequests[1] -match 'end=20500101' -and $capturedRequests[1] -match 'lmt=3') "stock-api K-line request is not bounded to the requested row count."
@@ -454,4 +476,4 @@ finally {
     }
 }
 
-Write-Host "Independent stock-api MCP server contract passed: version=2.9.0 tools=7 quote=24.99 BJ=verified candles=3 bounded-history=verified series=2 five-day=5 retry=verified ttl-cache=verified order-book=2-levels sources=xueqiu+pysnowball+auto"
+Write-Host "Independent stock-api MCP server contract passed: version=2.9.0 tools=7 quote=24.99 BJ920=verified candles=3 bounded-history=verified series=2 five-day=5 retry=verified ttl-cache=verified order-book=2-levels sources=xueqiu+pysnowball+auto"

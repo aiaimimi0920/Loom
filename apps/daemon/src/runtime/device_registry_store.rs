@@ -60,6 +60,7 @@ struct DeviceRegistryStore {
     sessions: BTreeMap<String, ActiveDeviceSession>,
     locales: otter_locale::Store,
     shortcuts: otter_shortcuts::Store,
+    pin_interactions: otter_pin_interaction::Store,
     watermarks: otter_watermark::Store,
 }
 
@@ -208,6 +209,7 @@ impl DeviceRegistryStore {
             sessions: BTreeMap::new(),
             locales: otter_locale::Store::default(),
             shortcuts: Default::default(),
+            pin_interactions: Default::default(),
             watermarks: Default::default(),
         };
         if let Err(error) = store.expire_pending_pairings(now) {
@@ -452,6 +454,7 @@ impl DeviceRegistryStore {
     fn revoke_device_sessions(&mut self, device_id: &str) {
         self.locales.revoke(device_id);
         self.shortcuts.revoke(device_id);
+        self.pin_interactions.revoke(device_id);
         self.watermarks.revoke(device_id);
         self.sessions.retain(|_, session| {
             if session.device_id == device_id {

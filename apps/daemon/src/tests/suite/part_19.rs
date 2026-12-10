@@ -67,6 +67,7 @@ fn formal_inline_resource_requires_bare_valid_base64() {
         OtterArtPortValue::InlineResource {
             mime: "image/png".to_owned(),
             data_base64: BASE64.encode(test_png_bytes()),
+            encoded_file: false,
             width: Some(1),
             height: Some(1),
         },
@@ -82,6 +83,7 @@ fn formal_inline_resource_requires_bare_valid_base64() {
         OtterArtPortValue::InlineResource {
             mime: "image/png".to_owned(),
             data_base64: test_png_base64(),
+            encoded_file: false,
             width: None,
             height: None,
         },
@@ -95,6 +97,7 @@ fn formal_inline_resource_requires_bare_valid_base64() {
         OtterArtPortValue::InlineResource {
             mime: "image/png".to_owned(),
             data_base64: "not-base64".to_owned(),
+            encoded_file: false,
             width: None,
             height: None,
         },
@@ -140,6 +143,7 @@ fn formal_image_output_falls_back_to_inline_when_shared_memory_is_unavailable() 
         data_base64,
         width,
         height,
+        encoded_file: false,
     } = output
     else {
         panic!("failed shared memory must produce an inline resource")
@@ -168,7 +172,7 @@ fn otter_art_result_preserves_all_declared_output_ports_and_transport() {
     let result = json!({ "output_image": image, "score": 0.9 });
     let store = Arc::new(Mutex::new(SharedImageStore::new()));
 
-    let websocket = otter_art_result_outputs(&tool, &result, &store, false);
+    let websocket = otter_art_result_outputs(&tool, &result, &store, false, true).unwrap();
     assert_eq!(websocket.len(), 2);
     assert!(matches!(
         websocket.get("output_image"),
@@ -179,13 +183,31 @@ fn otter_art_result_preserves_all_declared_output_ports_and_transport() {
         Some(&OtterArtPortValue::Value { value: json!(0.9) })
     );
 
-    let native = otter_art_result_outputs(&tool, &result, &store, true);
+    let native = otter_art_result_outputs(&tool, &result, &store, true, true).unwrap();
     assert!(matches!(
         native.get("output_image"),
         Some(OtterArtPortValue::SharedMemory { .. })
     ));
     assert_eq!(native.get("score"), websocket.get("score"));
     assert_eq!(native.len(), 2);
+
+    tool.metadata = Some(json!({"capabilities":{"encodedFileOutput":"output_image"}}));
+    let opted_in = otter_art_result_outputs(&tool, &result, &store, true, true).unwrap();
+    let file = &opted_in["output_image"];
+    assert!(matches!(file, OtterArtPortValue::InlineResource {
+        encoded_file: true, mime, data_base64, ..
+    } if mime == "image/png" && BASE64.decode(data_base64).unwrap() == test_png_bytes()));
+    assert_eq!(serde_json::to_value(file).unwrap()["encodedFile"], true);
+    assert_eq!(opted_in.get("score"), native.get("score"));
+    assert!(otter_art_result_outputs(&tool, &result, &store, true, false).is_err());
+    assert!(otter_art_result_outputs(
+        &tool,
+        &json!({"output_image":"data:image/gif;base64,YQ=="}),
+        &store,
+        true,
+        true
+    )
+    .is_err());
 }
 
 #[test]

@@ -71,11 +71,12 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $scriptRoot)
 $packagesRoot = Join-Path (Get-LoomPluginSourceRoot) "art"
 $buildScript = Join-Path $repoRoot "scripts\Build-LoomSampleArtPackages.ps1"
 $expected = [ordered]@{
-    "image-compress" = [ordered]@{ id = "custom-1770146354922"; framework = "process"; executionType = "framework_art"; globalId = "NA20260802001"; version = "0.1.2" }
-    "remove-bg" = [ordered]@{ id = "custom-remove-bg-cloud"; framework = "cloud_api"; executionType = "framework_art"; globalId = "NA20260802002"; version = "0.1.1" }
-    "image-search" = [ordered]@{ id = "custom-image-search"; framework = "mcp"; executionType = "framework_art"; globalId = "NA20260802003"; version = "0.4.0" }
-    "color-transfer" = [ordered]@{ id = "custom-1770131241684"; framework = "process"; executionType = "framework_art"; globalId = "NA20260802004"; version = "0.1.4" }
-    "stock-monitor" = [ordered]@{ id = "custom-stock-monitor"; framework = "mcp"; executionType = "framework_art"; globalId = "NA20260802007"; version = "1.6.0" }
+    "image-compress" = [ordered]@{ id = "custom-1770146354922"; framework = "process"; executionType = "framework_art"; globalId = "NA20260802001"; version = "0.1.3" }
+    "remove-bg" = [ordered]@{ id = "custom-remove-bg-cloud"; framework = "cloud_api"; executionType = "framework_art"; globalId = "NA20260802002"; version = "0.2.0" }
+    "image-search" = [ordered]@{ id = "custom-image-search"; framework = "mcp"; executionType = "framework_art"; globalId = "NA20260802003"; version = "0.4.4" }
+    "color-transfer" = [ordered]@{ id = "custom-1770131241684"; framework = "process"; executionType = "framework_art"; globalId = "NA20260802004"; version = "0.1.6" }
+    "image-ab-compare" = [ordered]@{ id = "image-ab-compare"; framework = "process"; executionType = "framework_art"; globalId = "NA20261207001"; version = "0.1.0" }
+    "stock-monitor" = [ordered]@{ id = "custom-stock-monitor"; framework = "mcp"; executionType = "framework_art"; globalId = "NA20260802007"; version = "1.7.0" }
 }
 
 Assert-True (Test-Path -LiteralPath $packagesRoot -PathType Container) "Sample Art package source directory is required: $packagesRoot"
@@ -117,11 +118,14 @@ foreach ($entry in $expected.GetEnumerator()) {
     Assert-True (($null -ne $manifest.inputs -and @($manifest.inputs).Count -gt 0) -or ($null -ne $manifest.params -and @($manifest.params).Count -gt 0)) "Sample Art inputs or params are required: $manifestPath"
     Assert-True ($null -ne $manifest.outputs -and @($manifest.outputs).Count -gt 0) "Sample Art outputs are required: $manifestPath"
     if ($entry.Key -eq "image-search") {
+        $selector = @($manifest.params | Where-Object { [string]$_.id -eq "result_candidate_id" })
+        Assert-True ($selector.Count -eq 1 -and $selector[0].widget -eq "candidate" -and $selector[0].data_type -eq "string") "Image search must opt in to stable candidate selection."
+        Assert-True (-not @($manifest.params | Where-Object { [string]$_.id -eq "result_index" }).Count) "Image search must not advertise positional selection to older hosts."
         $secret = @($manifest.params | Where-Object { [string]$_.id -eq "brave_api_key" }) | Select-Object -First 1
         Assert-True ($null -eq $secret) "Image search Art must not own the MCP service credential."
         Assert-True ([string]$manifest.metadata.mcp.serverId -eq "neuro-image-search") "Image search MCP server id is invalid."
         Assert-True ([string]$manifest.metadata.mcp.packageId -eq "neuro.official/neuro-image-search") "Image search MCP package id is invalid."
-        Assert-True ([string]$manifest.metadata.mcp.version -eq "^0.1") "Image search MCP package version requirement is invalid."
+        Assert-True ([string]$manifest.metadata.mcp.version -eq "^0.1.1") "Image search MCP package version requirement is invalid."
         Assert-True ([string]$manifest.metadata.mcp.toolName -eq "brave_image_search") "Image search must call brave_image_search."
         $queryParameter = @($manifest.params | Where-Object { [string]$_.id -eq "query" }) | Select-Object -First 1
         Assert-True (-not [string]::IsNullOrWhiteSpace([string]$queryParameter.default)) "Image search must publish a non-empty query default so a newly-created Otter node does not execute an invalid empty search."
@@ -131,7 +135,7 @@ foreach ($entry in $expected.GetEnumerator()) {
         $mcpDependencies = @($manifest.metadata.dependencies.mcpServers)
         Assert-True ($mcpDependencies.Count -eq 1) "Image search must declare exactly one MCP server dependency."
         Assert-True ([string]$mcpDependencies[0].id -eq "neuro.official/neuro-image-search") "Image search dependency package id is invalid."
-        Assert-True ([string]$mcpDependencies[0].version -eq "^0.1") "Image search dependency version is invalid."
+        Assert-True ([string]$mcpDependencies[0].version -eq "^0.1.1") "Image search dependency version is invalid."
         $mcpServerPath = Join-Path $sourceDirectory "runtime\image-search-mcp.ps1"
         Assert-True (-not (Test-Path -LiteralPath $mcpServerPath)) "Image search Art must not bundle the independent MCP server runtime."
         $runtimeSource = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $sourceDirectory "runtime\main.ps1")
@@ -198,7 +202,7 @@ foreach ($entry in $expected.GetEnumerator()) {
         $javascriptVariant = @($surface.variants | Where-Object { [string]$_.runtime -eq "javascript" })[0]
         $surfaceDescriptor = Get-Content -Raw -Encoding UTF8 -LiteralPath ($surfaceSourcePath + ".sources.json") | ConvertFrom-Json
         Assert-True ([int]$surfaceDescriptor.schemaVersion -eq 1) "Stock Monitor JavaScript Surface source descriptor schema is invalid."
-        Assert-True (@($surfaceDescriptor.sourceFiles).Count -eq 10) "Stock Monitor JavaScript Surface module set is invalid."
+        Assert-True (@($surfaceDescriptor.sourceFiles).Count -eq 11) "Stock Monitor JavaScript Surface module set is invalid."
         $surfaceSource = Read-JavaScriptSurfaceSource -PackageRoot $sourceDirectory -Variant $javascriptVariant
         Assert-True ($surfaceSource.Contains("PERIODS") -and $surfaceSource.Contains("stock_period_commit") -and $surfaceSource.Contains("isIntradayPeriod")) "Stock Monitor JavaScript Surface must implement all period controls and intraday rendering."
         Assert-True ($surfaceSource.Contains("downsampleRows") -and $surfaceSource.Contains("maxPoints")) "Stock Monitor JavaScript Surface must downsample long market series."
@@ -226,13 +230,14 @@ foreach ($entry in $expected.GetEnumerator()) {
         Assert-True ([version]$mcpFrameworkManifest.version -ge [version]"0.2.3") "Stock Monitor requires MCP framework 0.2.3 or newer for Surface action routing."
         Assert-True (@($manifest.metadata.mcp.calls).Count -eq 4) "Stock Monitor must declare quote, history, order-book, and favorites MCP calls."
         $historyCall = @($manifest.metadata.mcp.calls | Where-Object { [string]$_.id -eq "history" })[0]
-        Assert-True ([string]$historyCall.toolName -eq "get_market_series") "Stock Monitor history must use the multi-period market-series tool."
+        Assert-True ([string]$historyCall.toolName -eq "get_market_series" -and [string]$historyCall.arguments.source -eq "eastmoney") "Stock Monitor history must use the multi-period market-series tool."
+        $quoteCall = @($manifest.metadata.mcp.calls | Where-Object { [string]$_.id -eq "quote" })[0]
+        Assert-True ([string]$quoteCall.toolName -eq "get_stock" -and [string]$quoteCall.arguments.source -eq "tencent") "Stock Monitor quote must use Tencent."
         $orderBookCall = @($manifest.metadata.mcp.calls | Where-Object { [string]$_.id -eq "orderbook" })[0]
         Assert-True ([string]$orderBookCall.toolName -eq "get_order_book") "Stock Monitor depth must use the order-book tool."
         Assert-True ([string]$orderBookCall.arguments.source -eq "auto") "Stock Monitor order book must use the automatic pysnowball/Xueqiu realtime path."
         $favoritesCall = @($manifest.metadata.mcp.calls | Where-Object { [string]$_.id -eq "favorites" })[0]
-        Assert-True ([string]$favoritesCall.toolName -eq "get_stocks" -and @($favoritesCall.arguments.codes).Count -eq 4) "Stock Monitor favorites must use the bounded aggregate stock API."
-        Assert-True (@($manifest.metadata.mcp.calls | Where-Object { [string]$_.arguments.source -eq "eastmoney" }).Count -eq 3) "Stock Monitor MCP calls must use the bounded eastmoney provider path."
+        Assert-True ([string]$favoritesCall.toolName -eq "get_stocks" -and [string]$favoritesCall.arguments.source -eq "tencent" -and @($favoritesCall.arguments.codes).Count -eq 4) "Stock Monitor favorites must use one bounded Tencent batch."
         Assert-True (@($manifest.metadata.mcp.surfaceActions.stock_interval_commit.calls).Count -eq 0) "Stock Monitor interval action must skip MCP calls."
         Assert-True ((@($manifest.metadata.mcp.surfaceActions.stock_period_commit.calls) -join ",") -eq "history") "Stock Monitor period action must request only history and reuse the current quote."
         Assert-True ((@($manifest.metadata.mcp.surfaceActions.stock_tick_refresh.calls) -join ",") -eq "orderbook") "Stock Monitor tick action must poll only live data and reuse the authoritative quote."
@@ -379,7 +384,7 @@ if (-not [string]::IsNullOrWhiteSpace($ArtifactRoot)) {
                 }
                 Assert-True ([int]$packagedDescriptor.schemaVersion -eq 1) "Packaged Stock Monitor JavaScript Surface descriptor schema is invalid: $zipPath"
                 $packagedSourceFiles = @($packagedDescriptor.sourceFiles | ForEach-Object { [string]$_ })
-                Assert-True ($packagedSourceFiles.Count -eq 10) "Packaged Stock Monitor JavaScript Surface module set is invalid: $zipPath"
+                Assert-True ($packagedSourceFiles.Count -eq 11) "Packaged Stock Monitor JavaScript Surface module set is invalid: $zipPath"
                 $surfaceEntry = $archive.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq [string]$packagedVariant.entry } | Select-Object -First 1
                 $fallbackEntry = $archive.Entries | Where-Object { $_.FullName.Replace('\', '/') -eq "surface/fallback.json" } | Select-Object -First 1
                 Assert-True ($null -ne $surfaceEntry) "Packaged Stock Monitor JavaScript Surface entry is missing: $zipPath"
@@ -409,15 +414,16 @@ if (-not [string]::IsNullOrWhiteSpace($ArtifactRoot)) {
                 Assert-True ([string]$zipManifest.metadata.mcp.version -eq "=2.9.0") "Packaged Stock Monitor MCP wrapper version is invalid: $zipPath"
                 Assert-True (@($zipManifest.metadata.mcp.calls).Count -eq 4) "Packaged Stock Monitor MCP call set is invalid: $zipPath"
                 $packagedHistoryCall = @($zipManifest.metadata.mcp.calls | Where-Object { [string]$_.id -eq "history" })[0]
-                Assert-True ([string]$packagedHistoryCall.toolName -eq "get_market_series") "Packaged Stock Monitor history tool is invalid: $zipPath"
+                Assert-True ([string]$packagedHistoryCall.toolName -eq "get_market_series" -and [string]$packagedHistoryCall.arguments.source -eq "eastmoney") "Packaged Stock Monitor history tool is invalid: $zipPath"
+                $packagedQuoteCall = @($zipManifest.metadata.mcp.calls | Where-Object { [string]$_.id -eq "quote" })[0]
+                Assert-True ([string]$packagedQuoteCall.toolName -eq "get_stock" -and [string]$packagedQuoteCall.arguments.source -eq "tencent") "Packaged Stock Monitor quote call is invalid: $zipPath"
                 $packagedOrderBookCall = @($zipManifest.metadata.mcp.calls | Where-Object { [string]$_.id -eq "orderbook" })[0]
                 Assert-True ([string]$packagedOrderBookCall.toolName -eq "get_order_book" -and [string]$packagedOrderBookCall.arguments.source -eq "auto") "Packaged Stock Monitor order-book call is invalid: $zipPath"
                 $packagedFavoritesCall = @($zipManifest.metadata.mcp.calls | Where-Object { [string]$_.id -eq "favorites" })[0]
-                Assert-True ([string]$packagedFavoritesCall.toolName -eq "get_stocks" -and @($packagedFavoritesCall.arguments.codes).Count -eq 4) "Packaged Stock Monitor favorites call is invalid: $zipPath"
+                Assert-True ([string]$packagedFavoritesCall.toolName -eq "get_stocks" -and [string]$packagedFavoritesCall.arguments.source -eq "tencent" -and @($packagedFavoritesCall.arguments.codes).Count -eq 4) "Packaged Stock Monitor favorites call is invalid: $zipPath"
                 Assert-True ([string]$zipManifest.metadata.capabilities.surface.defaultViewId -eq "full" -and @($zipManifest.metadata.capabilities.surface.views).Count -eq 4) "Packaged Stock Monitor view set is invalid: $zipPath"
                 Assert-True ($surfaceSource.Contains("updateOrderBook") -and $surfaceSource.Contains("book-board")) "Packaged Stock Monitor must render the order-book panel: $zipPath"
                 Assert-True ($surfaceSource.Contains("overflow:hidden")) "Packaged Stock Monitor root view must not scroll: $zipPath"
-                Assert-True (@($zipManifest.metadata.mcp.calls | Where-Object { [string]$_.arguments.source -eq "eastmoney" }).Count -eq 3) "Packaged Stock Monitor MCP calls must use the bounded eastmoney provider path: $zipPath"
                 Assert-True (-not [bool]$zipManifest.metadata.marketData.trading) "Packaged Stock Monitor must not advertise trading: $zipPath"
             }
             if ($entry.Value.executionType -eq "framework_art") {

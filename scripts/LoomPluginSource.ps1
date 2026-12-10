@@ -35,3 +35,45 @@ function Set-LoomStockRuntimeEncoding {
         [IO.File]::WriteAllText($file.FullName, $text, [Text.UTF8Encoding]::new($true))
     }
 }
+
+function Assert-LoomStockLocalArtSource {
+    param([string]$PackageRoot, [object]$Execution)
+    if ($Execution.sdkVersion -cne "otter.art.v1" -or $Execution.entry -cne "surface/main.js") {
+        throw "Stock Monitor Local Art entry is invalid."
+    }
+    $descriptor = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PackageRoot "$($Execution.entry).sources.json") | ConvertFrom-Json
+    $entries = @($descriptor.sourceFiles) + @([string]$Execution.entry)
+    if ($descriptor.schemaVersion -ne 1 -or $entries.Count -lt 2 -or $entries.Count -gt 33 -or
+        @($entries | Select-Object -Unique).Count -ne $entries.Count) {
+        throw "Stock Monitor Local Art source descriptor is invalid."
+    }
+    $buffer = [IO.MemoryStream]::new()
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $prefix = [Text.Encoding]::ASCII.GetBytes("(() => {`n`"use strict`";`n")
+        $suffix = [Text.Encoding]::ASCII.GetBytes("`n})();`n")
+        $separator = [Text.Encoding]::ASCII.GetBytes("`n;`n")
+        $buffer.Write($prefix, 0, $prefix.Length)
+        $utf8 = [Text.UTF8Encoding]::new($false, $true)
+        foreach ($entry in $entries) {
+            if ($entry -cnotmatch '^surface/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.js$') {
+                throw "Stock Monitor Local Art source path is invalid."
+            }
+            $file = Get-Item -LiteralPath (Join-Path $PackageRoot $entry) -ErrorAction Stop
+            if ($buffer.Length + $file.Length + $separator.Length + $suffix.Length -gt 1MB) {
+                throw "Stock Monitor Local Art source exceeds 1 MiB."
+            }
+            $bytes = [IO.File]::ReadAllBytes($file.FullName)
+            if ($utf8.GetString($bytes).Contains([char]0)) { throw "Stock Monitor Local Art source contains NUL." }
+            $buffer.Write($bytes, 0, $bytes.Length)
+            $buffer.Write($separator, 0, $separator.Length)
+        }
+        $buffer.Write($suffix, 0, $suffix.Length)
+        $digest = [BitConverter]::ToString($sha.ComputeHash($buffer.ToArray())).Replace("-", "").ToLowerInvariant()
+        if ($digest -cne $Execution.sourceDigest) { throw "Stock Monitor Local Art source digest mismatch." }
+    }
+    finally {
+        $sha.Dispose()
+        $buffer.Dispose()
+    }
+}

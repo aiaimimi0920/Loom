@@ -15,6 +15,33 @@ pub fn install_server_package_with_commit(
     package_bytes: &[u8],
     commit: impl FnOnce(&mut McpServerConfig) -> Result<(), McpPackageError>,
 ) -> Result<McpServerConfig, McpPackageError> {
+    install_checked_server_package(control_plane_root, package_bytes, None, commit)
+}
+
+/// Installs a dependency only if the archive has the expected qualified identity,
+/// exact version, and a signature from a key trusted for that publisher.
+/// Catalog metadata can select bytes but cannot authorize their activation.
+pub fn install_trusted_server_dependency(
+    control_plane_root: &Path,
+    package_bytes: &[u8],
+    qualified_id: &str,
+    version: &Version,
+    commit: impl FnOnce(&mut McpServerConfig) -> Result<(), McpPackageError>,
+) -> Result<McpServerConfig, McpPackageError> {
+    install_checked_server_package(
+        control_plane_root,
+        package_bytes,
+        Some((qualified_id, version)),
+        commit,
+    )
+}
+
+fn install_checked_server_package(
+    control_plane_root: &Path,
+    package_bytes: &[u8],
+    expected: Option<(&str, &Version)>,
+    commit: impl FnOnce(&mut McpServerConfig) -> Result<(), McpPackageError>,
+) -> Result<McpServerConfig, McpPackageError> {
     let _lifecycle = lock_package_lifecycle();
     if package_bytes.len() > MAX_MCP_SERVER_PACKAGE_BYTES {
         return Err(McpPackageError::PackageTooLarge);
@@ -39,6 +66,20 @@ pub fn install_server_package_with_commit(
             })?;
         validate_manifest(&manifest, &staging_root)?;
         let trust_status = verify_package_trust(control_plane_root, &manifest, &staging_root)?;
+        if let Some((qualified_id, version)) = expected {
+            loom_plugin_security::TrustPolicy::RequireTrusted
+                .enforce(trust_status.clone())
+                .map_err(|error| McpPackageError::Trust(error.to_string()))?;
+            let actual_version = Version::parse(&manifest.version).map_err(|error| {
+                McpPackageError::InvalidManifest(format!("version must be SemVer: {error}"))
+            })?;
+            if manifest.qualified_id() != qualified_id || &actual_version != version {
+                return Err(McpPackageError::InvalidManifest(
+                    "MCP dependency identity or version differs from the selected package"
+                        .to_owned(),
+                ));
+            }
+        }
         let files = digest_tree(&staging_root)?;
 
         let packages_root = ensure_directory_chain(control_plane_root, &["mcp", "packages"])?;

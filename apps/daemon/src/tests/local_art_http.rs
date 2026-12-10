@@ -5,6 +5,13 @@ mod local_art_http {
     include!("local_art_describe_http.rs");
     include!("local_art_service_fixture.rs");
     include!("local_art_service_http.rs");
+    #[cfg(windows)]
+    include!("local_art_service_action_http.rs");
+    include!("local_art_consent_http.rs");
+    #[cfg(windows)]
+    include!("local_art_stock_trial.rs");
+    #[cfg(windows)]
+    include!("local_art_stock_joint.rs");
     include!("otter_bridge_extension_cancel.rs");
     include!("local_art_service_images_http.rs");
     include!("local_art_service_image_output_http.rs");
@@ -15,6 +22,7 @@ mod local_art_http {
     include!("local_art_resume_http.rs");
     include!("local_art_resume_joint.rs");
     include!("local_art_package_http.rs");
+    include!("legacy_art_uninstall_http.rs");
     include!("local_art_ports_http.rs");
     include!("local_art_package_joint.rs");
     include!("local_art_live_viewer_http.rs");
@@ -182,16 +190,36 @@ mod local_art_http {
                 &daemon.runtime.tool_registry,
             )
             .unwrap();
+            Self::from_installed(daemon, root, &services)
+        }
+        fn from_installed(daemon: LoomDaemon, root: PathBuf, services: &[&str]) -> Self {
+            let permissions = if services.is_empty() {
+                json!(["local_state", "preview"])
+            } else {
+                json!(["local_state", "preview", "loom_service"])
+            };
+            Self::with_installed_scope(
+                daemon,
+                root,
+                "publisher.test/local-counter",
+                permissions,
+                json!(services),
+            )
+        }
+        fn with_installed_scope(
+            daemon: LoomDaemon,
+            root: PathBuf,
+            art_id: &str,
+            permissions: Value,
+            services: Value,
+        ) -> Self {
             let tool = daemon
                 .runtime
                 .tool_registry
-                .get_tool("publisher.test/local-counter")
+                .get_tool(art_id)
                 .unwrap()
                 .unwrap();
-            let digest = tool.metadata.as_ref().unwrap()["artPackage"]["digest"]
-                .as_str()
-                .unwrap()
-                .to_owned();
+            let package = &tool.metadata.as_ref().unwrap()["artPackage"];
             let issuer = daemon.runtime.offline_peers.local_art_issuer().unwrap();
             let runtime = Arc::clone(&daemon.runtime.capability_runtime);
             let resources = Arc::clone(&daemon.runtime.surface_resources);
@@ -203,8 +231,9 @@ mod local_art_http {
             let key = ed25519_dalek::SigningKey::from_bytes(&loom_security::os_random_bytes());
             let (device, token) = pair_with_key(port, "Local Art client", &key);
             let request = json!({"binding":{"origin":format!("http://127.0.0.1:{port}"),"requestId":"request:1","deviceId":device,
-                "workspaceId":"workspace:1","instanceId":"instance:1","generation":1,"artId":"publisher.test/local-counter",
-                "artVersion":"1.0.0","packageDigest":digest,"sdkVersion":"otter.art.v1"},"permissions":if service{json!(["local_state","preview","loom_service"])}else{json!(["local_state","preview"])},"services":services});
+                "workspaceId":"workspace:1","instanceId":"instance:1","generation":1,"artId":art_id,
+                "artVersion":package["version"].as_str().unwrap(),"packageDigest":package["digest"].as_str().unwrap(),
+                "sdkVersion":"otter.art.v1"},"permissions":permissions,"services":services});
             Self {
                 root,
                 port,

@@ -89,7 +89,7 @@ if (-not [string]::IsNullOrWhiteSpace($appDataRoot)) {
 
 $packageNames = @(
     if ($Selection -ne "Stock") {
-        "image-compress", "remove-bg", "image-search", "color-transfer"
+        "image-compress", "remove-bg", "image-search", "color-transfer", "image-ab-compare"
     }
     if ($Selection -ne "Desktop") { "stock-monitor" }
 )
@@ -171,6 +171,7 @@ try {
         New-Item -ItemType Directory -Force -Path $stageDirectory | Out-Null
         Copy-DirectoryContents -Source $sourceDirectory -Destination $stageDirectory
         if ($packageName -eq "stock-monitor") {
+            Assert-LoomStockLocalArtSource -PackageRoot $stageDirectory -Execution $manifest.metadata.otterExecution
             Set-LoomStockRuntimeEncoding (Join-Path $stageDirectory "runtime")
         }
         if ($executionType -eq "framework_art") {

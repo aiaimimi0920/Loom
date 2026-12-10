@@ -63,14 +63,52 @@ fn materialize_otter_art_inputs(
     Ok(Value::Object(materialized))
 }
 
+fn prepare_otter_art_final_outputs(
+    request: &OtterArtExecuteRequest,
+    tool: &ToolDefinition,
+    result: &Value,
+    shared_images: &SharedImageStoreHandle,
+) -> std::result::Result<BTreeMap<String, OtterArtPortValue>, WorkflowRuntimeError> {
+    let outputs = otter_art_result_outputs(
+        tool,
+        result,
+        shared_images,
+        request
+            .output_transports
+            .contains(&OtterTransportMode::SharedMemory),
+        request
+            .output_transports
+            .contains(&OtterTransportMode::Websocket),
+    )
+    .map_err(|message| WorkflowRuntimeError::NativeFailed {
+        workflow_id: tool.id.clone(),
+        node_id: request.node_id.clone(),
+        message: message.to_owned(),
+    })?;
+    let handles = otter_art_output_resource_handles(&outputs);
+    if !register_otter_art_resource_handles(request, &handles, true) {
+        release_shared_image_handles(shared_images, handles);
+        return Err(WorkflowRuntimeError::Cancelled);
+    }
+    Ok(outputs)
+}
+
 fn otter_art_result_outputs(
     tool: &ToolDefinition,
     result: &Value,
     shared_images: &SharedImageStoreHandle,
     allow_shared_memory: bool,
-) -> BTreeMap<String, OtterArtPortValue> {
+    allow_websocket: bool,
+) -> std::result::Result<BTreeMap<String, OtterArtPortValue>, &'static str> {
     let output_id = otter_art_primary_output_id(tool);
     let mut outputs = BTreeMap::new();
+    // Validate the encoded file before producing any shared-memory handles.
+    // A consumed or misconfigured file cannot fall back to re-encoded pixels.
+    if let Some((name, file)) =
+        otter_art_encoded_file_output(tool, &output_id, result, allow_websocket)?
+    {
+        outputs.insert(name.to_owned(), file);
+    }
     for output in &tool.outputs {
         let Some(id) = output
             .get("name")
@@ -79,7 +117,7 @@ fn otter_art_result_outputs(
         else {
             continue;
         };
-        if let Some(value) = result.get(id) {
+        if let Some(value) = result.get(id).filter(|_| !outputs.contains_key(id)) {
             outputs.insert(
                 id.to_owned(),
                 otter_art_output_value(value, shared_images, allow_shared_memory),
@@ -101,7 +139,77 @@ fn otter_art_result_outputs(
             },
         );
     }
-    outputs
+    Ok(outputs)
+}
+
+fn otter_art_encoded_file_output<'a>(
+    tool: &'a ToolDefinition,
+    primary: &str,
+    result: &Value,
+    allow_websocket: bool,
+) -> std::result::Result<Option<(&'a str, OtterArtPortValue)>, &'static str> {
+    let Some(name) = tool
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.pointer("/capabilities/encodedFileOutput"))
+    else {
+        return Ok(None);
+    };
+    let name = name
+        .as_str()
+        .ok_or("encodedFileOutput must name an image port")?;
+    let mut matching = tool.outputs.iter().filter(|port| {
+        port.get("name")
+            .or_else(|| port.get("id"))
+            .and_then(Value::as_str)
+            == Some(name)
+    });
+    if !matching.next().is_some_and(|port| port["type"] == "image")
+        || matching.next().is_some()
+        || name.is_empty()
+    {
+        return Err("encodedFileOutput must name one declared image port");
+    }
+    if !allow_websocket {
+        return Err("encoded Art file requires the websocket output transport");
+    }
+    let value = result
+        .get(name)
+        .or_else(|| {
+            (name == primary && (result["content"].is_array() || result.is_string()))
+                .then_some(result)
+        })
+        .ok_or("encoded Art file output is missing")?;
+    let url = extract_art_image_data_url(value).ok_or("encoded Art file image is missing")?;
+    let (mime, data) = url
+        .strip_prefix("data:")
+        .and_then(|value| value.split_once(";base64,"))
+        .ok_or("encoded Art file is not a data URL")?;
+    if !matches!(mime, "image/png" | "image/jpeg") {
+        return Err("encoded Art file must use PNG or JPEG");
+    }
+    // Leave room inside the bridge's 64 MiB message limit for the Base64 expansion and envelope.
+    const LIMIT: usize = 32 * 1024 * 1024;
+    if data.is_empty()
+        || data.len() > LIMIT.div_ceil(3) * 4
+        || data.len() % 4 != 0
+        || (data.len() / 4 * 3)
+            .saturating_sub(data.ends_with('=').into())
+            .saturating_sub(data.ends_with("==").into())
+            > LIMIT
+    {
+        return Err("encoded Art file is empty or exceeds the 32 MiB transfer limit");
+    }
+    Ok(Some((
+        name,
+        OtterArtPortValue::InlineResource {
+            mime: mime.to_owned(),
+            data_base64: data.to_owned(),
+            encoded_file: true,
+            width: None,
+            height: None,
+        },
+    )))
 }
 
 fn otter_art_port_resource_handles(value: &OtterArtPortValue) -> BTreeSet<String> {
@@ -182,6 +290,7 @@ fn otter_art_image_value_with(
         OtterArtPortValue::InlineResource {
             mime: mime.to_owned(),
             data_base64: data_base64.to_owned(),
+            encoded_file: false,
             width: dimensions.map(|value| value.0),
             height: dimensions.map(|value| value.1),
         }

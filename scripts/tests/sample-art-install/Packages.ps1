@@ -82,31 +82,13 @@ function New-StockApiFixtureMcpPackage {
 
     $stage = Join-Path $WorkRoot "stock-api-mcp-fixture"
     Expand-Archive -LiteralPath $SourceZip -DestinationPath $stage -Force
-    $serverPath = Join-Path $stage "runtime\stock-api-mcp.ps1"
-    Assert-True (Test-Path -LiteralPath $serverPath -PathType Leaf) "Independent stock-api MCP server is missing: $serverPath"
-
-    $fixtureEntryPath = Join-Path $stage "runtime\stock-api-fixture.ps1"
-    $fixtureEntry = @'
-[CmdletBinding()]
-param([Parameter(Mandatory = $true)][string]$TestBaseUrl)
-
-$ErrorActionPreference = "Stop"
-$uri = [Uri]$TestBaseUrl
-if ($uri.Scheme -ne "http" -or $uri.Host -notin @("127.0.0.1", "::1") -or -not [string]::IsNullOrEmpty($uri.UserInfo) -or -not [string]::IsNullOrEmpty($uri.Query) -or -not [string]::IsNullOrEmpty($uri.Fragment)) {
-    throw "TestBaseUrl must be an unauthenticated loopback HTTP URL"
-}
-$env:LOOM_STOCK_API_TEST_BASE_URL = $TestBaseUrl
-& (Join-Path $PSScriptRoot "stock-api-mcp.ps1")
-exit $LASTEXITCODE
-'@
-    Write-Utf8NoBomFile -Path $fixtureEntryPath -Content ($fixtureEntry + "`n")
-
-    $manifestPath = Join-Path $stage "mcp.server.json"
-    $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath $manifestPath | ConvertFrom-Json
-    Assert-True ([string]$manifest.entry.command -eq "runtime/stock-api-mcp.ps1") "Stock API fixture must preserve the independent MCP entry."
-    $manifest.entry.command = "runtime/stock-api-fixture.ps1"
-    $manifest.entry.args = @("-TestBaseUrl", $TestBaseUrl)
-    Write-Utf8NoBomFile -Path $manifestPath -Content (($manifest | ConvertTo-Json -Depth 40) + "`n")
+    $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $stage "mcp.server.json") | ConvertFrom-Json
+    Assert-True ([string]$manifest.entry.command -ceq "runtime/stock-api-entry.js") "Stock API fixture must exercise the direct JavaScript entry."
+    $serverPath = Join-Path $stage "runtime\stock-api-entry.js"
+    $entrySource = [IO.File]::ReadAllText($serverPath)
+    $fixtureUrl = ConvertTo-Json -InputObject $TestBaseUrl -Compress
+    # Keep launch and Node selection identical to the real package. The entry validates the loopback seam.
+    Write-Utf8NoBomFile -Path $serverPath -Content ("'use strict';`nprocess.env.LOOM_STOCK_API_TEST_BASE_URL = $fixtureUrl;`n" + $entrySource)
     if (Test-Path -LiteralPath $DestinationZip) {
         Remove-Item -LiteralPath $DestinationZip -Force
     }

@@ -6,7 +6,7 @@ struct Input {
     art_id: String,
 }
 
-fn identity(s: &Services<'_>, art: &str) -> LocalResult<(String, String)> {
+pub(super) fn identity(s: &Services<'_>, art: &str) -> LocalResult<(String, String)> {
     let tool = s
         .tools
         .get_tool(art)
@@ -38,8 +38,15 @@ pub(super) fn handle(
     let active = identity(s, &input.art_id)?;
     let time = unix_time_millis();
     // Approval lookup precedes resolver work; installed or visible in the old catalog is not consent.
-    let approval =
-        policy::describe_approval(s.root, actor, &input.art_id, &active.0, &active.1, time)?;
+    let approval = policy::describe_approval(
+        s.root,
+        actor,
+        &input.art_id,
+        &active.0,
+        &active.1,
+        time,
+        guard,
+    )?;
     let grant = Grant {
         protocol_version: PROTOCOL.into(),
         grant_id: "description-validation".into(),
@@ -80,7 +87,7 @@ pub(super) fn handle(
     let _lock = policy::LOCK
         .lock()
         .map_err(|_| fail(503, "local_art_policy_unavailable"))?;
-    if policy::approved_unlocked(s.root, &grant, unix_time_millis())? != approval {
+    if policy::approved_unlocked(s.root, &grant, unix_time_millis(), guard)? != approval {
         return Err(fail(409, "local_art_approval_changed"));
     }
     let current = device_guard(request, actor, s.devices)?;

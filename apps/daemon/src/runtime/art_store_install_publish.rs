@@ -21,7 +21,7 @@ fn install_art_from_store(
         Ok(reports) => {
             for report in &reports {
                 if let Err(message) = sync_registered_workflow_definition(
-                    &report.tool_id,
+                    &report.qualified_id,
                     tool_registry,
                     workflow_store,
                 ) {

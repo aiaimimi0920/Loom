@@ -10,6 +10,7 @@ pub mod image_output;
 pub mod images;
 
 pub const PROTOCOL: &str = "loom.art.local.service.v1";
+pub const ACKNOWLEDGE_PATH: &str = "/v1/art/local/service/acknowledge";
 pub const MAX_REQUEST: usize = 96 * 1024;
 pub const MAX_INPUT: usize = 64 * 1024;
 pub const MAX_OUTPUT: usize = 64 * 1024;
@@ -43,6 +44,27 @@ pub struct Control {
     pub protocol_version: String,
     pub owner: Owner,
     pub grant: Envelope,
+}
+
+/// A checked terminal JSON action result may be released without making the call ID reusable.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Acknowledgement {
+    pub control: Control,
+    pub sequence: u64,
+}
+
+impl Acknowledgement {
+    pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
+        if bytes.len() > MAX_REQUEST {
+            return Err(Error::Limit);
+        }
+        let value: Self = serde_json::from_slice(bytes).map_err(|_| Error::Wire)?;
+        if !sequence_is_valid(value.sequence) {
+            return Err(Error::State);
+        }
+        Ok(value)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +118,10 @@ fn present_output<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Value>, D::Error> {
     Value::deserialize(deserializer).map(Some)
+}
+
+fn sequence_is_valid(sequence: u64) -> bool {
+    (1..=9_007_199_254_740_991).contains(&sequence)
 }
 
 impl Owner {
@@ -163,7 +189,7 @@ impl Reply {
         if &self.owner != expected {
             return Err(Error::Identity);
         }
-        if self.sequence == 0 || self.sequence > 9_007_199_254_740_991 {
+        if !sequence_is_valid(self.sequence) {
             return Err(Error::State);
         }
         match self.status {

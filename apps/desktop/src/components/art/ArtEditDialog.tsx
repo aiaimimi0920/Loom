@@ -2,7 +2,9 @@
 import { Button, Dialog, Disclosure, Field, Input, Notice, Select, Switch } from "@neuro/ui";
 import { useRef } from "react";
 import { useUiText } from "../../i18n/index.ts";
+import { declaresOtterExecution } from "../../services/loomApi/localArtConsent";
 import { ArtEditParameter, ArtEditSecretParameter } from "./ArtEditParameter";
+import { ArtOtterConsent } from "./ArtOtterConsent";
 import type { ArtEditDialogProps } from "./artEditModel";
 import { useArtEditDialogController } from "./useArtEditDialogController";
 
@@ -140,6 +142,15 @@ export function ArtEditDialog(props: ArtEditDialogProps) {
                     <ArtEditSecretParameter key={parameter.id} parameter={parameter} controller={controller} />
                   ))}
                 </div>
+              ) : null}
+
+              {props.baseUrl && declaresOtterExecution(tool.metadata) ? (
+                <ArtOtterConsent
+                  key={`${props.baseUrl}:${management.artId}:${management.installedVersions.find((v) => v.active)?.digest}`}
+                  baseUrl={props.baseUrl}
+                  artId={management.artId}
+                  disabled={busy}
+                />
               ) : null}
 
               {optionalParameters.length ? (

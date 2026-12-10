@@ -41,12 +41,16 @@ try {
     & (Join-Path $scriptRoot "Test-LoomStockMonitorProcess.ps1") -ArtDirectory $artDirectory
 
     $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $artDirectory "manifest.json") | ConvertFrom-Json
-    Assert-Equal "1.6.0" ([string]$manifest.metadata.packageSecurity.version) "Stock Monitor package version must force the multi-view migration."
+    Assert-Equal "1.7.0" ([string]$manifest.metadata.packageSecurity.version) "Stock Monitor package version must include the signed Local Art entry."
+    Assert-LoomStockLocalArtSource -PackageRoot $artDirectory -Execution $manifest.metadata.otterExecution
     Assert-Equal "neuro.official/custom-stock-monitor" ([string]$manifest.metadata.art.qualifiedId) "Stock Monitor qualified Art identity mismatch."
     Assert-Equal "mcp" ([string]$manifest.execution.framework) "Stock Monitor must execute through the MCP framework."
     Assert-Equal "=2.9.0" ([string]$manifest.metadata.mcp.version) "Stock Monitor stock-api wrapper version must be exact."
     Assert-Equal 4 @($manifest.metadata.mcp.calls).Count "Stock Monitor must declare quote, history, order-book, and favorites MCP calls."
-    Assert-True (@($manifest.metadata.mcp.calls | Where-Object { [string]$_.arguments.source -eq "eastmoney" }).Count -eq 3) "Stock Monitor quote, history, and favorites calls must use the bounded eastmoney provider path."
+    $quoteCall = @($manifest.metadata.mcp.calls | Where-Object { [string]$_.id -eq "quote" })[0]
+    $historyCall = @($manifest.metadata.mcp.calls | Where-Object { [string]$_.id -eq "history" })[0]
+    Assert-Equal "tencent" ([string]$quoteCall.arguments.source) "Stock Monitor quote must not rely on the failing Eastmoney endpoint."
+    Assert-Equal "eastmoney" ([string]$historyCall.arguments.source) "Stock Monitor must retain the market-series fallback path."
     $orderBookCall = @($manifest.metadata.mcp.calls | Where-Object { [string]$_.id -eq "orderbook" })[0]
     Assert-Equal "get_order_book" ([string]$orderBookCall.toolName) "Stock Monitor order-book call must target the Xueqiu ten-level tool."
     Assert-Equal "auto" ([string]$orderBookCall.arguments.source) "Stock Monitor order-book call must request the automatic pysnowball/Xueqiu source."
@@ -65,6 +69,7 @@ try {
     Assert-Equal "favorites-summary" ([string]$manifest.metadata.capabilities.surface.views[3].id) "Stock Monitor favorites view is missing."
     $favoritesCall = @($manifest.metadata.mcp.calls | Where-Object { [string]$_.id -eq "favorites" })[0]
     Assert-Equal "get_stocks" ([string]$favoritesCall.toolName) "Favorites summary must use the aggregate stock API."
+    Assert-Equal "tencent" ([string]$favoritesCall.arguments.source) "Favorites must use a single Tencent batch, not a provider fan-out."
     Assert-Equal 4 @($favoritesCall.arguments.codes).Count "Favorites summary must declare a bounded default favorite list."
     Assert-Equal 0 @($manifest.metadata.mcp.surfaceActions.stock_interval_commit.calls).Count "Interval updates must skip remote MCP calls."
     Assert-Equal "history" ([string]$manifest.metadata.mcp.surfaceActions.stock_period_commit.calls[0]) "Period switches must reuse the current quote and request only history."
@@ -87,7 +92,7 @@ try {
     $javascriptVariant = @($manifest.metadata.capabilities.surface.variants | Where-Object { [string]$_.runtime -eq "javascript" })[0]
     $surfaceDescriptor = Get-Content -Raw -Encoding UTF8 -LiteralPath ($surfacePath + ".sources.json") | ConvertFrom-Json
     Assert-Equal 1 ([int]$surfaceDescriptor.schemaVersion) "Stock Monitor JavaScript Surface source descriptor schema mismatch."
-    Assert-Equal 10 @($surfaceDescriptor.sourceFiles).Count "Stock Monitor JavaScript Surface module count mismatch."
+    Assert-Equal 11 @($surfaceDescriptor.sourceFiles).Count "Stock Monitor JavaScript Surface module count mismatch."
     $surfaceSource = Read-JavaScriptSurfaceSource -PackageRoot $artDirectory -Variant $javascriptVariant
     $actualRuntimeModuleNames = @(Get-ChildItem -LiteralPath $runtimeModuleRoot -Filter *.ps1 -File | ForEach-Object { $_.Name } | Sort-Object)
     Assert-Equal ($runtimeModuleNames -join ",") ($actualRuntimeModuleNames -join ",") "Stock Monitor PowerShell runtime module set mismatch."
@@ -180,8 +185,29 @@ try {
     Assert-Equal "closed" ([string]$quote.marketStatus) "Stock Monitor must mark stale trading dates as closed."
     Assert-Equal "2026-08-14" ([string]$quote.lastTradingDate) "Stock Monitor last trading date mismatch."
     Assert-True (-not [string]::IsNullOrWhiteSpace([string]$quote.fetchedAt)) "Stock Monitor formal quote fetch timestamp is missing."
+    Assert-True ([string]::IsNullOrWhiteSpace([string]$quote.observedAt)) "Fetch completion must not manufacture a market observation timestamp."
     Assert-True ($null -ne $quote.PSObject.Properties["stale"]) "Stock Monitor formal quote freshness metadata is missing."
     Assert-True ($null -eq $surfaceAction.result.outputs.PSObject.Properties["trade"]) "Stock Monitor must not return a trading output."
+
+    $largeHistory = New-McpData
+    $largeHistory.mcp.results.history.result.structuredContent.response.klines = @(
+        for ($index = 0; $index -lt 2000; $index++) {
+            [ordered]@{
+                date = ([datetime]"2021-03-01").AddDays($index).ToString("yyyy-MM-dd")
+                open = 24500000.1234; close = 24600000.1234; high = 24800000.1234; low = 24300000.1234
+                volume = 10000000000; source = "0123456789abcdef0123456789abcdef"
+            }
+        }
+    )
+    $local = Invoke-StockRuntime -ArtDirectory $artDirectory -ActionId "stock_refresh" -AttachmentId "local-art" -AuthoritativeState $initialState -FrameworkData $largeHistory
+    $localAction = $local.output.surfaceAction
+    Assert-Equal "ready" ([string]$localAction.patches[0].statePatch.status) "Local Art did not project long history: $($localAction.patches[0].statePatch.error)"
+    $localQuote = $localAction.result.outputs.quote.value
+    $localRows = @($localAction.patches[0].statePatch.history)
+    Assert-True ($localRows.Count -gt 100 -and $localRows.Count -le 400) "Local Art must keep recent chart rows inside its byte budget."
+    Assert-Equal $largeHistory.mcp.results.history.result.structuredContent.response.klines[-1].date $localRows[-1].date "The newest row must survive projection."
+    Assert-True ([Text.Encoding]::UTF8.GetByteCount(($local | ConvertTo-Json -Depth 100 -Compress)) -lt 64KB) "Actual Local Art JSON response exceeds 64 KiB."
+    Assert-True ($null -eq $localQuote.history.PSObject.Properties["rowsIn"] -and $null -eq $localQuote.PSObject.Properties["collectionsIn"]) "Local Art quote must not reference the detached legacy Surface store."
     $refreshBook = $surfaceAction.patches[0].statePatch.orderBook
     Assert-Equal 2 ([int]$refreshBook.levels) "Stock Monitor state must carry the Xueqiu order book depth."
     Assert-True ([double]$refreshBook.bids[0].price -eq 24.98 -and [double]$refreshBook.asks[0].price -eq 24.99) "Stock Monitor order book projection lost its best bid or ask."

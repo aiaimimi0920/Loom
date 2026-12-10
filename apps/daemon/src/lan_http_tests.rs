@@ -12,6 +12,10 @@ fn locale_lan_adapter_only_admits_device_report() {
     assert!(!allowed("GET", "/v1/otter/shortcut-report"));
     assert!(!allowed("POST", "/v1/devices/device-one/shortcut-requests"));
     assert_eq!(body_limit("/v1/otter/shortcut-report"), 16 * 1024);
+    assert!(allowed("POST", "/v1/otter/pin-interaction-report"));
+    assert!(!allowed("GET", "/v1/otter/pin-interaction-report"));
+    assert!(!allowed("PUT", "/api/v1/otter/devices/id/pin-interaction"));
+    assert_eq!(body_limit("/v1/otter/pin-interaction-report"), 8 * 1024);
     assert!(allowed("POST", "/v1/otter/watermark-report"));
     assert!(!allowed("GET", "/v1/otter/watermark-report"));
     assert!(!allowed("GET", "/v1/devices/device-one/watermark"));
@@ -44,6 +48,10 @@ fn local_art_routes_preserve_device_only_exact_scope_and_body_limits() {
         ("/v1/art/local/service/poll-image-output", 96 * 1024),
         ("/v1/art/local/service/poll", 96 * 1024),
         ("/v1/art/local/service/cancel", 96 * 1024),
+        (
+            loom_protocol::local_art::service::ACKNOWLEDGE_PATH,
+            96 * 1024,
+        ),
     ] {
         assert!(allowed("POST", path));
         assert!(!allowed("GET", path));
@@ -71,6 +79,8 @@ fn local_art_routes_preserve_device_only_exact_scope_and_body_limits() {
         "/v1/art/local/prepare-package",
         "/v2/art/local/prepare-package",
         "/v1/art/local/approvals",
+        "/v1/art/local/approvals/preview",
+        "/v1/art/local/approvals/change",
         "/v1/invoke",
         "/v1/art/local/service/admin",
     ] {

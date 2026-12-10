@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
 import { appToastSubscribers, type AppToastEntry } from "../src/components/feedback/AppFeedback";
-import { SettingsAppSwitcher, SettingsNavigationProvider, SettingsSubheaderBar } from "../src/components/settings/SettingsNavigation";
+import { SettingsAppSwitcher, SettingsNavigationProvider, SettingsSearch, SettingsSubheaderBar } from "../src/components/settings/SettingsNavigation";
 import { SettingsPanel } from "../src/components/settings/SettingsPanel";
 import { setLanguage } from "../src/i18n/index";
 import { setNativeDisplayVisible } from "../src/services/displayPolling";
@@ -18,6 +18,7 @@ stored.hook_cache.recycle_bin_max_entries = 23;
 const writes: Array<{ url: string; settings: LoomSettings }> = [];
 let mode: "ok" | "unavailable" | "incomplete" = "ok";
 let reads = 0, paths = 0, shortcutReads = 0;
+const pinReads: string[] = [];
 type DeviceRequest = { requestId: string; receiverGeneration: string; expectedRevision: number };
 const policyWrites: Array<DeviceRequest & { url: string; policy: Policy }> = [];
 const toasts: AppToastEntry[] = [];
@@ -107,6 +108,12 @@ window.fetch = async (input, init) => {
     return reply({ devices, pending: [{ ...shortcutDevices[0], id: "pending", approval: "pending" }], connectedClients: 2 });
   }
   const method = init?.method ?? "GET";
+  if (url === "/c/api/v1/otter/devices/b/pin-interaction" && method === "GET") {
+    pinReads.push(url);
+    return reply({ online: true, receiverGeneration: "2".repeat(32), revision: 1,
+      policy: { doubleClickAction: "minify" }, supportedDoubleClickActions: ["minify"],
+      pendingRequestId: null, lastReceipt: null });
+  }
   const watermarkPath = url.match(/^\/c\/v1\/devices\/([ab])\/watermark(-requests)?$/);
   if (watermarkPath && method === (watermarkPath[2] ? "POST" : "GET")) {
     return watermarkResponse(watermarkPath[1] as DeviceId, init);
@@ -149,7 +156,7 @@ function render(baseUrl: string, connectionState: LoomSnapshot["connectionState"
   const snapshot: LoomSnapshot = { baseUrl, connectionState, tools: [], capabilities: [], workflows: [],
     pythonArts: [], mcpServers: [], hookBridge: null, error: null, health: null, status: null, checkedAt: "",
     settings: { root: "", tea: "", hook: "", talk: "" } };
-  root.render(<LoomUiProvider><SettingsNavigationProvider><SettingsAppSwitcher/><SettingsSubheaderBar/><SettingsPanel snapshot={snapshot}/></SettingsNavigationProvider></LoomUiProvider>);
+  root.render(<LoomUiProvider><SettingsNavigationProvider><SettingsAppSwitcher/><SettingsSearch/><SettingsSubheaderBar/><SettingsPanel snapshot={snapshot}/></SettingsNavigationProvider></LoomUiProvider>);
 }
 const tray = () => document.querySelector<HTMLInputElement>('[data-setting-id="loom-tray"] input');
 const retry = () => document.querySelector<HTMLButtonElement>('[role="alert"] button');
@@ -213,15 +220,38 @@ async function run() {
   render("/c");
   await until(() => !!tray()?.matches(":enabled"), "shortcut test could not load settings");
   includeIneligible = true;
+  requireThat(!tab("Interactions"), "Otter interactions unexpectedly appeared in Loom’s own categories");
   tab("Otter")!.click();
   const targets = () => document.querySelector<HTMLSelectElement>(".settings-otter-target-select");
   await until(() => !!targets()?.querySelector('option[value="b"]'), "shortcut device list did not load");
   requireThat([...targets()!.options].map(({ value }) => value).join(",") === "all,a,b",
     "Otter settings must keep exact paired IDs, not the synthetic Loom Host or unpaired records");
-  tab("Shortcuts")!.click();
   targets()!.value = "b";
   targets()!.dispatchEvent(new Event("change", { bubbles: true }));
+  const pin = () => document.querySelector('[data-setting-id="otter-pin-interaction"]');
+  await until(() => targets()?.value === "b", "Otter target did not change");
+  requireThat(!pin() && pinReads.length === 0, "Otter General mounted or polled pin interactions");
+  tab("Shortcuts")!.click();
+  await until(() => !!document.querySelector('[data-setting-id="otter-shortcuts"]'), "Shortcuts did not open");
+  requireThat(!pin() && pinReads.length === 0, "Shortcuts mounted or polled the separate pin interactions");
+  const search = document.querySelector<HTMLInputElement>(".loom-settings-search input")!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "double-click");
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  const result = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+    .find(option => option.textContent?.includes("Double-click a pin"));
+  await until(() => !!result(), "pin double-click was not indexed for Settings search");
+  requireThat(result()!.textContent!.includes("Interactions"), "Settings search put pin double-click in the wrong category");
+  result()!.click();
+  await until(() => tab("Interactions")?.getAttribute("aria-selected") === "true"
+    && pin() === document.activeElement && !!pin()?.querySelector("select:enabled"),
+  "Settings search did not open and focus the selected Otter device’s interaction row");
+  requireThat(pinReads.length > 0 && !document.querySelector('[data-setting-id="otter-shortcuts"]'),
+    "Interactions failed to load the selected policy separately from Shortcuts");
+  requireThat(!!pin()?.querySelector('option[value="minify"]:enabled') && !!pin()?.querySelector('option[value="close"]:disabled'),
+    "interaction selector did not reflect the selected receiver’s capabilities");
+  tab("Shortcuts")!.click();
   await pause(250);
+  requireThat(!pin(), "pin interactions remained mounted after switching to Shortcuts");
   requireThat(policyWrites.length === 0, "opening or retargeting Settings submitted a saved shortcut to Otter");
   const editCapture = () => document.querySelector<HTMLButtonElement>(".otter-shortcut-cell button");
   await until(() => !!editCapture(), "capture shortcut editor did not appear");
@@ -241,6 +271,7 @@ async function run() {
   tab("General")!.click();
   const displayLanguage = () => document.querySelector<HTMLSelectElement>('[data-setting-id="otter-language"] select');
   await until(() => !!displayLanguage()?.matches(":enabled"), "Otter language selector did not load");
+  requireThat(!pin(), "pin interactions appeared in General after visiting Interactions");
   toasts.length = 0;
   const requestLanguage = () => {
     displayLanguage()!.value = "zh-Hans";

@@ -49,7 +49,7 @@ export function credentialFieldId(credential: Pick<LoomCredentialSummary, "name"
   return `${credential.name}:${credential.scope.frameworkId || "*"}:${credential.scope.artId || "*"}`;
 }
 
-export type AppToastLevel = "error" | "warning" | "info";
+export type AppToastLevel = "error" | "warning" | "info" | "success";
 
 export interface AppToastEntry {
   id: number;

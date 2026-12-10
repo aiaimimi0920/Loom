@@ -75,10 +75,10 @@ impl StdioMcpClient {
         // A package-backed server runs a file the installer extracted, and it runs it with the
         // user's credentials in its environment, so the digests recorded at install are checked
         // here rather than trusted from `servers.json`.
-        crate::package::verify_installed_entry(config)
+        let verified_node = crate::package::verify_stdio_launch(config)
             .map_err(|error| McpError::PackageIntegrity(error.to_string()))?;
         let request_timeout = request_timeout.max(Duration::from_millis(1));
-        let spawn_spec = spawn_command_spec(config);
+        let spawn_spec = spawn_command_spec(config, verified_node.as_deref());
         let mut process_spec = loom_process::ProcessSpec::new(&spawn_spec.program);
         process_spec.args = spawn_spec.args;
         process_spec.env = config.env.clone();

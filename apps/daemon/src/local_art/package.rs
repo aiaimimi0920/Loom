@@ -73,7 +73,7 @@ pub(super) fn fetch(
     {
         return Err(fail(403, "local_art_resource_scope"));
     }
-    let approval = policy::approved(s.root, &grant, unix_time_millis())?;
+    let approval = policy::approved(s.root, &grant, unix_time_millis(), &guard)?;
     let _preparation = s.tasks.enter_preparation()?;
     let loaded = source::resolve(s, &grant)?;
     if loaded.bytes.len() as u64 != grant.source.size

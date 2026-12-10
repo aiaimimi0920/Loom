@@ -283,8 +283,31 @@ fn install_art(
         Ok(bytes) => bytes,
         Err(error) => return invalid_request(format!("decode art package: {error}")),
     };
-    let result = if request.bundled_catalog {
-        let package_sha256 = sha256_bytes(&zip_bytes);
+    install_art_bytes(
+        &zip_bytes,
+        tool_registry,
+        framework_registry,
+        workflow_store,
+        control_plane_root,
+        hook_bridge,
+        request.bundled_catalog,
+        bundled_art_sha256_allowlist,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn install_art_bytes(
+    zip_bytes: &[u8],
+    tool_registry: &ToolRegistry,
+    framework_registry: &FrameworkRegistry,
+    workflow_store: &WorkflowStore,
+    control_plane_root: &Path,
+    hook_bridge: &SharedOtterBridgeRuntime,
+    bundled_catalog: bool,
+    bundled_art_sha256_allowlist: &BTreeSet<String>,
+) -> Result<(u16, String)> {
+    let result = if bundled_catalog {
+        let package_sha256 = sha256_bytes(zip_bytes);
         if !bundled_art_sha256_allowlist.contains(&package_sha256) {
             return structured_error(
                 403,
@@ -295,52 +318,20 @@ fn install_art(
             );
         }
         loom_tool_registry::install::install_bundled_art_from_zip(
-            &zip_bytes,
+            zip_bytes,
             control_plane_root,
             framework_registry,
             tool_registry,
         )
     } else {
         loom_tool_registry::install::install_art_from_zip(
-            &zip_bytes,
+            zip_bytes,
             control_plane_root,
             framework_registry,
             tool_registry,
         )
     };
-    match result {
-        Ok(report) => {
-            if let Err(message) =
-                sync_registered_workflow_definition(&report.tool_id, tool_registry, workflow_store)
-            {
-                return structured_error(
-                    400,
-                    json!({ "code": "workflow_art_install_failed", "message": message }),
-                );
-            }
-            broadcast_tool_capabilities_updated(hook_bridge);
-            Ok((200, serde_json::to_string(&json!({ "report": report }))?))
-        }
-        Err(loom_tool_registry::install::ArtInstallError::FrameworkNotReady {
-            art_id,
-            framework,
-            reason,
-        }) => structured_error(
-            409,
-            json!({
-                "code": "framework_not_ready",
-                "message": format!("art `{art_id}` requires framework `{framework}` ({reason}); install the framework first"),
-                "framework": framework,
-            }),
-        ),
-        Err(loom_tool_registry::install::ArtInstallError::InvalidArtId(id)) => {
-            invalid_request(format!("invalid art id `{id}`"))
-        }
-        Err(error) => structured_error(
-            400,
-            json!({ "code": "art_install_failed", "message": error.to_string() }),
-        ),
-    }
+    finish_art_install(result, tool_registry, workflow_store, hook_bridge)
 }
 
 fn rollback_art(

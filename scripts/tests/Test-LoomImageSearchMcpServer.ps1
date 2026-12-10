@@ -146,20 +146,22 @@ try {
             results = @(
                 @{
                     title = "Loom first"
-                    source = "https://example.test/source/1"
+                    url = "https://example.test/source/1"
+                    source = "example.test"
                     thumbnail = @{ src = "https://cdn.example.test/thumb-1.jpg" }
                     properties = @{ url = "https://cdn.example.test/image-1.png"; width = 640; height = 480 }
                 },
                 @{
                     title = "Loom second"
-                    url = "https://cdn.example.test/image-2.png"
-                    source = "https://example.test/source/2"
+                    url = "https://example.test/source/2"
+                    source = "example.test"
                     thumbnail = @{ src = "https://cdn.example.test/thumb-2.jpg" }
-                    properties = @{}
+                    properties = @{ url = "https://cdn.example.test/image-2.png" }
                 },
                 @{
                     title = "Loom thumbnail fallback"
-                    source = "https://example.test/source/3"
+                    url = "https://example.test/source/3"
+                    source = "example.test"
                     thumbnail = @{ src = "https://cdn.example.test/thumb-3.jpg" }
                     properties = @{}
                 }
@@ -218,6 +220,7 @@ try {
     })
     Assert-True ([string]$initialize.result.protocolVersion -eq "2024-11-05") "MCP initialize protocol version mismatch."
     Assert-True ([string]$initialize.result.serverInfo.name -eq "neuro-image-search-mcp") "MCP server identity mismatch."
+    Assert-True ([string]$initialize.result.serverInfo.version -eq "0.1.1") "Image-search MCP version mismatch."
 
     Write-Utf8JsonLine -Process $mcpProcess -Line '{"jsonrpc":"2.0","method":"notifications/initialized"}'
 
@@ -246,7 +249,7 @@ try {
     Assert-True ([string]$call.result.structuredContent.candidates[0].thumbnailUrl -eq "https://cdn.example.test/thumb-1.jpg") "Thumbnail URL was not preserved."
     Assert-True ([string]$call.result.structuredContent.candidates[0].sourcePageUrl -eq "https://example.test/source/1") "Source page URL was not preserved."
     Assert-True ([int]$call.result.structuredContent.candidates[0].width -eq 640) "Image width was not preserved."
-    Assert-True ([string]$call.result.structuredContent.candidates[1].imageUrl -eq "https://cdn.example.test/image-2.png") "Top-level Brave image URL was not preserved."
+    Assert-True ([string]$call.result.structuredContent.candidates[1].imageUrl -eq "https://cdn.example.test/image-2.png") "Brave properties.url was not preserved as the original image."
     Assert-True ([string]$call.result.structuredContent.candidates[2].imageUrl -eq "https://cdn.example.test/thumb-3.jpg") "Thumbnail-only Brave result was not preserved."
     Assert-True ([string]$call.result.structuredContent.candidates[2].sourcePageUrl -eq "https://example.test/source/3") "Thumbnail-only source page URL was not preserved."
 

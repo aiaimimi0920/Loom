@@ -30,6 +30,7 @@ use crate::{ToolDefinition, ToolRegistry};
 
 mod activation;
 mod binaries;
+mod capability_dependencies;
 mod core;
 pub(crate) mod fs_safety;
 mod integrity;
@@ -37,12 +38,18 @@ mod lockfile;
 mod manifest;
 mod mcp;
 mod package;
+mod preflight;
 mod recursive;
 mod resolve;
+mod staging;
 mod types;
 mod uninstall;
 
 use binaries::*;
+use capability_dependencies::{
+    capability_requirements, declared_capability_dependencies, resolve_capability_dependency_locks,
+    verify_capability_dependency_locks,
+};
 use fs_safety::*;
 use integrity::*;
 use lockfile::*;
@@ -51,13 +58,24 @@ use mcp::*;
 use types::*;
 
 pub use activation::{activate_art_version, list_installed_art_versions, rollback_art_package};
-pub use core::{install_art_from_zip, install_authored_art_from_zip, install_bundled_art_from_zip};
+pub use capability_dependencies::inspect_installed_capability_dependency;
+pub use core::{
+    install_art_from_zip, install_authored_art_from_zip, install_bundled_art_from_zip,
+    install_trusted_asset_library_art, TrustedArtSelection,
+};
 pub use fs_safety::{recover_art_lifecycle, recover_art_uninstall_tombstones};
-pub use integrity::verify_art_package_integrity;
+pub use integrity::{verify_art_package_integrity, verify_trusted_art_dependency};
 pub use manifest::read_manifest_from_zip;
 pub use package::{build_authored_art_package_zip, package_art_to_zip, package_signed_art_to_zip};
+pub use preflight::{
+    plan_asset_library_art_dependencies, plan_trusted_art_dependencies,
+    verify_installed_trusted_mcp_dependency, TrustedArtDependencyPlan,
+};
 pub use recursive::install_art_recursive;
-pub use resolve::{resolve_active_art_package, resolve_installed_art_package};
+pub use resolve::{
+    resolve_active_art_package, resolve_installed_art_package,
+    resolve_trusted_installed_art_package,
+};
 pub use types::{ArtInstallError, ArtInstallReport, ArtInstalledVersion};
 pub use uninstall::uninstall_art_package;
 

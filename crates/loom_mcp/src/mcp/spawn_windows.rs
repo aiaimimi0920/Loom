@@ -2,8 +2,11 @@
 
 use super::*;
 
-pub(super) fn spawn_command_spec(config: &McpServerConfig) -> SpawnCommandSpec {
-    if let Some(spec) = resolve_cross_platform_script_spawn_command(config) {
+pub(super) fn spawn_command_spec(
+    config: &McpServerConfig,
+    verified_node: Option<&Path>,
+) -> SpawnCommandSpec {
+    if let Some(spec) = resolve_cross_platform_script_spawn_command(config, verified_node) {
         return spec;
     }
 
@@ -30,16 +33,14 @@ pub(super) fn spawn_command_spec(config: &McpServerConfig) -> SpawnCommandSpec {
     SpawnCommandSpec::direct(config.command.clone(), config.args.clone())
 }
 
-pub(super) fn resolve_cross_platform_script_spawn_command(
+fn resolve_cross_platform_script_spawn_command(
     config: &McpServerConfig,
+    verified_node: Option<&Path>,
 ) -> Option<SpawnCommandSpec> {
     let command = Path::new(&config.command);
     let extension = command.extension()?.to_str()?;
-    if extension.eq_ignore_ascii_case("js")
-        || extension.eq_ignore_ascii_case("mjs")
-        || extension.eq_ignore_ascii_case("cjs")
-    {
-        let node_program = resolve_bundled_or_system_node(command);
+    if node_runtime::is_javascript_entry(command) {
+        let node_program = node_runtime::program(command, config.package.is_some(), verified_node);
         let mut args = Vec::with_capacity(config.args.len() + 1);
         args.push(command.display().to_string());
         args.extend(config.args.iter().cloned());
@@ -63,59 +64,6 @@ pub(super) fn resolve_cross_platform_script_spawn_command(
         return Some(SpawnCommandSpec::direct(python_program, args));
     }
     None
-}
-
-fn resolve_bundled_or_system_node(script_path: &Path) -> String {
-    resolve_node_for_platform(script_path, cfg!(windows))
-}
-
-fn resolve_node_for_platform(script_path: &Path, windows: bool) -> String {
-    if let Some(parent) = script_path.parent() {
-        let candidates = if windows {
-            vec![parent.join("node").join("node.exe")]
-        } else {
-            vec![
-                parent.join("node").join("bin").join("node"),
-                parent.join("node").join("node"),
-            ]
-        };
-        for candidate in candidates {
-            if candidate.is_file() {
-                return candidate.display().to_string();
-            }
-        }
-    }
-    if windows {
-        "node.exe".to_owned()
-    } else {
-        "node".to_owned()
-    }
-}
-
-#[cfg(test)]
-mod platform_tests {
-    use super::*;
-
-    #[test]
-    fn unix_node_resolution_never_selects_bundled_windows_binary() {
-        let root = std::env::temp_dir().join(format!(
-            "loom-node-platform-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(root.join("node")).unwrap();
-        std::fs::write(root.join("node/node.exe"), b"windows fixture").unwrap();
-        let script = root.join("server.mjs");
-        assert_eq!(resolve_node_for_platform(&script, false), "node");
-        assert_eq!(
-            resolve_node_for_platform(&script, true),
-            root.join("node").join("node.exe").display().to_string()
-        );
-        std::fs::remove_dir_all(root).unwrap();
-    }
 }
 
 #[cfg(windows)]

@@ -26,6 +26,7 @@ export interface CloudPublication extends CloudPackageSelection {
   space?: string;
   summary?: string;
   detail?: string;
+  official?: boolean;
   loomPackage?: CloudLoomPackageMetadata;
 }
 
@@ -92,6 +93,7 @@ export function parseCloudPublicationPage(value: unknown): CloudPublicationPage 
       typeof item.sha256 !== "string" ||
       !/^[0-9a-f]{64}$/.test(item.sha256) ||
       (item.policy !== undefined && typeof item.policy !== "string") ||
+      (item.official !== undefined && typeof item.official !== "boolean") ||
       (item.loomPackage !== undefined && !validLoomPackage(item.loomPackage))
     )
       throw new Error("asset_library_response_invalid");
@@ -122,8 +124,12 @@ export async function fetchCloudArtCatalog(
     .map((publication) => {
       const meta = publication.loomPackage;
       const description = publication.summary || meta?.description || "";
+      // Package metadata is self-declared; the store must approve this exact release.
       const official =
-        meta?.publisherId === "neuro.official" && meta.signed ? true : undefined;
+        publication.official === true &&
+        meta?.publisherId === "neuro.official" &&
+        meta.signed &&
+        meta.qualifiedId === `neuro.official/${meta.packageId}`;
       return {
         id: meta?.packageId || publication.id,
         ...(meta?.qualifiedId ? { qualifiedId: meta.qualifiedId } : {}),

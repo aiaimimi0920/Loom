@@ -387,38 +387,75 @@ fn install_mcp_server_package(
             )
         }
     };
+    install_mcp_server_bytes(
+        &package_bytes,
+        mcp_servers,
+        control_plane_root,
+        store_path,
+        None,
+    )
+}
+
+fn install_mcp_server_bytes(
+    package_bytes: &[u8],
+    mcp_servers: &SharedMcpServerStore,
+    control_plane_root: &Path,
+    store_path: &Path,
+    expected: Option<(&str, &semver::Version)>,
+) -> Result<(u16, String)> {
     // The same store lock covers validation and commit; failure never deletes historical versions of the candidate package.
     let mut guard = mcp_servers
         .lock()
         .map_err(|_| anyhow::anyhow!("lock MCP server store"))?;
+    if let Some((id, _)) = expected {
+        if guard.values().any(|server| {
+            server
+                .package
+                .as_ref()
+                .is_some_and(|package| package.qualified_id == id)
+        }) {
+            return structured_error(409, json!({"code":"mcp_dependency_changed"}));
+        }
+    }
     let mut conflict = false;
     let mut persistence_failed = false;
-    let installed = loom_mcp::package::install_server_package_with_commit(
-        control_plane_root,
-        &package_bytes,
-        |installed| {
-            if let Some(existing) = guard.get(&installed.id) {
-                if existing.package.as_ref().map(|p| &p.qualified_id)
+    let commit = |installed: &mut McpServerConfig| {
+        if let Some(existing) = guard.get(&installed.id) {
+            if expected.is_some()
+                || existing.package.as_ref().map(|p| &p.qualified_id)
                     != installed.package.as_ref().map(|p| &p.qualified_id)
-                {
-                    conflict = true;
-                    return Err(McpPackageError::Integrity(
-                        "MCP server id belongs to another package".into(),
-                    ));
-                }
-                installed.credential_bindings = existing.credential_bindings.clone();
-                installed.enabled = existing.enabled;
+            {
+                conflict = true;
+                return Err(McpPackageError::Integrity(
+                    "MCP server id belongs to another package".into(),
+                ));
             }
-            let mut next = guard.clone();
-            next.insert(installed.id.clone(), installed.clone());
-            persist_mcp_servers_snapshot(store_path, &next).map_err(|error| {
-                persistence_failed = true;
-                McpPackageError::Io(std::io::Error::other(error.to_string()))
-            })?;
-            *guard = next;
-            Ok(())
-        },
-    );
+            installed.credential_bindings = existing.credential_bindings.clone();
+            installed.enabled = existing.enabled;
+        }
+        let mut next = guard.clone();
+        next.insert(installed.id.clone(), installed.clone());
+        persist_mcp_servers_snapshot(store_path, &next).map_err(|error| {
+            persistence_failed = true;
+            McpPackageError::Io(std::io::Error::other(error.to_string()))
+        })?;
+        *guard = next;
+        Ok(())
+    };
+    let installed = match expected {
+        Some((id, version)) => loom_mcp::package::install_trusted_server_dependency(
+            control_plane_root,
+            package_bytes,
+            id,
+            version,
+            commit,
+        ),
+        None => loom_mcp::package::install_server_package_with_commit(
+            control_plane_root,
+            package_bytes,
+            commit,
+        ),
+    };
     let installed = match installed {
         Ok(installed) => installed,
         Err(error) => {

@@ -108,6 +108,42 @@ function Invoke-LoomJson {
     }
 }
 
+function Assert-ArtExecutionFailure {
+    param([string]$Url, [hashtable]$Arguments, [string]$Expected)
+    try {
+        $null = Invoke-LoomJson -Method Post -Url $Url -Body @{ arguments = $Arguments }
+    }
+    catch {
+        Assert-True ($_.Exception.Message.Contains($Expected)) "Unexpected Art execution failure: $($_.Exception.Message)"
+        return
+    }
+    throw "Art execution succeeded instead of rejecting invalid credentials or input."
+}
+
+function Test-BackgroundRemovalCredentialBroker {
+    param([string]$BaseUrl, [hashtable]$Arguments)
+
+    $managementUrl = "$BaseUrl/v1/arts/custom-remove-bg-cloud/management"
+    $management = Invoke-LoomJson -Method Get -Url $managementUrl -Body $null
+    $params = @($management.parameters | Where-Object { $_.id -eq "photoroom_api_key" })
+    if ($params.Count -eq 0) { return $false } # Old sample archives still execute offline.
+    Assert-True ($params.Count -eq 1 -and $params[0].required -and $params[0].secret) "Photoroom must be an Art-scoped secret."
+    $execute = "$BaseUrl/v1/tools/custom-remove-bg-cloud/execute"
+    Assert-ArtExecutionFailure -Url $execute -Arguments $Arguments -Expected "Configure the Photoroom API key"
+    $updated = Invoke-LoomJson -Method Put -Url "$BaseUrl/v1/arts/custom-remove-bg-cloud/settings" -Body @{
+        autoUpdate = $false
+        secretValues = @{ photoroom_api_key = "isolated-smoke-not-a-real-key" }
+    }
+    Assert-True ([bool]$updated.credentialBindings.photoroom_api_key) "The Photoroom credential binding was not persisted."
+    # Fail on the pixel boundary, before any provider I/O. This is possible
+    # only if the installed Art receives the managed credential.
+    Assert-ArtExecutionFailure -Url $execute -Arguments @{
+        inputs = @{ input = "https://example.invalid/never-upload.png" }
+        params = @{}
+    } -Expected "paths and external URLs are not accepted"
+    return $true
+}
+
 function Wait-StockSurfaceAction {
     param(
         [string]$BaseUrl,

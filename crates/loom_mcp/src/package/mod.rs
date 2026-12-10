@@ -30,6 +30,7 @@ mod digest;
 mod error;
 mod install;
 mod model;
+mod node_runtime;
 mod paths;
 mod state;
 mod trust;
@@ -41,7 +42,8 @@ pub use error::*;
 pub use install::*;
 pub use model::*;
 pub use uninstall::*;
-pub use verify::*;
+pub(crate) use verify::verify_stdio_launch;
+pub use verify::{read_active_state, verify_installed_entry, verify_trusted_dependency};
 
 use archive::*;
 use config::*;

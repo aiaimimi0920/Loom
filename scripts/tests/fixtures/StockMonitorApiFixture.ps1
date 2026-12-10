@@ -49,9 +49,9 @@ $listener.Start()
 Write-Utf8NoBom -Path $RequestPath -Value ""
 Write-Utf8NoBom -Path $ReadyPath -Value "ready`n"
 
-$servedApiRequests = 0
+$served = @{}
 try {
-    while ($servedApiRequests -lt 2) {
+    while ($served.Count -lt 3) {
         $context = $listener.GetContext()
         if ($context.Request.Url.AbsolutePath -ne "/proxy") {
             Write-JsonResponse -Context $context -Value @{ error = "not found" } -StatusCode 404
@@ -63,20 +63,19 @@ try {
             "$($context.Request.HttpMethod) $target`n",
             [Text.UTF8Encoding]::new($false)
         )
-        $servedApiRequests++
-        if ($target -match 'push2delay\.eastmoney\.com/api/qt/stock/get\?' -and $target -match 'secid=0(?:%2E|\.)000034') {
-            Write-JsonResponse -Context $context -Value ([ordered]@{
-                rc = 0
-                data = [ordered]@{
-                    f43 = 24.99
-                    f44 = 25.20
-                    f45 = 24.60
-                    f57 = "000034"
-                    f58 = "Digital China"
-                    f60 = 24.89
-                    f170 = 0.4
-                }
-            })
+        if ($target -cmatch '^https://qt\.gtimg\.cn/q=(sz000034(?:,sh600519,hk00700,usAAPL)?)$') {
+            $codes = $Matches[1].Split(",")
+            $rows = foreach ($code in $codes) {
+                $fields = New-Object string[] 35
+                $fields[1] = if ($code -ceq "sz000034") { "Digital China" } else { "Fixture $code" }
+                $fields[3] = "24.99"
+                $fields[4] = "24.89"
+                $fields[33] = "25.20"
+                $fields[34] = "24.60"
+                'v_{0}="{1}"' -f $code, ($fields -join "~")
+            }
+            Write-Response -Context $context -Body ($rows -join ";`n") -ContentType "text/plain"
+            $served[$(if ($codes.Count -eq 1) { "quote" } else { "favorites" })] = $true
         }
         elseif ($target -match 'push2his\.eastmoney\.com/api/qt/stock/kline/get\?' -and $target -match 'secid=0(?:%2E|\.)000034' -and $target -match 'klt=(?:1|101)(?:&|$)') {
             Write-JsonResponse -Context $context -Value ([ordered]@{
@@ -87,6 +86,10 @@ try {
                     "2026-08-14 14:55,24.80,24.99,25.20,24.60,150000"
                 ) }
             })
+            $served["history"] = $true
+        }
+        elseif ($target -match '^https://stock\.xueqiu\.com/v5/stock/realtime/(?:pankou|quotec)\.json\?') {
+            Write-JsonResponse -Context $context -Value @{ error_code = 0; data = $null }
         }
         else {
             throw "Unexpected stock-api target: $target"
