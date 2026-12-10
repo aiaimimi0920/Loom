@@ -6,7 +6,7 @@ import { artPackageIdentity, filterArtStoreEntries, officialFrameworkDisplayName
 import { fetchCloudArtCatalog, type CloudArtEntry } from "../../services/cloudCatalog";
 import { canInstallCloudPackage, installCloudPackage } from "../../services/cloudPackageInstall";
 import type { LoomFramework, LoomToolDefinition } from "../../services/loomApi";
-import { requestAppConfirmation } from "../feedback/AppFeedback";
+import { pushAppToast, requestAppConfirmation } from "../feedback/AppFeedback";
 
 export function ArtStoreCard({
   baseUrl,
@@ -34,7 +34,7 @@ export function ArtStoreCard({
   const [nextAfter, setNextAfter] = useState<string | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [installingPublicationId, setInstallingPublicationId] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const catalogLoadVersion = useRef(0);
   const visibleCatalog = useMemo(
     () => filterArtStoreEntries(catalog, frameworks, selectedFrameworkIds, searchText, officialOnly),
@@ -49,7 +49,7 @@ export function ArtStoreCard({
     async (after = "") => {
       const version = ++catalogLoadVersion.current;
       setCatalogLoading(true);
-      setMessage(null);
+      setErrorMessage(null);
       try {
         const { arts, nextAfter } = await fetchCloudArtCatalog(baseUrl, after, {
           section: "loom",
@@ -61,7 +61,7 @@ export function ArtStoreCard({
         setNextAfter(nextAfter);
       } catch (err) {
         if (version === catalogLoadVersion.current) {
-          setMessage({ ok: false, text: err instanceof Error ? err.message : uiText("art.store.loadFailed") });
+          setErrorMessage(err instanceof Error ? err.message : uiText("art.store.loadFailed"));
         }
       } finally {
         if (version === catalogLoadVersion.current) setCatalogLoading(false);
@@ -90,13 +90,13 @@ export function ArtStoreCard({
     )
       return;
     setInstallingPublicationId(art.publication.id);
-    setMessage(null);
+    setErrorMessage(null);
     try {
       await installCloudPackage(baseUrl, art.publication);
-      setMessage({ ok: true, text: tf("art.store.installedMessage", { name: art.name ?? art.id }) });
+      pushAppToast({ level: "success", text: tf("art.store.installedMessage", { name: art.name ?? art.id }) });
       await onInstalled();
     } catch (err) {
-      setMessage({ ok: false, text: err instanceof Error ? err.message : t("art.store.installFailed") });
+      setErrorMessage(err instanceof Error ? err.message : t("art.store.installFailed"));
     } finally {
       setInstallingPublicationId(null);
     }
@@ -104,22 +104,16 @@ export function ArtStoreCard({
 
   return (
     <section className="content-grid art-store">
-      {message ? (
-        <Notice
-          className="art-store__message"
-          tone={message.ok ? "success" : "danger"}
-          role={message.ok ? "status" : "alert"}
-        >
-          <span>{message.text}</span>
-          {!message.ok ? (
-            <Button compact onClick={() => void loadCatalog()} disabled={catalogLoading} loading={catalogLoading}>
-              {t("art.action.retry")}
-            </Button>
-          ) : null}
+      {errorMessage ? (
+        <Notice className="art-store__message" tone="danger">
+          <span>{errorMessage}</span>
+          <Button compact onClick={() => void loadCatalog()} disabled={catalogLoading} loading={catalogLoading}>
+            {t("art.action.retry")}
+          </Button>
         </Notice>
       ) : null}
       {catalogLoading && catalog.length === 0 ? <Notice role="status">{t("art.common.loading")}</Notice> : null}
-      {!catalogLoading && !message && visibleCatalog.length === 0 ? (
+      {!catalogLoading && !errorMessage && visibleCatalog.length === 0 ? (
         <EmptyState title={t("art.store.empty")} />
       ) : null}
       <div className="mcp-card-grid art-store-grid">

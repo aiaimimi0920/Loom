@@ -13,5 +13,6 @@ mod manifest_authoring;
 mod package;
 mod preflight;
 mod recovery;
+mod uninstall_legacy;
 
 use fixtures::*;

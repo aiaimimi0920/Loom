@@ -46,6 +46,7 @@ fn allowed(method: &str, path: &str) -> bool {
             | "/v1/otter/connections/disconnect"
             | "/v1/otter/locale-report"
             | "/v1/otter/shortcut-report"
+            | crate::otter_pin_interaction::REPORT
             | "/v1/otter/watermark-report"
             | "/v1/device-sessions/challenges"
             | "/v1/device-sessions"
@@ -145,6 +146,8 @@ fn body_limit(path: &str) -> usize {
         16 * 1024
     } else if path == "/v1/otter/shortcut-report" {
         16 * 1024
+    } else if path == crate::otter_pin_interaction::REPORT {
+        crate::otter_pin_interaction::LIMIT
     } else if super::lan_http_wall::matches(path) {
         512 * 1024
     } else if super::lan_http_surface::matches(path) {

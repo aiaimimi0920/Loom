@@ -120,6 +120,7 @@ mod listener_events;
 mod naccount;
 mod otter_canvas;
 mod otter_locale;
+mod otter_pin_interaction;
 mod otter_shortcuts;
 mod otter_watermark;
 mod periodic_maintenance;

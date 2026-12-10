@@ -22,6 +22,7 @@ mod local_art_http {
     include!("local_art_resume_http.rs");
     include!("local_art_resume_joint.rs");
     include!("local_art_package_http.rs");
+    include!("legacy_art_uninstall_http.rs");
     include!("local_art_ports_http.rs");
     include!("local_art_package_joint.rs");
     include!("local_art_live_viewer_http.rs");

@@ -1,5 +1,8 @@
+import "@neuro/ui/styles.css";
+import "../src/styles/foundation.css";
 import { createRoot } from "react-dom/client";
 import { ArtStoreCard } from "../src/components/art/ArtMarketplace";
+import { AppToastViewport } from "../src/components/feedback/AppFeedback";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
 import { setLanguage, uiText } from "../src/i18n";
 
@@ -23,6 +26,7 @@ const installedTools = [{
 }];
 const payloads: unknown[] = [];
 let refreshes = 0;
+let failInstallation = false;
 window.fetch = async (input, init) => {
   const path = new URL(String(input), location.origin).pathname;
   if (path === "/v1/asset-library/catalog") {
@@ -30,6 +34,7 @@ window.fetch = async (input, init) => {
   }
   if (path === "/v1/asset-library/install") {
     payloads.push(JSON.parse(String(init?.body)));
+    if (failInstallation) return Response.json({ code: "fixture_install_failed" }, { status: 400 });
     return Response.json({
       download: { publicationId: approved.id, path: "test.zip", size: approved.size, sha256: approved.sha256 },
       installation: {},
@@ -56,6 +61,7 @@ async function run() {
     <ArtStoreCard baseUrl={location.origin} active frameworks={[]} installedTools={installedTools}
       selectedFrameworkIds={null} searchText="" officialOnly={officialOnly} refreshToken={0}
       onInstalled={() => { ++refreshes; }} />
+    <AppToastViewport />
   </LoomUiProvider>);
   render(false);
   await until(() => document.querySelectorAll(".art-market-entry").length === 3, "Catalog rows did not load");
@@ -75,6 +81,24 @@ async function run() {
   await until(() => refreshes === 1, "Official Art did not install with one click");
   const expected = [{ publicationId: approved.id, kind: "art", sha256: approved.sha256 }];
   if (JSON.stringify(payloads) !== JSON.stringify(expected)) throw Error("Wrong publication or ZIP digest selected");
+  const toastSelector = ".n-toast-stack .n-toast.n-tone-success";
+  await until(() => !!document.querySelector(toastSelector), "Installation success did not appear in the global Toast");
+  const toast = document.querySelector<HTMLButtonElement>(toastSelector)!;
+  const stack = toast.parentElement!;
+  const { top, right } = stack.getBoundingClientRect();
+  if (getComputedStyle(stack).position !== "fixed" || top !== 58 || window.innerWidth - right !== 16) {
+    throw Error(`Toast is not anchored in the upper-right below the title bar: ${top}, ${right}`);
+  }
+  if (!toast.textContent?.includes(approved.title) || document.querySelector(".art-store__message")) {
+    throw Error("Success must name the installed Art and not render an inline banner");
+  }
+  toast.click();
+  await until(() => !document.querySelector(toastSelector), "Success Toast could not be dismissed");
+
+  failInstallation = true;
+  install.click();
+  await until(() => !!document.querySelector(".art-store__message[role=alert] button"), "Installation error lost its inline retry");
+  if (refreshes !== 1 || document.querySelector(toastSelector)) throw Error("Failed install reported success");
 }
 
 function finish(result: string) { void network("/result", { method: "POST", body: result }); }

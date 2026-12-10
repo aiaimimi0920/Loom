@@ -280,19 +280,23 @@ pub fn recover_art_uninstall_tombstones(control_plane_root: &Path) -> Result<(),
     if !is_directory_without_links(&arts_root)? {
         return Ok(());
     }
+    let registry = ToolRegistry::new(control_plane_root.join("tools"));
     let mut parents = Vec::new();
     for entry in std::fs::read_dir(&arts_root)? {
         let path = entry?.path();
-        if is_directory_without_links(&path)?
-            && path
-                .file_name()
-                .and_then(OsStr::to_str)
-                .is_some_and(loom_protocol::is_safe_publisher_id)
+        if !is_directory_without_links(&path)?
+            || uninstall::recover_legacy_art_uninstall_tombstone(&path, &registry)?
+        {
+            continue;
+        }
+        if path
+            .file_name()
+            .and_then(OsStr::to_str)
+            .is_some_and(loom_protocol::is_safe_publisher_id)
         {
             parents.push(path);
         }
     }
-    let registry = ToolRegistry::new(control_plane_root.join("tools"));
     for parent in parents {
         for entry in std::fs::read_dir(&parent)? {
             let tombstone = entry?.path();

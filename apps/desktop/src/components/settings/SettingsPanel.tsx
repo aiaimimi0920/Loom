@@ -8,6 +8,7 @@ import { AboutPanel } from "./AboutPanel";
 import { ConnectionModeSettingsPanel } from "./ConnectionModeSettingsPanel";
 import { LoomSettingsSections } from "./LoomSettingsSections";
 import { OtterGeneralSettingsPanel } from "./OtterGeneralSettingsPanel";
+import { OtterPinInteraction } from "./OtterPinInteraction";
 import { OtterShortcutSettings } from "./OtterShortcutSettings";
 import { OTTER_UNIFIED_SHORTCUTS, parseChordFromKeyString } from "./otterShortcutCatalog";
 import { NetworkSettingsPanel, OtterCacheSettingsPanel } from "./SettingsPanels";
@@ -93,6 +94,7 @@ export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
   }, [navigation?.target]);
 
   const activeCategory: SettingsSectionId = openSettingsSection ?? "general";
+  const pinTargetId = otterTargetState.devices.find((device) => device.id === otterTargetState.otterTarget)?.id ?? null;
   const isStackedMcpCards = activeSettingsApp === "loom" && activeCategory === "mcp";
   const contentClassName = isStackedMcpCards
     ? "settings-workspace__content settings-workspace__content--flat"
@@ -135,6 +137,11 @@ export function SettingsPanel({ snapshot }: { snapshot: LoomSnapshot }) {
               <OtterGeneralSettingsPanel targetState={otterTargetState} baseUrl={snapshot.baseUrl} online={online} />
             ) : activeCategory === "shortcuts" ? (
               <OtterShortcutSettings controller={controller} targetState={otterTargetState} />
+            ) : activeCategory === "interactions" ? (
+              <OtterPinInteraction
+                key={JSON.stringify([snapshot.baseUrl, pinTargetId, online])}
+                baseUrl={snapshot.baseUrl} online={online} deviceId={pinTargetId}
+              />
             ) : activeCategory === "cache" ? (
               <OtterCacheSettingsPanel
                 settings={draft.hook_cache}

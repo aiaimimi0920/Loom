@@ -1,7 +1,7 @@
 use super::*;
 use staging::{stage_art, StagedArt};
 
-static ART_PACKAGE_COMMIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(super) static ART_PACKAGE_COMMIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub struct TrustedArtSelection<'a> {
     pub qualified_id: &'a str,

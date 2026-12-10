@@ -57,3 +57,62 @@ fn otter_shortcut_http_two_devices_exact_target_readback_and_revocation() {
     assert_eq!(poll(&token, &input).0, 401);
     assert_ne!(submit(&intent).0, 200);
 }
+
+#[test]
+fn otter_pin_interaction_http_admin_and_device_round_trip() {
+    let f = Fixture::new();
+    let (id, token) = wall_http::pair(f.port, "Pin interaction target");
+    let (other, other_token) = wall_http::pair(f.port, "Pin interaction bystander");
+    let path = format!("/api/v1/otter/devices/{id}/pin-interaction");
+    let report = "/v1/otter/pin-interaction-report";
+    let poll = |token, body| wall_http::device(f.port, token, "POST", report, Some(body));
+    let read = || wall_http::admin(f.port, "GET", &path, None);
+    let mut r = json!({"protocol":"neuro.otter.pin-interaction.v1","receiverId":"receiver",
+        "revision":0,"policy":{"doubleClickAction":"minify"},
+        "supportedDoubleClickActions":["minify","copy-and-close","close","toggle-actual-size","none"]});
+    assert_eq!(read().1["online"], false);
+    assert_eq!(
+        wall_http::admin(f.port, "POST", report, Some(r.clone())).0,
+        403
+    );
+    assert_eq!(wall_http::device(f.port, &token, "GET", &path, None).0, 403);
+    let (status, first) = poll(&token, r.clone());
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["deviceId"], id);
+    assert_eq!(first["protocol"], r["protocol"]);
+    let intent = json!({"expectedRevision":0,"policy":{"doubleClickAction":"copy-and-close"}});
+    let stale = format!("{path}?receiverGeneration={}", "0".repeat(32));
+    assert_eq!(
+        wall_http::admin(f.port, "PUT", &stale, Some(intent.clone())).0,
+        409
+    );
+    let fenced = format!(
+        "{path}?receiverGeneration={}",
+        first["receiverGeneration"].as_str().unwrap()
+    );
+    let (status, queued) = wall_http::admin(f.port, "PUT", &fenced, Some(intent));
+    assert_eq!(status, 202, "{queued}");
+    let (status, second) = poll(&other_token, r.clone());
+    assert_eq!(status, 200, "{second}");
+    assert_eq!(second["deviceId"], other);
+    assert!(second["request"].is_null());
+    r["receiverGeneration"] = first["receiverGeneration"].clone();
+    assert_eq!(poll(&other_token, r.clone()).0, 409);
+    let request = poll(&token, r.clone()).1["request"].clone();
+    assert_eq!(request["requestId"], queued["pendingRequestId"]);
+    assert_eq!(request["receiverGeneration"], first["receiverGeneration"]);
+    assert_eq!(request["validForMs"], 10000);
+    r["result"] = json!({"requestId":request["requestId"],"status":"applied","code":"ok","appliedRevision":1});
+    r["revision"] = json!(1);
+    r["policy"] = request["policy"].clone();
+    let (status, settled) = poll(&token, r.clone());
+    assert_eq!(status, 200, "{settled}");
+    assert!(settled["request"].is_null());
+    let view = read().1;
+    assert_eq!(view["lastReceipt"], r["result"]);
+    assert_eq!(view["policy"], r["policy"]);
+    assert_eq!(view["revision"], 1);
+    f.devices.lock().unwrap().revoke_device_sessions(&id);
+    assert_eq!(poll(&token, r).0, 401);
+    assert_eq!(read().1["online"], false);
+}

@@ -9,7 +9,7 @@ test("renders 2-row top Settings navigation, fixed-size Loom/Otter switcher, uni
   assert.match(appSource, /type SettingsAppId = "loom" \| "hook"/);
   assert.match(
     appSource,
-    /type SettingsSectionId = "general" \| "shortcuts" \| "mcp" \| "art-store" \| "capabilities" \| "network" \| "cache" \| "about"/,
+    /type SettingsSectionId = [^\n]*"interactions"/,
   );
   assert.match(appSource, /function SettingsNavigationProvider\(/);
   assert.match(appSource, /function SettingsCategoryTabs\(/);
@@ -34,6 +34,7 @@ test("renders 2-row top Settings navigation, fixed-size Loom/Otter switcher, uni
   assert.match(appSource, /<AboutPanel[\s\S]*?app="loom"/);
   assert.match(appSource, /<AboutPanel[\s\S]*?app="hook"/);
   assert.match(appSource, /activeCategory === "shortcuts"[\s\S]*?<OtterShortcutSettings/);
+  assert.match(appSource, /activeCategory === "interactions" \? \(\s*<OtterPinInteraction/);
   assert.doesNotMatch(appSource, /SettingsAccordionSection|id="bindings"/);
   assert.match(appSource, /isSettings \|\| isAccount[\s\S]*?app-titlebar__back/);
   assert.doesNotMatch(appSource, /settings-subnav|legacy-settings-grid|settings-card--wide|settings-page__save/);

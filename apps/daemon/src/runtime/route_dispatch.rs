@@ -238,6 +238,7 @@ fn route(
     for handle in [
         otter_locale::handle,
         otter_shortcuts::handle,
+        otter_pin_interaction::handle,
         otter_watermark::handle,
     ] {
         if let Some(response) = handle(

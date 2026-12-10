@@ -4,7 +4,7 @@ import { type ReactNode } from "react";
 import { uiText, useUiText } from "../../i18n/index.ts";
 
 export type SettingsAppId = "loom" | "hook";
-export type SettingsSectionId = "general" | "shortcuts" | "mcp" | "art-store" | "capabilities" | "network" | "cache" | "about" | "ai";
+export type SettingsSectionId = "general" | "shortcuts" | "mcp" | "art-store" | "capabilities" | "network" | "cache" | "about" | "ai" | "interactions";
 export type SettingsSectionIconKind = SettingsSectionId | "system" | "connection" | "cloud" | "account";
 
 export interface ApplicationDiagnosticsInfo {
