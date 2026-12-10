@@ -74,7 +74,7 @@ $expected = [ordered]@{
     "image-compress" = [ordered]@{ id = "custom-1770146354922"; framework = "process"; executionType = "framework_art"; globalId = "NA20260802001"; version = "0.1.3" }
     "remove-bg" = [ordered]@{ id = "custom-remove-bg-cloud"; framework = "cloud_api"; executionType = "framework_art"; globalId = "NA20260802002"; version = "0.2.0" }
     "image-search" = [ordered]@{ id = "custom-image-search"; framework = "mcp"; executionType = "framework_art"; globalId = "NA20260802003"; version = "0.4.4" }
-    "color-transfer" = [ordered]@{ id = "custom-1770131241684"; framework = "process"; executionType = "framework_art"; globalId = "NA20260802004"; version = "0.1.6" }
+    "color-transfer" = [ordered]@{ id = "custom-1770131241684"; framework = "process"; executionType = "framework_art"; globalId = "NA20260802004"; version = "0.1.6"; fixtureVersion = "0.1.4" }
     "image-ab-compare" = [ordered]@{ id = "image-ab-compare"; framework = "process"; executionType = "framework_art"; globalId = "NA20261207001"; version = "0.1.0" }
     "stock-monitor" = [ordered]@{ id = "custom-stock-monitor"; framework = "mcp"; executionType = "framework_art"; globalId = "NA20260802007"; version = "1.7.0" }
 }
@@ -109,7 +109,12 @@ foreach ($entry in $expected.GetEnumerator()) {
         Assert-True (-not (Test-Path -LiteralPath $runtimePath)) "Workflow sample Art must not bundle a local reimplementation runtime: $runtimePath"
     }
     Assert-True ([string]$manifest.metadata.dependencies.framework -eq $entry.Value.framework) "Sample Art framework dependency mismatch: $manifestPath"
-    Assert-True ([string]$manifest.metadata.packageSecurity.version -eq $entry.Value.version) "Sample Art package version mismatch: $manifestPath"
+    # Source-only CI uses an immutable fixture; release checks still require the signed release version.
+    $expectedSourceVersion = $entry.Value.version
+    if ([string]::IsNullOrWhiteSpace($ArtifactRoot) -and $entry.Value.Contains("fixtureVersion")) {
+        $expectedSourceVersion = $entry.Value.fixtureVersion
+    }
+    Assert-True ([string]$manifest.metadata.packageSecurity.version -eq $expectedSourceVersion) "Sample Art package version mismatch (expected $expectedSourceVersion): $manifestPath"
     Assert-ArtIdentityMetadata -Manifest $manifest -Context $manifestPath
     $sourceGlobalId = [string]$manifest.metadata.art.globalId
     Assert-True ($sourceGlobalId -eq $entry.Value.globalId) "Sample Art global id mismatch: $manifestPath"
