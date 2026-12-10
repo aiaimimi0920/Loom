@@ -7,21 +7,25 @@ import { connect } from "node:net";
 import { isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
+import {
+  modelReceipt, recommendedModelFile, runtimeReceipt, verifiedDownloadReceipt,
+} from "./ai_model_acceptance_receipt.mjs";
 
 const [daemonBinary, temporaryRoot, verifiedStage] = process.argv.slice(2);
 assert(process.platform === "win32" && process.arch === "x64", "requires Windows x64");
 assert(daemonBinary && temporaryRoot && isAbsolute(daemonBinary) && /^C:[/\\]/i.test(temporaryRoot),
-  "usage: node ai_model_acceptance.mjs <daemon> <disposable C: directory>");
+  "usage: node ai_model_acceptance.mjs <daemon> <disposable C: directory> [verified stage]");
+const verifiedDownloads = verifiedStage
+  ? verifiedDownloadReceipt(JSON.parse(await readFile(join(verifiedStage, "receipt.json"), "utf8")))
+  : null;
 const stage = await mkdtemp(join(temporaryRoot, "loom-ai-acceptance-"));
 const binary = join(stage, "loom-daemon.exe");
 const control = join(stage, "control");
-if (verifiedStage) {
-  const verified = JSON.parse(await readFile(join(verifiedStage, "receipt.json"), "utf8"));
-  assert.equal(verified.runtime?.state, "completed");
-  assert.equal(verified.model?.state, "completed");
+if (verifiedDownloads) {
   await mkdir(join(control, "models"), { recursive: true });
   await cp(join(verifiedStage, "control", "runtimes"), join(control, "runtimes"), { recursive: true });
-  await copyFile(join(verifiedStage, "control", "models", verified.model.file), join(control, "models", verified.model.file));
+  await copyFile(join(verifiedStage, "control", "models", recommendedModelFile),
+    join(control, "models", recommendedModelFile));
 }
 const token = randomUUID();
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(LOOM_|OTTER_|NEURO_)/i.test(key)));
@@ -49,13 +53,12 @@ try {
   const base = await ready.promise.finally(() => clearTimeout(timeout));
   const api = async (method, path, body) => {
     const response = await fetch(`${base}/v1/ai${path}`, {
-      method, signal: AbortSignal.timeout(65000),
+      method, redirect: "error", signal: AbortSignal.timeout(65000),
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const value = await response.json();
-    assert(response.ok, `${method} ${path}: ${response.status} ${value.error?.message}`);
-    return value;
+    assert(response.ok, `${method} ${path}: HTTP ${response.status}`);
+    return response.json();
   };
   const wait = async (label, check, limit = 15000) => {
     const deadline = Date.now() + limit;
@@ -67,31 +70,31 @@ try {
     throw Error(`${label} timed out`);
   };
   const inventory = () => api("GET", "/routing");
-  const install = async (request, progressLog) => {
+  const install = async (request, progressLog, summarize) => {
     const { id } = await api("POST", "/local-models/download", request);
     let last = -1;
     return wait(`download ${request.kind}`, async () => {
       const job = (await inventory()).download;
-      assert.equal(job.id, id);
-      assert.notEqual(job.state, "failed", job.message);
+      assert(job?.id === id && typeof id === "string", "unexpected download job");
+      assert(job.state !== "failed", `${request.kind} download failed`);
       const bucket = Math.floor(job.receivedBytes / (100 * 1024 * 1024));
       if (bucket !== last) { last = bucket; progressLog(job.receivedBytes); }
-      return job.state === "completed" && job;
+      return job.state === "completed" && summarize(job);
     }, 8 * 60 * 1000);
   };
-  if (verifiedStage) {
-    const verified = JSON.parse(await readFile(join(verifiedStage, "receipt.json"), "utf8"));
-    Object.assign(receipt, { runtime: verified.runtime, model: verified.model, verifiedStage });
+  if (verifiedDownloads) {
+    Object.assign(receipt, verifiedDownloads);
   } else {
-    receipt.runtime = await install({ kind: "runtime" }, (bytes) => console.log(`runtime: ${bytes} bytes`));
-    receipt.model = await install({ kind: "recommended", id: "qwen25-15b" }, (bytes) => console.log(`model: ${bytes} bytes`));
+    receipt.runtime = await install({ kind: "runtime" }, (bytes) => console.log(`runtime: ${bytes} bytes`), runtimeReceipt);
+    receipt.model = await install({ kind: "recommended", id: "qwen25-15b" },
+      (bytes) => console.log(`model: ${bytes} bytes`), modelReceipt);
   }
   const runtime = join(control, "runtimes", "llama-server", "llama-server.exe");
   assert((await stat(runtime)).isFile());
   const models = join(control, "models");
   const manual = "manual-copy.gguf";
   await mkdir(models, { recursive: true });
-  await copyFile(join(models, receipt.model.file), join(models, manual));
+  await copyFile(join(models, recommendedModelFile), join(models, manual));
   assert((await inventory()).models.some(({ name }) => name === manual));
   const route = (mode, model, idleSeconds = 2) => api("PUT", "/routing", {
     mode, idleSeconds, local: { source: "managed", model },
@@ -116,9 +119,9 @@ try {
   await api("POST", "/runtime/stop", {});
   assert.equal((await inventory()).runtime.state, "stopped");
   receipt.manualStop = true;
-  await route("local", receipt.model.file);
+  await route("local", recommendedModelFile);
   await infer();
-  assert.equal((await route("gateway", receipt.model.file)).runtime.state, "stopped");
+  assert.equal((await route("gateway", recommendedModelFile)).runtime.state, "stopped");
   receipt.gatewayStop = true;
   await route("local", manual, 300);
   await infer();

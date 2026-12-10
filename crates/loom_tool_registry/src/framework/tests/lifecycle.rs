@@ -366,10 +366,10 @@ fn process_readiness_reports_framework_package_detail() {
         .install_with_runtime_fetcher("process", &|_id| Ok(fake_python_runtime_zip()))
         .expect("install process with runtime");
     let ready_detail = status.ready_detail.replace('\\', "/");
-    assert!(status.ready, "status={status:?}");
+    assert!(status.ready, "installed process framework must be ready");
     assert!(
         ready_detail.contains("process test framework"),
-        "status={status:?}"
+        "readiness detail must identify the installed process framework"
     );
     std::fs::remove_dir_all(&root).ok();
 }

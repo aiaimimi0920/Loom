@@ -74,8 +74,16 @@ environment variables remain fallbacks:
 On Windows x64, `apps/daemon/test-support/ai_model_acceptance.mjs` verifies
 downloads and the real daemon/model lifecycle in a disposable directory. Pass
 the daemon executable and the temporary parent directory; optionally pass a
-prior successful acceptance stage to reuse the verified downloads. To exercise
-an installed, unmodified signed translation package, point
+trusted prior acceptance stage to reuse completed downloads. The receipt records
+completion and the pinned model filename, not raw download responses. Only reuse
+a stage you created and trust: the receipt is not an integrity check for the
+copied runtime or model. The receipt contract can be tested without downloading:
+
+```powershell
+node --test apps/daemon/test-support/ai_model_acceptance_receipt.test.mjs
+```
+
+To exercise an installed, unmodified signed translation package, point
 `LOOM_ACCEPTANCE_SIGNED_SOURCE` at its existing control plane,
 `LOOM_ACCEPTANCE_MODEL_STAGE` at the acceptance stage's `control` directory,
 and `LOOM_ACCEPTANCE_TEMP` at a disposable parent directory, then run:
