@@ -33,8 +33,7 @@ fn independent_image_search_server_executes_through_mcp_framework() {
             "results": [
                 {
                     "title": "Loom first",
-                    "url": "https://cdn.example.test/image-1.png",
-                    "source": "https://example.test/source/1",
+                    "url": "https://example.test/source/1",
                     "thumbnail": { "src": "https://cdn.example.test/thumb-1.jpg" },
                     "properties": {
                         "url": "https://cdn.example.test/image-1.png",
@@ -44,8 +43,7 @@ fn independent_image_search_server_executes_through_mcp_framework() {
                 },
                 {
                     "title": "Loom second",
-                    "url": "https://cdn.example.test/image-2.png",
-                    "source": "https://example.test/source/2",
+                    "url": "https://example.test/source/2",
                     "thumbnail": { "src": "https://cdn.example.test/thumb-2.jpg" },
                     "properties": {}
                 }
@@ -75,6 +73,10 @@ fn independent_image_search_server_executes_through_mcp_framework() {
         &fs::read(art_source_dir.join("manifest.json")).expect("read image-search manifest"),
     )
     .expect("parse image-search manifest");
+    let mcp_manifest: Value = serde_json::from_slice(
+        &fs::read(mcp_source_dir.join("mcp.server.json")).expect("read image-search MCP manifest"),
+    )
+    .expect("parse image-search MCP manifest");
     fs::write(
         art_dir.join("manifest.json"),
         serde_json::to_vec(&manifest).expect("serialize staged manifest"),
@@ -88,7 +90,7 @@ fn independent_image_search_server_executes_through_mcp_framework() {
     request.params = json!({
         "query": "loom framework",
         "count": "2",
-        "result_index": 1,
+        "result_candidate_id": "",
         "__exec_manualTrigger": 123,
         "force_update": 456
     });
@@ -100,7 +102,10 @@ fn independent_image_search_server_executes_through_mcp_framework() {
     request.context.mcp_server = Some(FrameworkMcpServer {
         id: "neuro-image-search".to_owned(),
         package_id: "neuro.official/neuro-image-search".to_owned(),
-        version: "0.1.0".to_owned(),
+        version: mcp_manifest["version"]
+            .as_str()
+            .expect("image-search MCP package version")
+            .to_owned(),
         transport: "stdio".to_owned(),
         command: mcp_source_dir
             .join("runtime/image-search-mcp.ps1")
@@ -135,7 +140,11 @@ fn independent_image_search_server_executes_through_mcp_framework() {
     );
     assert_eq!(
         result["structuredContent"]["candidates"][1]["imageUrl"],
-        "https://cdn.example.test/image-2.png"
+        "https://cdn.example.test/thumb-2.jpg"
+    );
+    assert_eq!(
+        result["structuredContent"]["candidates"][1]["sourcePageUrl"],
+        "https://example.test/source/2"
     );
 
     fixture.join().expect("image API fixture thread");
