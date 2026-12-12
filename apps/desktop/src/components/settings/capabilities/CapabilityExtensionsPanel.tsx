@@ -54,7 +54,7 @@ function InstalledCapabilityCard({
 }: {
   plugin: CapabilityPluginRecord;
   diskBytes: number;
-  granted: string[];
+  granted?: string[];
   busy: boolean;
   usesAi: boolean;
   modelBinding?: CapabilityModelBinding | null;
@@ -70,7 +70,7 @@ function InstalledCapabilityCard({
   const activeVersion = activeCapabilityVersion(plugin);
   const shownVersion = activeVersion ?? plugin.versions[plugin.versions.length - 1];
   const isActive = plugin.status === "active";
-  const hasPendingPermissions = plugin.requestedPermissions.some((perm) => !granted.includes(perm));
+  const hasPendingPermissions = granted && plugin.requestedPermissions.some((perm) => !granted.includes(perm));
   const needsAttention =
     plugin.status === "faulted" ||
     plugin.status === "approval_required" ||
@@ -118,13 +118,15 @@ function InstalledCapabilityCard({
         <div className="capability-card__meta">
           {shownVersion?.version ? <code>v{shownVersion.version}</code> : null}
           {diskBytes > 0 ? <span>{formatCapabilityBytes(diskBytes)}</span> : null}
-          {needsAttention ? (
+          {!granted ? (
+            <Badge tone="warning">{t("settings.capabilities.permissionUnknown")}</Badge>
+          ) : needsAttention ? (
             <Badge tone="warning">
               {plugin.status === "faulted" || plugin.runtimeFailures.count > 0
                 ? capabilityStatusLabel.faulted
                 : t("settings.capabilities.permissionPending")}
             </Badge>
-          ) : null}
+          ) : !isActive ? <Badge tone="neutral">{capabilityStatusLabel[plugin.status]}</Badge> : null}
         </div>
         <div className="capability-card__actions">
           <Button compact variant="quiet" disabled={busy} onClick={onOpenSettings}>
@@ -193,17 +195,24 @@ function CatalogCapabilityCard({
   );
 }
 
-export function CapabilityExtensionsPanel({
-  baseUrl,
-  online = true,
-  onConfigureAi,
-}: {
+interface PanelProps {
   baseUrl: string;
   online?: boolean;
   onConfigureAi?: () => void;
-}) {
+}
+
+export function CapabilityExtensionsPanel(props: PanelProps) {
+  const { t } = useUiText();
+  if (props.online === false) return <Notice>{t("settings.capabilities.offline")}</Notice>;
+  // Remount before paint: drafts, reviews and outstanding requests belong to one service.
+  return <CapabilitySession key={props.baseUrl} {...props} />;
+}
+
+function CapabilitySession({ baseUrl, onConfigureAi }: PanelProps) {
   const { t, tf } = useUiText();
-  const controller = useCapabilityExtensionsController(baseUrl, online);
+  const controller = useCapabilityExtensionsController(baseUrl);
+  const { isCurrent, installed, directory, permissions } = controller;
+  const busy = !controller.writable || Boolean(controller.busyPluginId);
   const [tab, setTab] = useState<CapabilityTab>("installed");
   const [editingPluginId, setEditingPluginId] = useState<string | null>(null);
   const [aiInventory, setAiInventory] = useState<AiModelInventory | null>(null);
@@ -213,7 +222,6 @@ export function CapabilityExtensionsPanel({
   useEffect(() => {
     setAiInventory(null);
     setAiStatus(null);
-    if (!online) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
@@ -236,7 +244,7 @@ export function CapabilityExtensionsPanel({
       active = false;
       clearTimeout(timer);
     };
-  }, [baseUrl, online]);
+  }, [baseUrl]);
 
   const modelGroups = useMemo(
     () => buildModelPackageGroups(aiInventory, aiStatus),
@@ -248,15 +256,16 @@ export function CapabilityExtensionsPanel({
       setBindingBusyId(qualifiedId);
       try {
         const nextInv = await saveCapabilityModelBinding(baseUrl, qualifiedId, nextBinding);
+        if (!isCurrent()) return;
         setAiInventory(nextInv);
         pushAppToast({ level: "info", text: t("settings.ai.capability.boundToast") });
       } catch (error) {
-        pushAppToast({ level: "error", text: errorMessage(error) });
+        if (isCurrent()) pushAppToast({ level: "error", text: errorMessage(error) });
       } finally {
         setBindingBusyId(null);
       }
     },
-    [baseUrl, t],
+    [baseUrl, isCurrent, t],
   );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -267,7 +276,7 @@ export function CapabilityExtensionsPanel({
   const grantsByScope = useMemo(
     () =>
       new Map(
-        controller.grants.map((grant) => [
+        controller.grants?.map((grant) => [
           `${grant.qualifiedId}:${grant.packageDigest}`,
           grant.permissions,
         ]),
@@ -291,7 +300,8 @@ export function CapabilityExtensionsPanel({
         <div className="capability-settings__toolbar">
           <TabList className="capability-settings__tabs" label={t("settings.capabilities.sourceTabsAria")}>
             <Tab value="installed">
-              {tf("settings.capabilities.tabInstalledCount", { count: controller.snapshot.plugins.length })}
+              {installed.value ? tf("settings.capabilities.tabInstalledCount", { count: controller.snapshot.plugins.length })
+                : t("settings.capabilities.tabInstalled")}
             </Tab>
             <Tab value="catalog">
               {controller.catalog.packages.length > 0
@@ -314,7 +324,7 @@ export function CapabilityExtensionsPanel({
             <Button
               compact
               variant="primary"
-              disabled={Boolean(controller.busyPluginId)}
+              disabled={busy}
               onClick={() => fileInputRef.current?.click()}
             >
               {t("settings.capabilities.installLocalZip")}
@@ -322,27 +332,28 @@ export function CapabilityExtensionsPanel({
           </div>
         </div>
 
-        {!installedById.has(OFFICIAL_OCR_QUALIFIED_ID) && officialOcr ? (
+        {installed.phase === "ready" && !installedById.has(OFFICIAL_OCR_QUALIFIED_ID) && directory.phase === "ready" ? (
           <OfficialOcrCapabilityCard
             installed={installedById.get(OFFICIAL_OCR_QUALIFIED_ID)}
-            catalogItem={officialOcr}
+            catalogItem={controller.catalogReady ? officialOcr : undefined}
             catalogConfigured={controller.catalog.configured}
-            catalogDiagnostic={controller.catalog.diagnostic}
-            loading={controller.loading}
-            busy={Boolean(controller.busyPluginId)}
+            loading={permissions.phase === "loading"}
+            busy={busy}
             onInstall={(item) => void controller.installFromCatalog(item)}
             onManage={() => setTab("installed")}
           />
         ) : null}
 
-        {controller.loadError ? (
-          <Notice tone="danger">
-            <span>{controller.loadError}</span>
-            <Button compact onClick={() => void controller.refresh()}>
-              {t("settings.capabilities.retry")}
-            </Button>
+        {([
+          [installed, "settings.capabilities.error.loadInstalledFailed"],
+          [permissions, "settings.capabilities.permissionUnknown"],
+          [directory, "settings.capabilities.error.catalogFailed"],
+        ] as const).map(([resource, key]) => resource.phase === "failed" ? (
+          <Notice key={key} tone="danger">
+            <span>{t(key)}</span>
+            <Button compact onClick={() => void resource.retry()}>{t("settings.capabilities.retry")}</Button>
           </Notice>
-        ) : null}
+        ) : null)}
 
         <TabPanel value="installed">
           {controller.snapshot.plugins.length ? (
@@ -357,11 +368,8 @@ export function CapabilityExtensionsPanel({
                     key={plugin.qualifiedId}
                     plugin={plugin}
                     diskBytes={controller.snapshot.diskBytesByPlugin[plugin.qualifiedId] ?? 0}
-                    granted={grantsByScope.get(`${plugin.qualifiedId}:${activeDigest}`) ?? []}
-                    busy={
-                      controller.busyPluginId === plugin.qualifiedId ||
-                      bindingBusyId === plugin.qualifiedId
-                    }
+                    granted={permissions.phase === "ready" ? grantsByScope.get(`${plugin.qualifiedId}:${activeDigest}`) ?? [] : undefined}
+                    busy={busy || bindingBusyId === plugin.qualifiedId}
                     usesAi={usesAi}
                     modelBinding={aiInventory?.settings.capabilityModels?.[plugin.qualifiedId] ?? null}
                     modelGroups={modelGroups}
@@ -375,9 +383,9 @@ export function CapabilityExtensionsPanel({
                 );
               })}
             </div>
-          ) : (
+          ) : installed.phase === "ready" ? (
             <EmptyState compact title={t("settings.capabilities.emptyInstalled")} />
-          )}
+          ) : installed.phase === "loading" ? t("settings.capabilities.ocr.loadingStatus") : null}
         </TabPanel>
 
         <TabPanel value="catalog">
@@ -394,14 +402,14 @@ export function CapabilityExtensionsPanel({
                     key={`${item.entry.qualifiedId}:${item.entry.version}`}
                     item={item}
                     installed={installedById.get(item.entry.qualifiedId)}
-                    busy={controller.busyPluginId === item.entry.qualifiedId}
+                    busy={busy || !controller.catalogReady}
                     usesAi={usesAi}
                     onInstall={() => void controller.installFromCatalog(item)}
                   />
                 );
               })}
             </div>
-          ) : (
+          ) : directory.phase === "ready" ? (
             <EmptyState
               compact
               title={
@@ -410,13 +418,13 @@ export function CapabilityExtensionsPanel({
                   : t("settings.capabilities.emptyCatalogUnconfigured")
               }
             />
-          )}
+          ) : directory.phase === "loading" ? t("settings.capabilities.ocr.loadingStatus") : null}
         </TabPanel>
 
         <CapabilitySettingsEditor
           plugin={editingPlugin}
           baseUrl={baseUrl}
-          disabled={Boolean(controller.busyPluginId)}
+          disabled={busy}
           usesAi={editingUsesAi}
           modelBinding={
             editingPlugin
@@ -443,7 +451,7 @@ export function CapabilityExtensionsPanel({
 
         <CapabilityPermissionDialog
           review={controller.permissionReview}
-          busy={Boolean(controller.busyPluginId)}
+          busy={busy}
           onCancel={() => controller.setPermissionReview(null)}
           onConfirm={() => void controller.confirmPermissionReview()}
         />

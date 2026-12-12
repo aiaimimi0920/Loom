@@ -158,11 +158,15 @@ const deleteJsonViaTauri = async <T>(baseUrl: string, path: string, body?: unkno
   return await invokeJsonViaTauri<T>("delete_loom_daemon_json", { baseUrl, path, ...(body === undefined ? {} : { body }) });
 };
 
-export const getJson = async <T>(baseUrl: string, path: string): Promise<T> => {
+export const getJson = async <T>(baseUrl: string, path: string, signal?: AbortSignal): Promise<T> => {
   if (isTauri()) {
-    return await getJsonViaTauri<T>(baseUrl, path);
+    // Native IPC cannot be interrupted; discard its result if the subscriber left.
+    signal?.throwIfAborted();
+    const result = await getJsonViaTauri<T>(baseUrl, path);
+    signal?.throwIfAborted();
+    return result;
   }
-  return await readJson<T>(baseUrl, path);
+  return await readJson<T>(baseUrl, path, signal);
 };
 
 export async function getLoomDaemonJson<T>(baseUrl: string, path: string): Promise<T> {

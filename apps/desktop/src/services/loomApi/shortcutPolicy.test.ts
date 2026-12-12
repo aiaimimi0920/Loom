@@ -18,6 +18,16 @@ test("policy readback is bounded and preserves unbinding vs default", () => {
   assert.equal(validPolicy({ ...view.policy, bindings: [{ action: "__proto__", chord: null }] }), false);
   assert.equal(recordKey({ key: "Escape", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false }), null);
 });
+test("freeze defaults yield to existing global overrides, not explicit collisions", () => {
+  const action = "capture.freeze";
+  assert.equal(label(effective(view.policy, action)), "Ctrl+Shift+1");
+  const chord = { key: 49, modifiers: 6 };
+  const old = { ...view.policy, bindings: [{ action: "capture.delay" as const, chord }] };
+  assert.ok(validPolicy(old));
+  assert.equal(effective(old, action), null);
+  assert.ok(!validPolicy({ ...old, bindings: [...old.bindings, { action, chord }] }));
+  assert.equal(effective({ ...old, bindings: [{ action, chord: null }] }, action), null);
+});
 test("only exact target generation, request, revision and persisted policy prove success", () => {
   const check = (v: View, expired = false) => observe(v, "gen", 0, view.policy, "abc", expired);
   assert.equal(check(view), "applied");

@@ -1,4 +1,4 @@
-// Complete deduplicated 5-domain Otter shortcut catalog (51 items across capture, sticker, annotate, edit, and Art).
+// Deduplicated Otter shortcut catalog across capture, sticker, annotate, edit, and Art.
 import { uiText } from "../../i18n/index.ts";
 import { type Action, type Chord } from "../../services/loomApi/shortcutPolicy.ts";
 import { ALL_OTTER_SHORTCUT_CONTEXTS, type OtterShortcutContext, type OtterShortcutDisplayItem, type OtterShortcutGestureAction } from "./settingsModel";
@@ -48,8 +48,9 @@ export const OTTER_SHORTCUT_CATEGORIES: readonly { id: OtterShortcutCategoryId; 
 ];
 
 export const OTTER_UNIFIED_SHORTCUTS: readonly OtterCatalogShortcutItem[] = [
-  // 1. Global Capture (9)
+  // 1. Global Capture
   createCatalogItem("capture", "capture", "settings.builtin.capture.region", ["Ctrl+1"], ALL_OTTER_SHORTCUT_CONTEXTS, { sourceId: "capture", policyAction: "capture.region" }),
+  createCatalogItem("freeze-capture", "capture", "settings.builtin.capture.freeze", ["Ctrl+Shift+1"], ALL_OTTER_SHORTCUT_CONTEXTS, { sourceId: "freeze_capture", policyAction: "capture.freeze" }),
   createCatalogItem("live-capture", "capture", "settings.shortcuts.short.liveCapture", ["Ctrl+2"], ALL_OTTER_SHORTCUT_CONTEXTS, { sourceId: "live_capture", policyAction: "capture.live" }),
   createCatalogItem("long-capture", "capture", "settings.shortcuts.item.long-capture.label", ["Ctrl+3"], ALL_OTTER_SHORTCUT_CONTEXTS, { sourceId: "long_capture", policyAction: "capture.scroll" }),
   createCatalogItem("delay-capture", "capture", "settings.shortcuts.short.delayCapture", [], ALL_OTTER_SHORTCUT_CONTEXTS, { sourceId: "delay_capture", policyAction: "capture.delay" }),

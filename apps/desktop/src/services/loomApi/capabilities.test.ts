@@ -8,6 +8,7 @@ import {
   getCapabilityCatalog,
   installCatalogCapability,
   installLocalCapability,
+  listCapabilityGrants,
   listCapabilityPlugins,
   rollbackCapability,
   uninstallCapability,
@@ -79,6 +80,26 @@ test("capability client exposes the complete explicit lifecycle", async (context
     { url: `${pluginPath}/rollback`, method: "POST", body: {} },
     { url: `${pluginPath}/uninstall`, method: "POST", body: {} },
   ]);
+});
+
+test("missing grant evidence is not an empty grant list", async (context) => {
+  const originalFetch = globalThis.fetch;
+  context.after(() => { globalThis.fetch = originalFetch; });
+  for (const grants of [undefined, {}, [null], [{ qualifiedId: "a", packageDigest: "b", permissions: "x" }]]) {
+    globalThis.fetch = async () => jsonResponse({ grants });
+    await assert.rejects(listCapabilityGrants("http://127.0.0.1:46321"));
+  }
+});
+
+test("malformed catalog or plugin records fail only their respective read", async (context) => {
+  const originalFetch = globalThis.fetch;
+  context.after(() => { globalThis.fetch = originalFetch; });
+  const baseUrl = "http://127.0.0.1:46321";
+  for (const item of [null, {}, { compatible: true, entry: { qualifiedId: "neuro.official/ocr" } }]) {
+    globalThis.fetch = async () => jsonResponse({ configured: true, packages: [item], plugins: [item] });
+    await assert.rejects(getCapabilityCatalog(baseUrl));
+    await assert.rejects(listCapabilityPlugins(baseUrl));
+  }
 });
 
 test("capability clients normalize absent list fields", async (context) => {

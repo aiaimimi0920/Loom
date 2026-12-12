@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client";
+import { checkCapabilityReads } from "./capability-reads";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
 import { SettingsNavigationProvider, SettingsSubheaderBar } from "../src/components/settings/SettingsNavigation";
 import { SettingsPanel } from "../src/components/settings/SettingsPanel";
@@ -204,6 +205,7 @@ function setValue(input: HTMLInputElement, value: string) {
 
 async function run() {
   setLanguage("en");
+  await checkCapabilityReads(root, until);
   root.render(
     <LoomUiProvider>
       <SettingsNavigationProvider>

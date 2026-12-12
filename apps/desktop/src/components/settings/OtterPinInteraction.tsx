@@ -1,4 +1,4 @@
-import { Select } from "@neuro/ui";
+import { Select, Switch } from "@neuro/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { useUiText } from "../../i18n/index.ts";
 import { getJson, putJson } from "../../services/loomApi/transport.ts";
@@ -6,16 +6,33 @@ import { pushAppToast } from "../feedback/AppFeedback";
 
 const actions = ["minify", "copy-and-close", "close", "toggle-actual-size", "none"] as const;
 type Action = typeof actions[number];
+type Policy = { doubleClickAction: Action; forceRedaction: boolean };
 type View = {
   online: boolean;
   receiverGeneration: string | null;
   revision: number;
-  policy: { doubleClickAction: Action };
+  policy: Policy;
   supportedDoubleClickActions: Action[];
   pendingRequestId: string | null;
   lastReceipt: { requestId: string; status: string; code: string; appliedRevision?: number } | null;
 };
-type Pending = { id: string; generation: string; deadline: number };
+type Pending = { id: string; generation: string; deadline: number; revision: number; policy: Policy };
+
+// Neither a legacy response nor a partially decoded report means "off".
+function checkedView(view: View): View {
+  if (typeof view.online !== "boolean" || typeof view.policy?.forceRedaction !== "boolean" ||
+      !actions.includes(view.policy.doubleClickAction) || !Array.isArray(view.supportedDoubleClickActions) ||
+      !Number.isSafeInteger(view.revision) || view.revision < 0 ||
+      (view.online && (!view.supportedDoubleClickActions.includes(view.policy.doubleClickAction) ||
+        typeof view.receiverGeneration !== "string" || !/^[0-9a-f]{32}$/i.test(view.receiverGeneration)))) {
+    throw new Error("Invalid Otter pin interaction report");
+  }
+  return view;
+}
+
+function samePolicy(left: Policy, right: Policy) {
+  return left.doubleClickAction === right.doubleClickAction && left.forceRedaction === right.forceRedaction;
+}
 
 export function OtterPinInteraction({ baseUrl, online, deviceId }: {
   baseUrl: string; online: boolean; deviceId: string | null;
@@ -42,7 +59,7 @@ export function OtterPinInteraction({ baseUrl, online, deviceId }: {
       const version = scope.version;
       try {
         if (scope.writing) return;
-        const snapshot = await getJson<View>(baseUrl, path);
+        const snapshot = checkedView(await getJson<View>(baseUrl, path));
         if (scope.disposed || version !== scope.version) return;
         setView(snapshot);
         setMessage((value) => value === "readFailed" ? null : value);
@@ -55,7 +72,8 @@ export function OtterPinInteraction({ baseUrl, online, deviceId }: {
           setMessage("failed");
         } else if (receipt?.requestId === requested.id) {
           pending.current = null;
-          if (receipt.status === "applied" && receipt.appliedRevision === snapshot.revision) {
+          if (receipt.status === "applied" && receipt.code === "ok" && receipt.appliedRevision === snapshot.revision &&
+              snapshot.revision === requested.revision && samePolicy(snapshot.policy, requested.policy)) {
             pushAppToast({ level: "info", text: locale.current("applied") });
           } else {
             setMessage(receipt.status === "expired" ? "expired" : "failed");
@@ -82,27 +100,29 @@ export function OtterPinInteraction({ baseUrl, online, deviceId }: {
     };
   }, [baseUrl, online, path]);
 
-  const submit = async (action: Action) => {
+  const submit = async (policy: Policy) => {
     const scope = current.current;
     if (!scope || !path || !view?.online || !view.receiverGeneration || view.pendingRequestId ||
         pending.current || scope.writing ||
-        view.policy.doubleClickAction === action ||
-        !view.supportedDoubleClickActions.includes(action)) return;
+        samePolicy(view.policy, policy) ||
+        !view.supportedDoubleClickActions.includes(policy.doubleClickAction)) return;
     const generation = view.receiverGeneration;
     scope.writing = true;
     ++scope.version;
     setBusy(true);
     setMessage(null);
     try {
-      const next = await putJson<View>(baseUrl, `${path}?receiverGeneration=${encodeURIComponent(generation)}`, {
+      const next = checkedView(await putJson<View>(baseUrl, `${path}?receiverGeneration=${encodeURIComponent(generation)}`, {
         expectedRevision: view.revision,
-        policy: { doubleClickAction: action },
-      });
+        policy,
+      }));
       if (scope.disposed) return;
-      if (!next.pendingRequestId || next.receiverGeneration !== generation) {
+      if (!next.pendingRequestId || next.receiverGeneration !== generation ||
+          next.revision !== view.revision || !samePolicy(next.policy, view.policy)) {
         throw new Error("Missing pin interaction request for the selected receiver");
       }
-      pending.current = { id: next.pendingRequestId, generation, deadline: performance.now() + 12_000 };
+      pending.current = { id: next.pendingRequestId, generation, deadline: performance.now() + 12_000,
+        revision: view.revision + 1, policy };
       setView(next);
     } catch {
       if (!scope.disposed) setMessage("failed");
@@ -118,7 +138,8 @@ export function OtterPinInteraction({ baseUrl, online, deviceId }: {
   const status = waiting ? label("pending")
     : loading ? t("common.loading")
     : !action ? label(deviceId === null ? "selectDevice" : "connect") : null;
-  return (
+  const disabled = !online || !view?.online || waiting;
+  return (<>
     <div className="settings-network-row" data-setting-id="otter-pin-interaction" tabIndex={-1}>
       <div className="settings-network-row__label">
         <label htmlFor={controlId}><strong>{label("action")}</strong></label>
@@ -133,10 +154,10 @@ export function OtterPinInteraction({ baseUrl, online, deviceId }: {
         className="settings-network-row__control"
         aria-describedby={hintId}
         value={action}
-        disabled={!online || !view?.online || waiting}
+        disabled={disabled}
         onChange={(event) => {
           const value = actions.find((option) => option === event.target.value);
-          if (value) void submit(value);
+          if (value && view) void submit({ doubleClickAction: value, forceRedaction: view.policy.forceRedaction });
         }}
       >
         {!action && <option value="" disabled>—</option>}
@@ -147,5 +168,21 @@ export function OtterPinInteraction({ baseUrl, online, deviceId }: {
         ))}
       </Select>
     </div>
-  );
+    <div className="settings-network-row" data-setting-id="otter-force-redaction" tabIndex={-1}>
+      <div className="settings-network-row__label">
+        <strong>{label("forceRedaction")}</strong>
+        <span id={`${hintId}-privacy`}>{status ?? label("forceRedactionDetail")}</span>
+      </div>
+      <Switch
+        className="settings-general-toggle"
+        aria-label={label("forceRedaction")}
+        aria-describedby={message ? hintId : `${hintId}-privacy`}
+        checked={view?.online === true && view.policy.forceRedaction}
+        disabled={disabled}
+        onChange={(event) => {
+          if (view) void submit({ doubleClickAction: view.policy.doubleClickAction, forceRedaction: event.target.checked });
+        }}
+      />
+    </div>
+  </>);
 }

@@ -15,15 +15,14 @@ Push-Location -LiteralPath $repoRoot
 try {
     $pythonCmd = if (Get-Command python -ErrorAction SilentlyContinue) { "python" } else { "python3" }
     $forceFlag = if ($Full) { "true" } else { "false" }
-    $tmpDir = Join-Path $repoRoot ".tmp"
-    New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
-    $tierJsonPath = Join-Path $tmpDir "ci-test-tier.json"
-    $selection = if ($GitRange) { @("--git-range", $GitRange) } else { @("--local-diff") }
-    & $pythonCmd .\scripts\ci_test_tier.py @selection --force-full $forceFlag --output-file $tierJsonPath
+    # A single string splats into characters; keep the one-flag default an array too.
+    [string[]]$selection = if ($GitRange) { @("--git-range", $GitRange) } else { @("--local-diff") }
+    # Keep a concurrent DryRun from replacing the selection between classification and execution.
+    $selectionJson = & $pythonCmd .\scripts\ci_test_tier.py @selection --force-full $forceFlag --output-file -
     if ($LASTEXITCODE -ne 0) {
         throw "ci_test_tier.py failed with exit code $LASTEXITCODE"
     }
-    $plan = Get-Content -Raw -Encoding UTF8 -LiteralPath $tierJsonPath | ConvertFrom-Json
+    $plan = $selectionJson | ConvertFrom-Json
     Write-Host ("Selected Loom test tier: {0} ({1})" -f $plan.tier, $plan.reason)
 
     if ($DryRun) {
@@ -38,7 +37,8 @@ try {
 
     if ([bool]$plan.run_rust_workspace) {
         if ($plan.tier -eq "slim" -and -not [string]::IsNullOrWhiteSpace([string]$plan.filter)) {
-            & cargo nextest run --locked --workspace --config-file .config/nextest.toml --no-tests=fail -E ([string]$plan.filter)
+            $packages = @($plan.slim_packages)
+            & $pythonCmd .\scripts\ci_run_slim.py --local ([string]$plan.filter) @packages
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         }
         else {

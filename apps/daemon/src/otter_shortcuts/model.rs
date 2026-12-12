@@ -51,6 +51,9 @@ const GLOBAL: &[(&str, u8)] = &[
     ("capture.delay", 0),
     ("pin.restore-input", 0),
     ("shortcuts.toggle", 0),
+    // The implicit Ctrl+Shift+1 yields to any explicit global override.
+    // Explicit freeze bindings still use normal global conflict validation.
+    ("capture.freeze", 0),
 ];
 const CANVAS: &[(&str, u8)] = &[
     ("tool.pan", b'V'),

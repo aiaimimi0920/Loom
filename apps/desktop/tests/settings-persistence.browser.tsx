@@ -111,7 +111,7 @@ window.fetch = async (input, init) => {
   if (url === "/c/api/v1/otter/devices/b/pin-interaction" && method === "GET") {
     pinReads.push(url);
     return reply({ online: true, receiverGeneration: "2".repeat(32), revision: 1,
-      policy: { doubleClickAction: "minify" }, supportedDoubleClickActions: ["minify"],
+      policy: { doubleClickAction: "minify", forceRedaction: true }, supportedDoubleClickActions: ["minify"],
       pendingRequestId: null, lastReceipt: null });
   }
   const watermarkPath = url.match(/^\/c\/v1\/devices\/([ab])\/watermark(-requests)?$/);
@@ -249,6 +249,8 @@ async function run() {
     "Interactions failed to load the selected policy separately from Shortcuts");
   requireThat(!!pin()?.querySelector('option[value="minify"]:enabled') && !!pin()?.querySelector('option[value="close"]:disabled'),
     "interaction selector did not reflect the selected receiver’s capabilities");
+  requireThat(!!document.querySelector('[data-setting-id="otter-force-redaction"] input:checked:enabled'),
+    "interaction page did not show the selected device’s redaction policy");
   tab("Shortcuts")!.click();
   await pause(250);
   requireThat(!pin(), "pin interactions remained mounted after switching to Shortcuts");
@@ -268,6 +270,21 @@ async function run() {
   requireThat(policyWrites.length === 1 && forDeviceB(submitted)
     && submitted.policy.bindings.some(({ action, chord }) => action === "capture.region" && chord?.key === 119 && chord.modifiers === 2),
     "explicit shortcut edit did not submit exactly one request to the selected device");
+  const freeze = [...document.querySelectorAll<HTMLElement>(".otter-shortcut-cell")]
+    .find(cell => cell.textContent?.includes("Freeze screen and select region"))?.querySelector("button");
+  requireThat(!!freeze && !!freeze.textContent?.includes("Shift"), "freeze shortcut was not editable");
+  freeze!.click();
+  await until(() => !!capture(), "freeze shortcut editor did not open");
+  capture()!.dispatchEvent(new KeyboardEvent("keydown", {
+    key: "F7", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true,
+  }));
+  await until(() => !!apply()?.matches(":enabled"), "valid freeze shortcut could not be applied");
+  apply()!.click();
+  await until(() => policyWrites.length > 1, "freeze binding did not reach Otter");
+  const frozen = policyWrites[1];
+  requireThat(policyWrites.length === 2 && forDeviceB(frozen) && frozen.requestId !== submitted.requestId
+    && frozen.policy.bindings.some(({ action, chord }) => action === "capture.freeze" && chord?.key === 118 && chord.modifiers === 6),
+    "freeze edit did not submit exactly one independent binding to the selected device");
   tab("General")!.click();
   const displayLanguage = () => document.querySelector<HTMLSelectElement>('[data-setting-id="otter-language"] select');
   await until(() => !!displayLanguage()?.matches(":enabled"), "Otter language selector did not load");
@@ -296,9 +313,10 @@ async function run() {
   dnd.value = "off";
   dnd.dispatchEvent(new Event("change", { bubbles: true }));
   await until(() => toasts.length > 0, "conflicting fullscreen policy had no feedback");
-  requireThat(policyWrites.length === 2 && forDeviceB(policyWrites[1])
-    && policyWrites[1].requestId !== submitted.requestId && policyWrites[1].policy.fullscreen.enabled === false
-    && policyWrites[1].policy.fullscreen.scope === "games_only" && toasts[0].level === "warning" && dnd.value === "games",
+  requireThat(policyWrites.length === 3 && forDeviceB(policyWrites[2])
+    && policyWrites[2].requestId !== submitted.requestId && policyWrites[2].requestId !== frozen.requestId
+    && policyWrites[2].policy.fullscreen.enabled === false
+    && policyWrites[2].policy.fullscreen.scope === "games_only" && toasts[0].level === "warning" && dnd.value === "games",
     "conflicting fullscreen policy appeared to be applied");
   const selectTarget = (id: string) => {
     targets()!.value = id;

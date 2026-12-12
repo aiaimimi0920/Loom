@@ -14,7 +14,6 @@ interface OfficialOcrCapabilityCardProps {
   installed?: CapabilityPluginRecord;
   catalogItem?: CapabilityCatalogItem;
   catalogConfigured: boolean;
-  catalogDiagnostic?: string;
   loading: boolean;
   busy: boolean;
   onInstall: (item: CapabilityCatalogItem) => void;
@@ -25,7 +24,6 @@ export function OfficialOcrCapabilityCard({
   installed,
   catalogItem,
   catalogConfigured,
-  catalogDiagnostic,
   loading,
   busy,
   onInstall,
@@ -35,7 +33,7 @@ export function OfficialOcrCapabilityCard({
   const installedSameVersion = Boolean(catalogItem && installed?.versions.some(
     (version) => version.version === catalogItem.entry.version,
   ));
-  const canInstall = Boolean(catalogItem?.compatible && !installedSameVersion);
+  const canInstall = Boolean(catalogConfigured && catalogItem?.compatible && !installedSameVersion);
   const status = installed
     ? capabilityStatusLabel[installed.status]
     : catalogItem ? (catalogItem.compatible ? t("settings.capabilities.ocr.statusInstallable") : t("settings.capabilities.ocr.statusIncompatible"))
@@ -44,10 +42,12 @@ export function OfficialOcrCapabilityCard({
     ? t("settings.capabilities.ocr.detailInstalled")
     : catalogItem
       ? tf("settings.capabilities.ocr.detailCatalog", {
+          publisher: catalogItem.entry.publisher.id,
+          version: catalogItem.entry.version,
           downloadSize: formatCapabilityBytes(catalogItem.entry.package.bytes),
           diskSize: formatCapabilityBytes(catalogItem.entry.diskBytes),
         })
-      : catalogDiagnostic || t("settings.capabilities.ocr.detailUnconfigured");
+      : t(catalogConfigured ? "settings.capabilities.ocr.detailMissing" : "settings.capabilities.ocr.detailUnconfigured");
   const statusTone = installed
     ? capabilityStatusTone(installed.status)
     : catalogItem
@@ -71,7 +71,6 @@ export function OfficialOcrCapabilityCard({
         ) : (
           <>
             <Button compact variant={canInstall ? "primary" : "secondary"}
-              loading={busy}
               disabled={busy || loading || !canInstall}
               aria-describedby={!canInstall ? "official-ocr-install-help" : undefined}
               onClick={() => catalogItem && onInstall(catalogItem)}

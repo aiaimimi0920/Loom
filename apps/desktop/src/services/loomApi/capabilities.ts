@@ -145,8 +145,17 @@ export interface CapabilityInstallReport {
 const pluginPath = (qualifiedId: string, action: string) =>
   `/v1/capability-plugins/${encodeURIComponent(qualifiedId)}/${action}`;
 
-export async function listCapabilityPlugins(baseUrl: string): Promise<CapabilityPluginSnapshot> {
-  const response = await getJson<Partial<CapabilityPluginSnapshot>>(baseUrl, "/v1/capability-plugins");
+const strings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+export async function listCapabilityPlugins(baseUrl: string, signal?: AbortSignal): Promise<CapabilityPluginSnapshot> {
+  const response = await getJson<Partial<CapabilityPluginSnapshot>>(baseUrl, "/v1/capability-plugins", signal);
+  if (response.plugins !== undefined && (!Array.isArray(response.plugins) || response.plugins.some((plugin) =>
+    typeof plugin?.qualifiedId !== "string" || typeof plugin.name !== "string" ||
+    !strings(plugin.requestedPermissions) || !Number.isInteger(plugin.runtimeFailures?.count) ||
+    !Array.isArray(plugin.versions) || plugin.versions.some((version) =>
+      !version?.digest || typeof version.version !== "string" || !strings(version.requestedPermissions))
+  ))) throw new Error(uiText("settings.capabilities.error.loadInstalledFailed"));
   return {
     plugins: Array.isArray(response.plugins) ? response.plugins : [],
     diskBytesByPlugin: response.diskBytesByPlugin ?? {},
@@ -154,23 +163,44 @@ export async function listCapabilityPlugins(baseUrl: string): Promise<Capability
   };
 }
 
-export async function listCapabilityGrants(baseUrl: string): Promise<CapabilityPermissionGrant[]> {
+export async function listCapabilityGrants(baseUrl: string, signal?: AbortSignal): Promise<CapabilityPermissionGrant[]> {
   const response = await getJson<{ grants?: CapabilityPermissionGrant[] }>(
     baseUrl,
     "/v1/capability-plugins/grants",
+    signal,
   );
-  return Array.isArray(response.grants) ? response.grants : [];
+  if (!Array.isArray(response.grants) || response.grants.some((grant) =>
+    typeof grant?.qualifiedId !== "string" || typeof grant.packageDigest !== "string" ||
+    !strings(grant.permissions)
+  )) throw new Error(uiText("settings.capabilities.permissionUnknown"));
+  return response.grants;
 }
 
-export async function getCapabilityCatalog(baseUrl: string): Promise<CapabilityCatalogSnapshot> {
+export async function getCapabilityCatalog(baseUrl: string, signal?: AbortSignal): Promise<CapabilityCatalogSnapshot> {
   const response = await getJson<Partial<CapabilityCatalogSnapshot>>(
     baseUrl,
     "/v1/capability-plugins/catalog",
+    signal,
   );
+  // Only the daemon verifies the signed catalog. Reject malformed presentation
+  // data here instead of letting a broken package crash the installed tab.
+  const packages = response.configured === false ? [] : response.packages;
+  if (typeof response.configured !== "boolean" || !Array.isArray(packages) || packages.some((item) => {
+    const entry = item?.entry;
+    const api = entry?.hostCompatibility?.loomCapabilityApi;
+    return typeof item?.compatible !== "boolean" || typeof entry?.qualifiedId !== "string" ||
+      typeof entry.name !== "string" || typeof entry.version !== "string" ||
+      typeof entry.publisher?.id !== "string" || !Number.isSafeInteger(entry.package?.bytes) ||
+      !Number.isSafeInteger(entry.diskBytes) || !strings(api?.requiredFeatures) || !strings(api?.optionalFeatures) ||
+      !strings(entry.permissions) || typeof entry.description !== "string" ||
+      (item.compatibilityDetail != null && typeof item.compatibilityDetail !== "string");
+  })) {
+    throw new Error(uiText("settings.capabilities.error.catalogFailed"));
+  }
   return {
     ...response,
-    configured: response.configured === true,
-    packages: Array.isArray(response.packages) ? response.packages : [],
+    configured: response.configured,
+    packages,
   };
 }
 
@@ -242,10 +272,12 @@ export const uninstallCapability = (baseUrl: string, qualifiedId: string) =>
 export const getCapabilitySettings = async (
   baseUrl: string,
   qualifiedId: string,
+  signal?: AbortSignal,
 ): Promise<CapabilitySettingsSnapshot> => {
   const response = await getJson<CapabilitySettingsSnapshot>(
     baseUrl,
     pluginPath(qualifiedId, "settings"),
+    signal,
   );
   return { ...response, fields: Array.isArray(response.fields) ? response.fields : [] };
 };

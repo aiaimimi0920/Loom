@@ -2,6 +2,7 @@
 export const defaultKeys = {
   "capture.region": "1", "capture.live": "2", "capture.scroll": "3",
   "capture.delay": "", "pin.restore-input": "", "shortcuts.toggle": "",
+  "capture.freeze": "1",
   "tool.pan": "V", "tool.select": "S", "tool.brush": "B", "tool.line": "L",
   "tool.bezier": "K", "tool.paintbrush": "J", "tool.text": "X", "tool.serial": "N",
   "tool.mosaic": "M", "tool.blur": "G", "tool.eraser": "W", "tool.rectangle": "R",
@@ -10,7 +11,9 @@ export const defaultKeys = {
 } as const;
 export type Action = keyof typeof defaultKeys;
 export const actions = Object.keys(defaultKeys) as Action[];
-export const globalActions: readonly Action[] = ["capture.region", "capture.live", "capture.scroll", "capture.delay", "pin.restore-input", "shortcuts.toggle"];
+// v1 reports six registration flags; additional configurable actions have no status slot.
+const reportedActions: readonly Action[] = ["capture.region", "capture.live", "capture.scroll", "capture.delay", "pin.restore-input", "shortcuts.toggle"];
+export const globalActions: readonly Action[] = [...reportedActions, "capture.freeze"];
 export interface Chord { key: number; modifiers: number }
 export interface Policy {
   bindings: { action: Action; chord: Chord | null }[];
@@ -69,13 +72,18 @@ export function validReceipt(r: unknown): r is Receipt {
 export function parseView(v: unknown): View | null {
   if (!object(v) || v.protocol !== "neuro.otter.shortcuts.v1" || !id(v.receiverGeneration) || !safe(v.revision)
     || !validPolicy(v.policy) || typeof v.active !== "boolean" || typeof v.enabled !== "boolean" || typeof v.suppressed !== "boolean"
-    || !Array.isArray(v.registered) || v.registered.length !== globalActions.length || !v.registered.every(b => typeof b === "boolean")
+    || !Array.isArray(v.registered) || v.registered.length !== reportedActions.length || !v.registered.every(b => typeof b === "boolean")
     || !(v.request === null || validReceipt(v.request))) return null;
   return v as unknown as View;
 }
 export function effective(p: Policy, action: Action): Chord | null {
   const override = p.bindings.find(b => b.action === action);
-  return override ? override.chord : defaultKeys[action] ? { key: defaultKeys[action].charCodeAt(0), modifiers: globalActions.includes(action) ? 2 : 0 } : null;
+  if (override) return override.chord;
+  if (action === "capture.freeze") {
+    const taken = p.bindings.some(b => globalActions.includes(b.action) && b.chord?.key === 49 && b.chord.modifiers === 6);
+    return taken ? null : { key: 49, modifiers: 6 };
+  }
+  return defaultKeys[action] ? { key: defaultKeys[action].charCodeAt(0), modifiers: globalActions.includes(action) ? 2 : 0 } : null;
 }
 export function label(c: Chord | null) {
   if (!c) return "";

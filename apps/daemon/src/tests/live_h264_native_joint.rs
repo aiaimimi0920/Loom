@@ -63,7 +63,11 @@ fn h264_native_joint(reconnect: bool, control_reconnect: bool, source_reconnect:
     )
     .unwrap();
     let spawn = |test: &str, variable: &str, input: &PathBuf, prefix: &str| {
-        let mut command = Command::new(&executable);
+        let mut command = if prefix == "viewer" {
+            crate::tests::joint_receiver(&executable)
+        } else {
+            Command::new(&executable)
+        };
         for (mode, enabled) in [
             ("OTTER_LIVE_WGC_JOINT", wgc),
             ("OTTER_LIVE_MEDIA_RECOVERY_JOINT", reconnect),

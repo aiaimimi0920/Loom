@@ -26,6 +26,24 @@ class SlimCommandTests(unittest.TestCase):
             self.assertIn("--workspace", command)
             self.assertNotIn("-p", command)
 
+    @patch.object(mod.subprocess, "run")
+    def test_local_scope_keeps_default_profile_and_cargo_exit_code(self, run):
+        expression = "package(loom_core) | (package(loom-daemon) & test(/management_ui/))"
+        for packages, scope in [("loom-daemon loom_core", ["-p", "loom-daemon", "-p", "loom_core"]),
+                                ("", ["--workspace"])]:
+            with self.subTest(packages=packages):
+                run.reset_mock()
+                run.return_value = subprocess.CompletedProcess("cargo nextest", 100)
+                self.assertEqual(mod.run_slim(packages, expression, local=True), 100)
+                run.assert_called_once_with([
+                    "cargo", "nextest", "run", "--locked", *scope, "--config-file",
+                    ".config/nextest.toml", "--no-tests=fail", "-E", expression,
+                ], check=False)
+        run.reset_mock()
+        with self.assertRaises(ValueError):
+            mod.run_slim("--workspace", expression, local=True)
+        run.assert_not_called()
+
     def test_rejects_empty_filter_and_cli_flags_in_package_selection(self):
         with self.assertRaisesRegex(ValueError, "non-empty Nextest filter"):
             mod.slim_commands("loom_core", " ")

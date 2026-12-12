@@ -2,6 +2,7 @@
 include!("suite/part_01.rs");
 include!("suite/part_02.rs");
 include!("suite/part_03.rs");
+include!("surface_stream_contract.rs");
 include!("suite/part_04.rs");
 include!("suite/part_05.rs");
 include!("suite/part_06.rs");

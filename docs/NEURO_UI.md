@@ -10,7 +10,21 @@ In a local multi-repo workspace where Loom is checked out at `C:\Users\Public\Pr
 file:../../../../nas_home/NeuroDesign/packages/react/neuro-ui
 ```
 
-For a clean install, use Node.js `22.22.2` and npm `11.21.1`. In the sibling `NeuroDesign` checkout at the revision pinned in Loom's CI, build the library before installing the desktop app:
+For a clean install, use Python 3.11+, Git, Node.js `22.22.2` and npm `11.21.1`.
+From a fresh `Project/Loom` run **`python scripts/prepare_neuro_ui.py`**. This fetches the
+CI-pinned public commit into the missing sibling directory, builds the library, installs
+desktop dependencies and compares copied JS, types and CSS. It refuses a dirty or
+different checkout, existing dependency trees or build output. Use `--check` for a
+read-only verification of a prepared layout. A failed partial install is left for
+inspection; use a new isolated layout instead of resetting an active development tree.
+Then run `npm run typecheck`, `npm test` and `npm run build:web` in `apps/desktop`.
+On Windows also run `npm run build` for the desktop frontend. On Linux, keep
+`apps/desktop/dist/web` in the build context and run
+`docker build --build-arg LOOM_EDITION=web .` at the repository root.
+This procedure retains the sibling source dependency; it does not fetch a
+published UI package or attest an existing build's provenance.
+
+For manual setup in an isolated sibling checkout at the pinned revision:
 
 ```powershell
 npm ci --no-audit --no-fund
@@ -34,6 +48,11 @@ From `apps/desktop`, `npm run test:account-browser` checks account-session isola
 `node tests/run-account-browser.mjs settings` checks online autosave, failed loads and offline edits using the same React harness. After `cargo build --locked -p loom-daemon` from the repository root, `node tests/run-account-browser.mjs managed-settings` runs the Rust-rendered Tea/Otter/Talk forms against a disposable loopback daemon. It checks consecutive saves, stale tabs and preservation of non-editable fields without using an installed Loom instance.
 
 `node tests/run-account-browser.mjs virtual-screens` exercises the real canvas split and wall-image picker, including switching daemons while an upload is pending. It uses synthetic daemon responses and does not contact a physical display.
+
+`node tests/run-account-browser.mjs ai-models` includes the Capabilities panel.
+It checks independent installed, grant and catalog reads, service switches,
+cancelled approval, late writes and installation followed by failed refresh.
+This is not a model download or an end-to-end OCR run.
 
 ## Clean CI checkouts
 

@@ -62,6 +62,21 @@ Loom stores and executes Art and Otter workflows through `loom_workflow_store` a
 
 ## 6. Direct projection, Otter display language, and Companion App Settings Hub
 
+### Joint acceptance with Otter
+
+The local capability bridge is independent of device pairing. Check catalog,
+installation, digest-bound permissions and current commands separately.
+[Browser checks](NEURO_UI.md) cover the panel; the Otter checkout's
+`scripts/tests/first-recognition.py` drives a disposable signed catalog and
+local model against an isolated daemon. Never use production signing material.
+
+The ignored Windows daemon tests use `OTTER_NATIVE_TEST_EXE`. By default they
+run locally. For the explicitly authorized second-machine cases follow
+`docs/development/JOINT_TESTING.md` in Otter, including its peer staging and
+cleanup requirements. Only the test device port may be forwarded. Record
+receiver pixels, revocation, source input release and per-device receipts;
+a successful local run or sender status alone is not two-machine evidence.
+
 ### Otter visual context
 
 `POST /v1/otter/mcp-visual-context` accepts `neuro.otter.mcp-visual-context.v1`
@@ -84,7 +99,9 @@ burn-on-read entry atomically consumes it; it cannot recall client-side copies.
 - **Direct projection**: same-Loom, offline-peer, collaborative editing, and account-coordinated v2 projections follow [PROJECTION_PROTOCOL.md](../protocol/PROJECTION_PROTOCOL.md) and [QR_PROJECTION_V2.md](../protocol/QR_PROJECTION_V2.md). Cloud Relay transport remains unimplemented (`501 cloud_relay_transport_unavailable`).
 - **Otter display language (`apps/daemon/src/otter_locale/`)**: Otter reports `POST /v1/otter/locale-report` every 2 s (`receiverId`, `receiverGeneration`, `language`, `revision`, `supportedLanguages`, 15 s active-receiver lease). Administrators switch an online Otter's UI language via `POST /v1/devices/{id}/locale-requests` (`202 Accepted`, 15 s TTL, `409` on revision/generation conflict).
 - **Otter export watermark**: in **Settings → Otter → General**, select one paired-device ID to edit only that device, or select **All** and use **Save and broadcast**. Loom confirms the result per paired receiver; there is no separate this-PC editor or local fallback. See the [paired watermark contract](../protocol/OTTER_WATERMARK.md).
-- **Otter interactions**: in **Settings → Otter → Interactions**, select one paired Otter and choose the effect of double-clicking a pin. Loom shows the applied action until Otter confirms the update; **All** cannot submit changes. Keyboard shortcuts are configured separately.
+- **Otter interactions**: in **Settings → Otter → Interactions**, select one paired Otter to change its double-click action or enable forced redaction (off by default). **All** cannot submit changes. Loom waits for that receiver's matching receipt and policy readback. Upgrade both ends together: `neuro.otter.pin-interaction.v2` requires both `doubleClickAction` and `forceRedaction`; a missing switch is not an instruction to turn protection off.
+  - With forced redaction on, Otter requires review before copying an AI image path or context bundle, pushing a visual context, or sending a one-time device snapshot. It omits OCR text and optional context or text-card data. Visible pixels still transfer; ordinary copies, saves and continuous projections are outside this setting. With it off, review is optional and AI bundles can include annotations, source details and current OCR.
+  - Shortcuts are configured separately. `capture.freeze` freezes one frame before selection (default `Ctrl+Shift+1`); an explicit conflicting global binding takes priority over that default. The six-slot shortcut status report does not report freeze registration separately.
 - **Companion App Settings Hub (`apps/daemon/src/companion_config.rs` & `crates/loom_configuration`)**:
   - `GET /v1/configuration/claims?app=<app>`: reports whether Loom manages `<app>` (`LOOM_MANAGED_CONFIG_APPS`, `LOOM_SETTINGS_BASE_URL`) so companion apps route settings buttons to Loom and block conflicting local writes.
   - `GET/PUT /v1/configuration/apps/{app}`: built-in app settings. The HTML editor saves the full document at `expected_revision`, including fields the form does not expose. It advances its local revision only on a matching success receipt; a stale page must reload rather than overwrite another writer.

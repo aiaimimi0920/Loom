@@ -330,6 +330,25 @@ include!("runtime/run_http_responses.rs");
     )
 ))]
 mod tests {
+    // Only explicit joint gates can replace the receiver process. No daemon
+    // endpoint, real profile or source-side admin token is passed to the launcher.
+    #[cfg(any(
+        not(feature = "scoped-tests"),
+        feature = "test-art",
+        feature = "test-projection",
+        all(windows, feature = "test-live")
+    ))]
+    fn joint_receiver(exe: &std::path::Path) -> std::process::Command {
+        let Some(script) = std::env::var_os("OTTER_JOINT_RECEIVER_LAUNCHER") else {
+            return std::process::Command::new(exe);
+        };
+        let path = std::path::Path::new(&script);
+        assert!(path.is_absolute() && path.is_file());
+        let mut command = std::process::Command::new("python");
+        command.arg("-I").arg(path).arg(exe);
+        command
+    }
+
     include!("tests/support_core.rs");
     include!("tests/support_runtime.rs");
     include!("tests/support_packages.rs");

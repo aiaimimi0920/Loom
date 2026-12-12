@@ -76,7 +76,7 @@ fn live_lan_native_joint(direct: bool) {
         "identity":{"schemaVersion":1,"deviceId":f.device,"privateKey":BASE64.encode(key.to_bytes()),"publicKey":BASE64.encode(key.verifying_key().to_bytes())}})).unwrap()).unwrap();
     let stdout = fs::File::create(f.root.join("lan.stdout.log")).unwrap();
     let stderr = fs::File::create(f.root.join("lan.stderr.log")).unwrap();
-    let mut child = joint::Otter(Command::new(executable)
+    let mut child = joint::Otter(crate::tests::joint_receiver(&executable)
         .args(["device_session_client::tests::live_control::art_prepare::joint::viewer_joint::lan::live_lan_joint_real_loom", "--exact", "--ignored", "--test-threads=1", "--nocapture"])
         .env("OTTER_LOCAL_ART_JOINT_INPUT", &input).stdout(stdout).stderr(stderr).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -111,7 +111,30 @@ fn live_lan_native_joint(direct: bool) {
     fs::write(f.root.join("lan-disabled"), b"disabled").unwrap();
     live_lan_phase(&f, &mut child, "lan-stopped.json", deadline);
     live_lan_zero(&f);
-    let restarted = live_lan_update(&f, true);
+    // The SSH gate forwards only this run's dedicated TLS device port. Rebind the
+    // same port after shutdown; never forward a management listener to the peer.
+    let restarted = if std::env::var_os("OTTER_JOINT_RECEIVER_LAUNCHER").is_some() {
+        let endpoint = lan["endpoint"].as_str().unwrap();
+        let port = endpoint
+            .trim_end_matches('/')
+            .rsplit(':')
+            .next()
+            .unwrap()
+            .parse::<u16>()
+            .unwrap();
+        let (status, result) = admin(
+            f.port,
+            "PUT",
+            "/v1/otter/connections/lan",
+            Some(json!({"enabled":true, "host":"127.0.0.1", "port":port})),
+        );
+        assert_eq!(status, 200);
+        assert_eq!(result["listening"], true);
+        assert_eq!(result["endpoint"], endpoint);
+        result
+    } else {
+        live_lan_update(&f, true)
+    };
     fs::write(
         f.root.join("lan-restarted.json"),
         serde_json::to_vec(&restarted["endpoint"]).unwrap(),

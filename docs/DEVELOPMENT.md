@@ -256,6 +256,14 @@ Other `slim` builds (including `main`) still compile the workspace. Unknown
 paths and full-tier builds retain the full gate. The logs separate the
 production check from the Nextest build-and-run time.
 
+Local slim runs pass the same validated package list and filter to
+`scripts/ci_run_slim.py --local`, without adding the hosted production check
+or changing the local Nextest profile. An empty package list still means
+`--workspace`; an empty slim filter is not a request to run zero tests.
+Use `-DryRun` to inspect the plan; it no longer overwrites shared selection
+state. Compare exact binary/test IDs, not just counts, before widening scope.
+For a new desktop checkout, follow [Neuro UI preparation](NEURO_UI.md).
+
 The required `Dependency Security` workflow checks policy on every PR and
 `main` push. A standalone manual dispatch of `CI` runs its own policy contract
 because it does not dispatch the dependency workflow.

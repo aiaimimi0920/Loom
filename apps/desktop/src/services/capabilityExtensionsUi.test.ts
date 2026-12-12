@@ -28,7 +28,8 @@ test("capability lifecycle owns an independent Loom settings section", () => {
   assert.doesNotMatch(settingsController, /listCapabilityPlugins|installCatalogCapability/);
   assert.doesNotMatch(capabilityController, /saveLoomSettings|setDraft/);
   assert.match(capabilityController, /operationRef\.current/);
-  assert.match(capabilityController, /baseUrlRef\.current = baseUrl;\s+setPermissionReview\(null\)/);
+  assert.match(capabilityPanel, /<CapabilitySession key=\{props.baseUrl\}/);
+  assert.match(capabilityController, /await approveCapabilityPermissions\([\s\S]*?if \(!isCurrent\(\)\) return;/);
 });
 
 test("capability UI renders compact auto-fill small cards without expanded inline metadata or permission walls", () => {

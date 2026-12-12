@@ -6,12 +6,12 @@ fn pin_interaction_generation_revision_expiration_and_receipt_are_fenced() {
     let report = |receiver: &str, gen: Option<&str>, revision, action: &str, result| {
         serde_json::from_value::<Report>(json!({
             "protocol":PROTOCOL,"receiverId":receiver,"receiverGeneration":gen,"revision":revision,
-            "policy":{"doubleClickAction":action},"supportedDoubleClickActions":["minify","close"],"result":result
+            "policy":{"doubleClickAction":action,"forceRedaction":false},"supportedDoubleClickActions":["minify","close"],"result":result
         })).unwrap()
     };
     let intent = |revision, action| {
         serde_json::from_value::<Intent>(json!({
-            "expectedRevision":revision,"policy":{"doubleClickAction":action}
+            "expectedRevision":revision,"policy":{"doubleClickAction":action,"forceRedaction":false}
         }))
         .unwrap()
     };

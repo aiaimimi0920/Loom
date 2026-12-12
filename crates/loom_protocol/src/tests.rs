@@ -150,6 +150,28 @@ fn surface_stream_schema_pins_the_protocol_version_constant() {
     for field in ["protocolVersion", "next", "reset", "messages"] {
         assert!(required.contains(&field), "`{field}` must stay required");
     }
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../protocol/fixtures/surface-stream.v1.json"
+    ))
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    for name in ["delivery", "restart"] {
+        let batch = &fixture[name];
+        if let Err(error) = validator.validate(batch) {
+            panic!(
+                "surface-stream.v1 {name} {}: {error}",
+                error.instance_path()
+            );
+        }
+        for field in required.iter() {
+            let mut invalid = batch.clone();
+            invalid.as_object_mut().unwrap().remove(*field);
+            assert!(
+                !validator.is_valid(&invalid),
+                "surface-stream.v1 {name}: missing {field}"
+            );
+        }
+    }
 }
 
 #[test]

@@ -427,6 +427,9 @@ def main(argv=None):
         print(f"Diff classification fallback to full ({error})", file=sys.stderr)
         plan = full_plan("diff-discovery-fallback")
 
+    if str(args.output_file) == "-":
+        print(json.dumps(plan))
+        return 0
     args.output_file.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     gh_out = os.environ.get("GITHUB_OUTPUT")
     if gh_out:

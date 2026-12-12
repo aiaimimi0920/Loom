@@ -5,7 +5,6 @@ import {
   type CapabilityCatalogItem,
   type CapabilityCatalogSnapshot,
   type CapabilityInstalledVersion,
-  type CapabilityPermissionGrant,
   type CapabilityPluginRecord,
   type CapabilityPluginSnapshot,
   disableCapability,
@@ -20,7 +19,8 @@ import {
   upgradeCapability,
 } from "../../../services/loomApi";
 import { pushAppToast, requestAppConfirmation } from "../../feedback/AppFeedback";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCapabilityRead } from "./useCapabilityRead";
 
 const MAX_LOCAL_CAPABILITY_BYTES = 8 * 1024 * 1024;
 const EMPTY_PLUGINS: CapabilityPluginSnapshot = { plugins: [], diskBytesByPlugin: {} };
@@ -68,76 +68,43 @@ const capabilityFileDataUrl = async (file: File): Promise<string> => {
   return `data:application/zip;base64,${btoa(binary)}`;
 };
 
-export function useCapabilityExtensionsController(baseUrl: string, online = true) {
-  const [snapshot, setSnapshot] = useState(EMPTY_PLUGINS);
-  const [catalog, setCatalog] = useState(EMPTY_CATALOG);
-  const [grants, setGrants] = useState<CapabilityPermissionGrant[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+// Mounted only for one online service. The panel keys the whole editing session by URL.
+export function useCapabilityExtensionsController(baseUrl: string) {
+  const installed = useCapabilityRead(baseUrl, listCapabilityPlugins);
+  const permissions = useCapabilityRead(baseUrl, listCapabilityGrants);
+  const directory = useCapabilityRead(baseUrl, getCapabilityCatalog);
+  const snapshot = installed.value ?? EMPTY_PLUGINS;
+  const catalog = directory.value ?? EMPTY_CATALOG;
+  const writable = installed.phase === "ready" && permissions.phase === "ready";
+  const catalogReady = directory.phase === "ready" && catalog.configured;
   const [busyPluginId, setBusyPluginId] = useState<string | null>(null);
   const [permissionReview, setPermissionReview] = useState<CapabilityPermissionReview | null>(null);
-  const generationRef = useRef(0);
   const operationRef = useRef(false);
-  const operationIdRef = useRef(0);
   const mountedRef = useRef(true);
-  const baseUrlRef = useRef(baseUrl);
-
-  const refresh = useCallback(async () => {
-    const generation = ++generationRef.current;
-    setLoading(true);
-    try {
-      const [nextSnapshot, nextGrants, nextCatalog] = await Promise.all([
-        listCapabilityPlugins(baseUrl),
-        listCapabilityGrants(baseUrl),
-        getCapabilityCatalog(baseUrl),
-      ]);
-      if (generation !== generationRef.current) return;
-      setSnapshot(nextSnapshot);
-      setGrants(nextGrants);
-      setCatalog(nextCatalog);
-      setLoadError(null);
-    } catch (error) {
-      if (generation === generationRef.current) {
-        setLoadError(error instanceof Error ? error.message : uiText("settings.capabilities.error.loadStateFailed"));
-      }
-    } finally {
-      if (generation === generationRef.current) setLoading(false);
-    }
-  }, [baseUrl]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     mountedRef.current = true;
-    baseUrlRef.current = baseUrl;
-    setPermissionReview(null);
-    if (!online) {
-      setLoading(false);
-      setLoadError(null);
-    } else {
-      void refresh();
-    }
     return () => {
       mountedRef.current = false;
-      generationRef.current += 1;
-      operationIdRef.current += 1;
-      operationRef.current = false;
     };
-  }, [baseUrl, online, refresh]);
+  }, []);
+  const isCurrent = useCallback(() => mountedRef.current, []);
+  const refreshInstalled = installed.retry;
+  const refreshGrants = permissions.retry;
 
   const runMutation = useCallback(async <T,>(
     qualifiedId: string,
     operation: () => Promise<T>,
-  ): Promise<T | null> => {
-    if (operationRef.current) return null;
+  ) => {
+    if (!isCurrent() || !writable || operationRef.current) return null;
     operationRef.current = true;
-    const operationId = ++operationIdRef.current;
     setBusyPluginId(qualifiedId);
     try {
       const result = await operation();
-      if (!mountedRef.current || baseUrlRef.current !== baseUrl) return null;
-      await refresh();
-      return result;
+      if (!isCurrent()) return null;
+      const [plugins, grants] = await Promise.all([refreshInstalled(), refreshGrants()]);
+      return isCurrent() ? { result, plugins, grants } : null;
     } catch (error) {
-      if (mountedRef.current && baseUrlRef.current === baseUrl) {
+      if (isCurrent()) {
         pushAppToast({
           level: "error",
           text: error instanceof Error ? error.message : uiText("settings.capabilities.error.operationFailed"),
@@ -145,12 +112,10 @@ export function useCapabilityExtensionsController(baseUrl: string, online = true
       }
       return null;
     } finally {
-      if (operationId === operationIdRef.current) {
-        operationRef.current = false;
-        if (mountedRef.current) setBusyPluginId(null);
-      }
+      operationRef.current = false;
+      if (isCurrent()) setBusyPluginId(null);
     }
-  }, [baseUrl, refresh]);
+  }, [isCurrent, writable, refreshInstalled, refreshGrants]);
 
   const queueReview = useCallback((
     plugin: CapabilityPluginRecord | undefined,
@@ -168,75 +133,41 @@ export function useCapabilityExtensionsController(baseUrl: string, online = true
     });
   }, []);
 
-  const queueInstalledReview = useCallback(async (
-    qualifiedId: string,
-    digest: string,
-    action: CapabilityPermissionAction,
-  ): Promise<CapabilityPluginRecord | null> => {
-    try {
-      const nextSnapshot = await listCapabilityPlugins(baseUrl);
-      if (!mountedRef.current || baseUrlRef.current !== baseUrl) return null;
-      const plugin = nextSnapshot.plugins.find((candidate) => candidate.qualifiedId === qualifiedId);
-      const version = plugin && versionForDigest(plugin, digest);
-      if (!plugin || !version) {
-        throw new Error(uiText("settings.capabilities.error.missingPendingVersion"));
-      }
-      queueReview(plugin, version, action);
-      return plugin;
-    } catch (error) {
-      if (mountedRef.current && baseUrlRef.current === baseUrl) {
-        pushAppToast({
-          level: "error",
-          text: error instanceof Error ? error.message : uiText("settings.capabilities.error.loadInstalledFailed"),
-        });
-      }
-      return null;
-    }
-  }, [baseUrl, queueReview]);
-
-  const installFromCatalog = useCallback(async (item: CapabilityCatalogItem) => {
-    const existing = snapshot.plugins.find((plugin) => plugin.qualifiedId === item.entry.qualifiedId);
-    const report = await runMutation(item.entry.qualifiedId, () =>
-      installCatalogCapability(baseUrl, item.entry.qualifiedId));
-    if (!report) return;
-    const plugin = await queueInstalledReview(
-      report.qualifiedId,
-      report.digest,
-      existing?.activeDigest ? "upgrade" : "enable",
-    );
-    if (!plugin) return;
-    pushAppToast({
-      level: "info",
-      text: uiFormat("settings.capabilities.toast.catalogInstalled", { name: item.entry.name }),
-    });
-  }, [baseUrl, queueInstalledReview, runMutation, snapshot.plugins]);
-
-  const installFromFile = useCallback(async (file: File) => {
-    let dataUrl: string;
-    try {
-      dataUrl = await capabilityFileDataUrl(file);
-    } catch (error) {
-      pushAppToast({
-        level: "error",
-        text: error instanceof Error ? error.message : uiText("settings.capabilities.error.readZipFailed"),
-      });
+  const install = useCallback(async (
+    id: string,
+    operation: () => ReturnType<typeof installLocalCapability>,
+    source: "catalog" | "local",
+  ) => {
+    const outcome = await runMutation(id, operation);
+    if (!outcome) return;
+    const { result: report, plugins, grants } = outcome;
+    if (!plugins || !grants) {
+      pushAppToast({ level: "warning", text: uiText("settings.capabilities.error.installedRefreshFailed") });
       return;
     }
-    const report = await runMutation(file.name, () => installLocalCapability(baseUrl, dataUrl));
-    if (!report) return;
-    const plugin = await queueInstalledReview(
-      report.qualifiedId,
-      report.digest,
-      snapshot.plugins.some((candidate) => (
-        candidate.qualifiedId === report.qualifiedId && Boolean(candidate.activeDigest)
-      )) ? "upgrade" : "enable",
-    );
-    if (!plugin) return;
-    pushAppToast({
-      level: "info",
-      text: uiFormat("settings.capabilities.toast.localInstalled", { name: plugin.name }),
-    });
-  }, [baseUrl, queueInstalledReview, runMutation, snapshot.plugins]);
+    const plugin = plugins.plugins.find((entry) => entry.qualifiedId === report.qualifiedId);
+    const version = plugin?.versions.find((entry) => entry.digest === report.digest);
+    if (!plugin || !version) {
+      pushAppToast({ level: "warning", text: uiText("settings.capabilities.error.missingPendingVersion") });
+      return;
+    }
+    const existing = snapshot.plugins.find((entry) => entry.qualifiedId === report.qualifiedId);
+    queueReview(plugin, version, existing?.activeDigest ? "upgrade" : "enable");
+    const key = source === "catalog" ? "settings.capabilities.toast.catalogInstalled" : "settings.capabilities.toast.localInstalled";
+    pushAppToast({ level: "info", text: uiFormat(key, { name: plugin.name }) });
+  }, [queueReview, runMutation, snapshot.plugins]);
+
+  const installFromCatalog = (item: CapabilityCatalogItem) => {
+    if (!catalogReady || !item.compatible || !catalog.packages.includes(item)) return;
+    const id = item.entry.qualifiedId;
+    return install(id, () => installCatalogCapability(baseUrl, id), "catalog");
+  };
+
+  const installFromFile = (file: File) => install(file.name, async () => {
+    const dataUrl = await capabilityFileDataUrl(file);
+    if (!isCurrent()) throw new DOMException("Session closed", "AbortError");
+    return installLocalCapability(baseUrl, dataUrl);
+  }, "local");
 
   const requestEnable = useCallback((plugin: CapabilityPluginRecord) => {
     const version = versionForDigest(plugin);
@@ -259,6 +190,7 @@ export function useCapabilityExtensionsController(baseUrl: string, online = true
           review.digest,
           review.permissions,
         );
+        if (!isCurrent()) return;
       }
       if (review.action === "upgrade") {
         return await upgradeCapability(baseUrl, review.qualifiedId, review.digest);
@@ -276,7 +208,7 @@ export function useCapabilityExtensionsController(baseUrl: string, online = true
         ? "settings.capabilities.toast.rolledBack"
         : "settings.capabilities.toast.enabled";
     pushAppToast({ level: "info", text: uiFormat(toastKey, { name: review.name }) });
-  }, [baseUrl, permissionReview, runMutation]);
+  }, [baseUrl, isCurrent, permissionReview, runMutation]);
 
   const disable = useCallback(async (plugin: CapabilityPluginRecord) => {
     const result = await runMutation(plugin.qualifiedId, () => disableCapability(baseUrl, plugin.qualifiedId));
@@ -309,13 +241,16 @@ export function useCapabilityExtensionsController(baseUrl: string, online = true
     catalog,
     confirmPermissionReview,
     disable,
-    grants,
+    grants: permissions.value,
+    permissions,
+    installed,
+    directory,
+    isCurrent,
+    writable,
+    catalogReady,
     installFromCatalog,
     installFromFile,
-    loadError,
-    loading,
     permissionReview,
-    refresh,
     requestEnable,
     requestRollback,
     setPermissionReview,

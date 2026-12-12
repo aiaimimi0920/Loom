@@ -15,6 +15,12 @@ const workflows = [
 ];
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
 
+test('local bootstrap uses the same reviewed NeuroDesign commit as clean CI builds', () => {
+  const bootstrap = read('scripts/prepare_neuro_ui.py');
+  assert.ok(bootstrap.includes(`REVISION = "${revision}"`));
+  assert.ok(bootstrap.includes('https://github.com/aiaimimi0920/NeuroDesign.git'));
+});
+
 // Restrict extraction to the named job/step, so another job cannot satisfy a check.
 function jobBody(source, name) {
   const match = source.match(new RegExp(`^  ${name}:\\r?\\n([\\s\\S]*?)(?=^  [\\w-]+:|(?![\\s\\S]))`, 'm'));

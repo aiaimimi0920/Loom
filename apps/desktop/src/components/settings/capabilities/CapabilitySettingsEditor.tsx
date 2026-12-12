@@ -1,5 +1,5 @@
 // Renders manifest-declared capability settings and optional AI model binding inside a compact modal dialog.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, Dialog, EmptyState, Field, Input, Notice, Select, Switch } from "@neuro/ui";
 import { uiText, useUiText } from "../../../i18n/index.ts";
 import {
@@ -110,16 +110,16 @@ export function CapabilitySettingsEditor({
   const qualifiedId = plugin?.qualifiedId ?? "";
   const activeDigest = plugin?.activeDigest ?? "";
 
-  useEffect(() => {
-    if (!qualifiedId) {
-      setSnapshot(null);
-      setDraft({});
-      setError(null);
-      return;
-    }
+  useLayoutEffect(() => {
+    setSnapshot(null);
+    setDraft({});
+    setError(null);
+    setSaving(false);
+    if (!qualifiedId) return;
     const generation = ++generationRef.current;
+    const request = new AbortController();
     setLoading(true);
-    void getCapabilitySettings(baseUrl, qualifiedId)
+    void getCapabilitySettings(baseUrl, qualifiedId, request.signal)
       .then((next) => {
         if (generation !== generationRef.current) return;
         setSnapshot(next);
@@ -140,6 +140,7 @@ export function CapabilitySettingsEditor({
       });
     return () => {
       generationRef.current += 1;
+      request.abort();
     };
   }, [activeDigest, baseUrl, qualifiedId]);
 
@@ -152,7 +153,8 @@ export function CapabilitySettingsEditor({
   );
 
   const save = useCallback(async () => {
-    if (!snapshot || saving || !qualifiedId) return;
+    if (!snapshot || disabled || saving || !qualifiedId) return;
+    const generation = generationRef.current;
     setSaving(true);
     setError(null);
     try {
@@ -174,18 +176,20 @@ export function CapabilitySettingsEditor({
         snapshot.packageDigest,
         values,
       );
+      if (generation !== generationRef.current) return;
       setSnapshot({ ...snapshot, settings });
       setDraft(settings.values);
       pushAppToast({ level: "info", text: uiText("settings.capabilities.pluginSettings.savedToast") });
       onClose();
     } catch (reason) {
+      if (generation !== generationRef.current) return;
       setError(
         reason instanceof Error ? reason.message : uiText("settings.capabilities.pluginSettings.saveFailed"),
       );
     } finally {
-      setSaving(false);
+      if (generation === generationRef.current) setSaving(false);
     }
-  }, [baseUrl, draft, editableFields, onClose, qualifiedId, saving, snapshot]);
+  }, [baseUrl, disabled, draft, editableFields, onClose, qualifiedId, saving, snapshot]);
 
   if (!plugin) return null;
 

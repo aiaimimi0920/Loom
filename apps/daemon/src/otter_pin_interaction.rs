@@ -8,7 +8,7 @@ pub(crate) use store::Store;
 
 pub(crate) const REPORT: &str = "/v1/otter/pin-interaction-report";
 pub(crate) const LIMIT: usize = 8 * 1024;
-const PROTOCOL: &str = "neuro.otter.pin-interaction.v1";
+const PROTOCOL: &str = "neuro.otter.pin-interaction.v2";
 const MAX_REVISION: u64 = (1 << 53) - 1;
 const TTL: u64 = 10_000;
 type Failure = (u16, &'static str);
@@ -29,6 +29,9 @@ enum Action {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Policy {
     double_click_action: Action,
+    // Both report and intent must carry the choice. Never accept a missing
+    // privacy switch as a request to disable it.
+    force_redaction: bool,
 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
