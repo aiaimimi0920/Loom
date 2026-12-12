@@ -34,10 +34,19 @@ While the optional HTTPS LAN listener is running (`8766`, see [LAN connection](.
 The **Canvas** workbench renders live Otter stickers/nodes, directional input/output ports, Bezier connection wires, and image previews from `GET /v1/hook-bridge/canvas` and `GET /v1/hook-bridge/canvas/sources` (`apps/daemon/src/otter_canvas/` and `apps/daemon/src/runtime/otter_live_*.rs`):
 
 - **Single-row Live Desktop & host selector**: the Canvas header pairs the source switcher (`Live desktop` vs. saved workflows) inline with the host/virtual-screen selector (`?target=device:<deviceId> | wall:<wallId> | display:<outputId> | group:<groupId>`).
+- **Conditional polling**: without a validator the GET still returns a plain snapshot.
+  `ifCanvasToken=initial` requests `{snapshot, canvasToken}`; echo the returned 64-hex token
+  on the same daemon and target for a new envelope or `{"unchanged":true}` (HTTP 200,
+  `Cache-Control: no-store`). Tokens are not credentials. The daemon checks access and
+  resolves current disk, layout and overlay state first. Only the same immutable document
+  can skip serialization; rebuilt views compare the complete snapshot, not just revision.
 - **Canonical local & remote sources**:
   - Local Otter session files (`%APPDATA%\Otter\workspace.json` and `%LOCALAPPDATA%\OtterNative\workspace.json`, with legacy fallback to `%APPDATA%\com.yamiyu.hook\session.json`), reconciled live on Windows against visible `Otter.Native.Workspace`, `Otter.Native.Live`, and `Otter.Native.Tile` top-level windows (honoring DWM cloaking and `GetWindowDisplayAffinity` capture-protection flags so closed, moved, or newly pinned stickers reflect immediately before disk checkpointing).
   - **Directional ports & live wire detection**: `otter_canvas/ports.rs` and `otter_canvas/live_edges.rs` materialize left-input and right-output port anchors (`OtterCanvasPort`) and synthesize Bezier links from workspace `links`, node upstream metadata, and live Windows `Otter.Native.WorkspaceChrome` overlay inspection (`otter_live_chrome_links.rs` / `otter_live_chrome_curves.rs`), matching Otter's on-screen port strips and curves in real time.
   - Paired remote device canvas snapshots (`POST /v1/otter-sync/devices/{deviceId}/canvas`), active projections, and `loom.hook.workflow.sync` graphs (`hook-live` -> `latest.yaml` when at or ahead of on-disk `documentRevision`).
+    The registry shares one immutable body per source (32 devices, 6 MiB each).
+    Up to two derived views per source share a global 32 MiB estimated retention budget,
+    separate from in-flight readers. File-backed preview candidates bypass this cache.
 - **Preview security boundary**: `GET /v1/hook-bridge/canvas/nodes/{nodeId}/preview` resolves `nodeId` strictly against the daemon's active/target-scoped canvas document, canonicalizes local files under the session's `images/`/`clipboard_cache/` or Otter clipboard-cache roots (20 MiB cap, 128-byte data-URL header cap, traversal depth 64), and never fetches arbitrary remote HTTP(S) URLs.
 - **Interactive actions**: supports pan, zoom (`5%..=600%`), Home-to-fit, minimap navigation, connected-component selection, saving to Loom workflows (`/v1/hook-bridge/canvas/workflows/*`), desktop `reference` instantiation, and exporting subgraphs into the Art creation wizard.
 
@@ -58,9 +67,19 @@ Loom stores and executes Art and Otter workflows through `loom_workflow_store` a
 
 - `GET /v1/otter-sync/devices` & `POST /v1/otter-sync/devices/{deviceId}/state`: reads or updates live execution state (`idle`, `running`, `paused`, `failed`), active workflow/node IDs, and progress (device sessions can update only their own `deviceId`).
 - `GET /v1/otter-sync/history` & `POST /v1/otter-sync/history/archive`: lists or archives reusable workflow snapshots (`201 Created`).
+  Successful atomic writes seed a bounded in-memory metadata index without retaining
+  workflow bodies. Independent reads still check all bytes with SHA-256. Only same-root
+  requests already waiting before a successful read started may share its result;
+  neither unchanged timestamps nor a time-to-live can validate an archive.
 - `POST /v1/otter-sync/history/{entryId}/restore` & `DELETE /v1/otter-sync/history/{entryId}` (admin): restores an archived workflow into `WorkflowStore` (broadcasting a bridge update) or deletes the entry.
 
 ## 6. Direct projection, Otter display language, and Companion App Settings Hub
+
+Live and Wall server WebSocket viewers borrow immutable frame bytes for one synchronous
+write. Wall headers and timestamps remain per viewer. The worker drains control replies,
+rechecks the viewer and source epoch, and writes the server frame under the existing
+transport limits. A failed media write terminates the stream without appending a Close
+frame to a partial payload. Socket completion does not attest to remote presentation.
 
 ### Joint acceptance with Otter
 

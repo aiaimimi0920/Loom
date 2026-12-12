@@ -38,6 +38,7 @@ fn route_surfaces_devices(
         }
         ("GET", "/v1/hook-bridge/canvas") => otter_canvas_snapshot_for_target(
             request.query_parameter("target").as_deref(),
+            request.query_parameter("ifCanvasToken").as_deref(),
             device_registry,
             walls,
             control_plane_root,
@@ -54,7 +55,10 @@ fn route_surfaces_devices(
             )
         }
         ("POST", path) if PROJECTION_ROUTES.contains(&path) => handle_projection_route(
-            path, &request.body, authenticated_device_id.as_deref(), device_registry,
+            path,
+            &request.body,
+            authenticated_device_id.as_deref(),
+            device_registry,
         ),
         ("POST", "/v1/surfaces/resources") => {
             create_surface_resource(&request.body, surface_resources, shared_images)

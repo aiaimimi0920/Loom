@@ -81,8 +81,21 @@ fn otter_canvas_sources_and_target_scoping_expose_devices_groups_and_walls() {
         })),
     );
     assert_eq!(sync_status, 200);
-    let (other_remote_id, _) = wall_http::pair(port, "Remote Studio PC");
+    let (other_remote_id, other_token) = wall_http::pair(port, "Remote Studio PC");
     assert_ne!(other_remote_id, remote_id);
+    let current = || {
+        otter_sync::device_canvas_snapshot(&root, &remote_id)
+            .unwrap()
+            .unwrap()
+    };
+    let first = current();
+    let route = format!("/v1/otter-sync/devices/{remote_id}/canvas");
+    let (denied, _) = wall_http::device(port, &other_token, "POST", &route, Some(json!({})));
+    assert_eq!(denied, 403);
+    assert!(Arc::ptr_eq(&first, &current()));
+    assert!(otter_sync::device_canvas_snapshot(&session_dir, &remote_id)
+        .unwrap()
+        .is_none());
 
     let endpoint_id = format!("tile-{}", "a".repeat(64));
     let output_id = format!("monitor-{}", "b".repeat(64));
@@ -135,6 +148,12 @@ fn otter_canvas_sources_and_target_scoping_expose_devices_groups_and_walls() {
     let (src_status, sources) =
         wall_http::admin(port, "GET", "/v1/hook-bridge/canvas/sources", None);
     assert_eq!(src_status, 200);
+    assert_eq!(
+        first
+            .normalizations
+            .load(std::sync::atomic::Ordering::Relaxed),
+        0
+    );
     let devices = sources["devices"].as_array().unwrap();
     assert!(devices
         .iter()
@@ -174,6 +193,19 @@ fn otter_canvas_sources_and_target_scoping_expose_devices_groups_and_walls() {
     assert_eq!(remote_canvas["nodes"][0]["id"], "remote-pin-1");
     let preview_url = remote_canvas["nodes"][0]["previewUrl"].as_str().unwrap();
     assert!(preview_url.contains("target=device%3A"));
+    let poll = |token: &str| {
+        format!("/v1/hook-bridge/canvas?target=device%3A{remote_id}&ifCanvasToken={token}")
+    };
+    let (status, initial) = wall_http::admin(port, "GET", &poll("initial"), None);
+    assert_eq!(status, 200);
+    assert_eq!(initial["snapshot"], remote_canvas);
+    let token = initial["canvasToken"].as_str().unwrap();
+    let (status, unchanged) = wall_http::admin(port, "GET", &poll(token), None);
+    assert_eq!(status, 200);
+    assert_eq!(unchanged, json!({"unchanged":true}));
+    let (status, denied) = wall_http::device(port, &remote_token, "GET", &poll(token), None);
+    assert!(matches!(status, 401 | 403));
+    assert!(denied.get("unchanged").is_none());
 
     let (status, other_canvas) = wall_http::admin(
         port,
@@ -192,6 +224,33 @@ fn otter_canvas_sources_and_target_scoping_expose_devices_groups_and_walls() {
     );
     assert_eq!(wall_canvas["nodes"].as_array().unwrap().len(), 1);
     assert_eq!(wall_canvas["nodes"][0]["id"], "remote-pin-1");
+
+    let old = Arc::downgrade(&first);
+    let (replaced, _) = wall_http::device(
+        port,
+        &remote_token,
+        "POST",
+        &route,
+        Some(json!({"stickers":[{"id":"remote-pin-2"}],"links":[]})),
+    );
+    assert_eq!(replaced, 200);
+    let (status, changed) = wall_http::admin(port, "GET", &poll(token), None);
+    assert_eq!(status, 200);
+    assert_eq!(changed["snapshot"]["nodes"][0]["id"], "remote-pin-2");
+    assert_ne!(changed["canvasToken"], token);
+    let next = current();
+    assert!(!Arc::ptr_eq(&first, &next));
+    let target = format!("device:{remote_id}");
+    assert_eq!(
+        first.document(&target).unwrap().snapshot.nodes[0].id,
+        "remote-pin-1"
+    );
+    assert_eq!(
+        next.document(&target).unwrap().snapshot.nodes[0].id,
+        "remote-pin-2"
+    );
+    drop(first);
+    assert!(old.upgrade().is_none());
 
     restore_env("LOOM_HOOK_SESSION_PATH", previous_session_path);
     clear_otter_canvas_runtime_state(None);

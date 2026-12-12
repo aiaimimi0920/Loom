@@ -1,3 +1,10 @@
+fn canvas_node_id(node: &Value) -> Option<&str> {
+    node.get("id")?
+        .as_str()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+}
+
 impl OtterCanvasDocument {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn read(session_path: &Path) -> Result<Self, OtterCanvasError> {
@@ -14,7 +21,7 @@ impl OtterCanvasDocument {
 
     pub(crate) fn from_serialized_root(
         source_path: &Path,
-        bytes: Vec<u8>,
+        bytes: impl AsRef<[u8]>,
         root: Value,
         updated_at: Option<String>,
     ) -> Self {
@@ -36,7 +43,7 @@ impl OtterCanvasDocument {
             );
         }
         for raw_node in canvas_nodes(&root, canvas_source) {
-            let Some(id) = non_empty_string(raw_node.get("id")) else {
+            let Some(id) = canvas_node_id(raw_node).map(str::to_owned) else {
                 warnings.push("Skipped Otter node with missing or invalid ID.".to_owned());
                 continue;
             };
@@ -100,7 +107,7 @@ impl OtterCanvasDocument {
             let group_id = node_string(raw_node, "groupId");
 
             raw_port_hints.insert(id.clone(), extract_raw_node_port_hints(raw_node));
-            raw_nodes.insert(id.clone(), raw_node.clone());
+            raw_nodes.insert(id.clone(), raw_node);
 
             nodes.push(OtterCanvasNode {
                 id,
@@ -233,7 +240,7 @@ impl OtterCanvasDocument {
         let groups = parse_canvas_groups(&root);
         let snapshot = OtterCanvasSnapshot {
             available: true,
-            revision: revision_for(&bytes, &preview_versions),
+            revision: revision_for(bytes.as_ref(), &preview_versions),
             updated_at,
             workflow_id: non_empty_string(root.get("workflowId")),
             bounds: canvas_bounds(&nodes),

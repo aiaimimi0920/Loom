@@ -88,7 +88,7 @@ mod tests {
         fs::create_dir_all(&path).unwrap();
         let marker = path.join("existing");
         fs::write(&marker, b"preserve").unwrap();
-        assert!(save_history(root, &Default::default()).is_err());
+        assert!(save_history(root, &Default::default(), &mut None).is_err());
         assert_eq!(fs::read(marker).unwrap(), b"preserve");
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
     }
@@ -118,7 +118,7 @@ mod tests {
                     serde_json::to_value(expected).unwrap()
                 );
             }
-            save_history(root, &full).unwrap();
+            save_history(root, &full, &mut None).unwrap();
             let mut expected = serde_json::to_vec_pretty(&full).unwrap();
             expected.push(b'\n');
             assert_eq!(fs::read(&path).unwrap(), expected);

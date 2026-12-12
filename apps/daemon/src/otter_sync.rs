@@ -2,10 +2,9 @@
 //! and two-level Host Device -> App Sessions hierarchy helpers.
 
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::Result;
 use loom_protocol::HookEvent;
@@ -19,6 +18,7 @@ mod history;
 #[path = "otter_sync_restore.rs"]
 mod restore;
 
+use crate::otter_canvas::remote::RemoteCanvasSnapshot;
 use crate::{
     broadcast_otter_bridge_json, invalid_request, path_id, path_id_with_suffix, structured_error,
     unix_time_millis, ParsedHttpRequest, SharedOtterBridgeRuntime,
@@ -100,7 +100,7 @@ struct ArchiveWorkflowRequest {
 }
 
 type LiveSyncMap = BTreeMap<(PathBuf, String), OtterDeviceSyncState>;
-type LiveCanvasMap = BTreeMap<(PathBuf, String), (Vec<u8>, Value, u64)>;
+type LiveCanvasMap = BTreeMap<(PathBuf, String), Arc<RemoteCanvasSnapshot>>;
 
 fn live_sync_map() -> &'static Mutex<LiveSyncMap> {
     static MAP: OnceLock<Mutex<LiveSyncMap>> = OnceLock::new();
@@ -112,11 +112,15 @@ fn live_canvas_map() -> &'static Mutex<LiveCanvasMap> {
     MAP.get_or_init(|| Mutex::new(BTreeMap::new()))
 }
 
-pub fn device_canvas_snapshot(root: &Path, device_id: &str) -> Option<(Vec<u8>, Value, u64)> {
-    live_canvas_map()
+pub(crate) fn device_canvas_snapshot(
+    root: &Path,
+    device_id: &str,
+) -> Result<Option<Arc<RemoteCanvasSnapshot>>> {
+    let key = (root.to_owned(), device_id.to_owned());
+    let map = live_canvas_map()
         .lock()
-        .ok()
-        .and_then(|map| map.get(&(root.to_owned(), device_id.to_owned())).cloned())
+        .map_err(|_| anyhow::anyhow!("Otter remote canvas map unavailable"))?;
+    Ok(map.get(&key).cloned())
 }
 
 fn history_lock() -> &'static Mutex<Option<history::Cached>> {
@@ -138,34 +142,7 @@ fn load_history(control_plane_root: &Path) -> Result<HistoryDocument> {
     }
 }
 
-fn save_history(control_plane_root: &Path, doc: &HistoryDocument) -> Result<()> {
-    let path = history_path(control_plane_root);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension(format!("tmp-{}", Uuid::new_v4()));
-    let file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-    let result = (|| -> Result<()> {
-        let mut out = std::io::BufWriter::with_capacity(64 * 1024, file);
-        serde_json::to_writer_pretty(&mut out, doc)?;
-        out.write_all(b"\n")?;
-        out.flush()?;
-        out.get_ref().sync_all()?;
-        drop(out);
-        fs::rename(&tmp, &path)?;
-        Ok(())
-    })();
-    if let Err(error) = result {
-        // Only our create_new succeeded; never clean up the existing archive.
-        if let Err(cleanup) = fs::remove_file(&tmp) {
-            return Err(error.context(format!(
-                "workflow history temporary cleanup failed: {cleanup}"
-            )));
-        }
-        return Err(error);
-    }
-    Ok(())
-}
+use history::save_history;
 
 fn live_sync_snapshot(root: &Path) -> Vec<OtterDeviceSyncState> {
     live_sync_map()
@@ -351,20 +328,29 @@ pub fn route(
                 return Some(invalid_request("canvas JSON exceeds nesting limit"));
             }
             let updated_at_ms = unix_time_millis();
-            let bytes = request.body.as_bytes().to_vec();
-            if let Ok(mut map) = live_canvas_map().lock() {
-                let key = (control_plane_root.to_owned(), device_id.to_owned());
-                if map.len() >= MAX_CANVAS_DEVICES && !map.contains_key(&key) {
-                    if let Some(oldest) = map
-                        .iter()
-                        .min_by_key(|(_, (_, _, ts))| *ts)
-                        .map(|(k, _)| k.clone())
-                    {
-                        map.remove(&oldest);
-                    }
-                }
-                map.insert(key, (bytes, root, updated_at_ms));
-            }
+            let key = (control_plane_root.to_owned(), device_id.to_owned());
+            let snapshot = Arc::new(RemoteCanvasSnapshot::new(
+                control_plane_root,
+                device_id,
+                &request.body,
+                &root,
+                updated_at_ms,
+            ));
+            let Ok(mut map) = live_canvas_map().lock() else {
+                return Some(Err(anyhow::anyhow!("Otter remote canvas map unavailable")));
+            };
+            let oldest = if map.len() >= MAX_CANVAS_DEVICES && !map.contains_key(&key) {
+                map.iter()
+                    .min_by_key(|(_, v)| v.updated_at_ms)
+                    .map(|(k, _)| k.clone())
+            } else {
+                None
+            };
+            let retired = oldest.and_then(|k| map.remove(&k));
+            let replaced = map.insert(key, snapshot);
+            drop(map);
+            // The final reader may own a large normalized document. Never free it under this lock.
+            drop((retired, replaced));
             Some(
                 serde_json::to_string(
                     &json!({ "deviceId": device_id, "updatedAtMs": updated_at_ms }),
@@ -391,7 +377,7 @@ pub fn route(
                     json!({ "code": "workflow_archive_too_large" }),
                 ));
             }
-            let _guard = history_lock()
+            let mut cached = history_lock()
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut doc = match load_history(control_plane_root) {
@@ -413,7 +399,7 @@ pub fn route(
                 archived_at_ms: unix_time_millis(),
             };
             doc.entries.push(entry.clone());
-            if let Err(error) = save_history(control_plane_root, &doc) {
+            if let Err(error) = save_history(control_plane_root, &doc, &mut cached) {
                 return Some(Err(error));
             }
             Some(
@@ -453,7 +439,7 @@ pub fn route(
                 ));
             }
             let entry_id = path_id(path, "/v1/otter-sync/history/").expect("checked");
-            let _guard = history_lock()
+            let mut cached = history_lock()
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut doc = match load_history(control_plane_root) {
@@ -465,7 +451,7 @@ pub fn route(
             if doc.entries.len() == before {
                 return Some(structured_error(404, json!({ "code": "entry_not_found" })));
             }
-            if let Err(error) = save_history(control_plane_root, &doc) {
+            if let Err(error) = save_history(control_plane_root, &doc, &mut cached) {
                 return Some(Err(error));
             }
             Some(

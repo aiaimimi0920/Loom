@@ -13,7 +13,8 @@ export function keepNewestOtterCanvasSnapshot(
   next: OtterCanvasSnapshot,
 ): OtterCanvasSnapshot {
   if (previous?.available && !next.available) return previous;
-  return previous?.revision === next.revision && previous.available === next.available ? previous : next;
+  return previous?.revision === next.revision && previous.available === next.available &&
+    previous.canvasToken === next.canvasToken ? previous : next;
 }
 
 export interface OwnedCanvasSnapshot {

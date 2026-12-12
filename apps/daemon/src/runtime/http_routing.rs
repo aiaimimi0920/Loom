@@ -391,6 +391,18 @@ fn route_request(runtime: &DaemonRuntime, request: &ParsedHttpRequest) -> RouteR
         route_runtime_response(runtime, request)
     }));
     match response {
+        // A poll URL stays the same until the next mutation. Neither a full
+        // snapshot nor an unchanged marker can be served from an HTTP cache.
+        Ok(Ok(RouteResponse::Text { status, body }))
+            if request.method == "GET"
+                && request.path.split('?').next() == Some("/v1/hook-bridge/canvas") =>
+        {
+            RouteResponse::TextWithHeaders {
+                status,
+                body,
+                headers: vec![("Cache-Control".to_owned(), "no-store".to_owned())],
+            }
+        }
         Ok(Ok(response)) => response,
         Ok(Err(error)) => {
             eprintln!("loom request routing failed: {error:#}");

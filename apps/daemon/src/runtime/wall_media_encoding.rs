@@ -81,11 +81,31 @@ impl WallMediaProfile {
     }
 }
 
-fn encode_wall_media_frame(
+enum WallPixels {
+    Raw(Arc<Vec<u8>>),
+    Png(Arc<WallPngImage>),
+}
+
+impl WallPixels {
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Raw(wire) => &wire[loom_protocol::LIVE_BINARY_HEADER_LEN..],
+            Self::Png(image) => &image.bytes,
+        }
+    }
+}
+
+// Keep the frame or PNG reservation alive only until this viewer finishes writing.
+struct WallTransmission {
+    header: [u8; loom_protocol::wall::media::WALL_MEDIA_HEADER_LEN],
+    pixels: WallPixels,
+}
+
+fn prepare_wall_media_frame(
     frame: &StoredLiveFrame,
     walls: &SharedWallStore,
     profile: WallMediaProfile,
-) -> std::result::Result<Option<Vec<u8>>, &'static str> {
+) -> std::result::Result<Option<WallTransmission>, &'static str> {
     let Some(representation) = frame.representation(LiveMediaProfile::Legacy)? else {
         return Ok(None);
     };
@@ -111,29 +131,37 @@ fn encode_wall_media_frame(
         dropped_frames: u32_at(48),
         codec: profile.codec,
     };
-    let image = if profile.codec == WallMediaCodec::Png {
+    let pixels = if profile.codec == WallMediaCodec::Png {
         let Some(image) = frame.wall_png_image(bytes, metadata.width, metadata.height, profile)?
         else {
             return Ok(None);
         };
-        Some(image)
-    } else {
-        None
-    };
-    let payload = if let Some(image) = image.as_ref() {
         metadata.width = image.width;
         metadata.height = image.height;
-        image.bytes.as_slice()
+        WallPixels::Png(image)
     } else {
-        &bytes[64..]
+        WallPixels::Raw(representation)
     };
     metadata.sent_timestamp_ms = walls
         .media_timestamp(Instant::now())
         .map_err(|_| "wall_clock_unavailable")?;
-    WallMediaFrame { metadata, payload }
-        .encode()
-        .map(Some)
-        .map_err(|_| "wall_media_frame_limit")
+    let header = WallMediaFrame {
+        metadata,
+        payload: pixels.bytes(),
+    }
+    .encode_header()
+    .map_err(|_| "wall_media_frame_limit")?;
+    Ok(Some(WallTransmission { header, pixels }))
+}
+
+#[cfg(test)]
+fn encode_wall_media_frame(
+    frame: &StoredLiveFrame,
+    walls: &SharedWallStore,
+    profile: WallMediaProfile,
+) -> std::result::Result<Option<Vec<u8>>, &'static str> {
+    Ok(prepare_wall_media_frame(frame, walls, profile)?
+        .map(|wire| [wire.header.as_slice(), wire.pixels.bytes()].concat()))
 }
 
 // Plan before looking up the cache. Distinct viewer limits can resolve to

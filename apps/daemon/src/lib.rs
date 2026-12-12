@@ -234,6 +234,8 @@ include!("runtime/live_source_binding.rs");
 include!("runtime/live_session_route_support.rs");
 include!("runtime/live_media_device_grant.rs");
 include!("runtime/live_media_transport.rs");
+#[path = "runtime/live_media_send.rs"]
+mod live_media_send;
 include!("runtime/live_media_websocket.rs");
 include!("runtime/wall_media_encoding.rs");
 include!("runtime/wall_png_cache.rs");

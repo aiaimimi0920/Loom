@@ -33,9 +33,18 @@ pub struct WallMediaFrame<'a> {
 }
 impl<'a> WallMediaFrame<'a> {
     pub fn encode(&self) -> Result<Vec<u8>, WallValidationError> {
+        let header = self.encode_header()?;
+        let mut bytes = Vec::with_capacity(WALL_MEDIA_HEADER_LEN + self.payload.len());
+        bytes.extend_from_slice(&header);
+        bytes.extend_from_slice(self.payload);
+        Ok(bytes)
+    }
+
+    /// Validate the complete message but let a sender borrow the original pixels.
+    pub fn encode_header(&self) -> Result<[u8; WALL_MEDIA_HEADER_LEN], WallValidationError> {
         self.validate()?;
         let m = self.metadata;
-        let mut bytes = vec![0; WALL_MEDIA_HEADER_LEN + self.payload.len()];
+        let mut bytes = [0; WALL_MEDIA_HEADER_LEN];
         bytes[..8].copy_from_slice(&[b'N', b'L', b'W', b'M', 1, 1, 0, 80]);
         for (offset, value) in [
             (8, m.epoch),
@@ -60,7 +69,6 @@ impl<'a> WallMediaFrame<'a> {
             WallMediaCodec::RawBgra => 1,
             WallMediaCodec::Png => 2,
         };
-        bytes[WALL_MEDIA_HEADER_LEN..].copy_from_slice(self.payload);
         Ok(bytes)
     }
     pub fn decode(bytes: &'a [u8]) -> Result<Self, WallValidationError> {
@@ -205,6 +213,10 @@ mod tests {
             assert_eq!(frame.metadata.received_timestamp_ms, 1_700_000_000_020);
             assert_eq!(frame.metadata.sent_timestamp_ms, 1_700_000_000_024);
             assert_eq!(frame.metadata.codec, codec);
+            assert_eq!(
+                frame.encode_header().unwrap(),
+                bytes[..WALL_MEDIA_HEADER_LEN]
+            );
             assert_eq!(frame.encode().unwrap(), bytes);
             if codec == WallMediaCodec::Png {
                 let mut invalid = bytes;
@@ -231,6 +243,11 @@ mod tests {
             payload: &[1, 2, 3, 255],
         };
         let bytes = frame.encode().unwrap();
+        let truncated = WallMediaFrame {
+            metadata: frame.metadata,
+            payload: &frame.payload[..3],
+        };
+        assert!(truncated.encode_header().is_err());
         assert_eq!(
             WallMediaFrame::decode(&bytes).unwrap().metadata,
             frame.metadata

@@ -209,8 +209,10 @@ fn handle_wall_live_upgrade<S: LiveMediaSocket>(
                 tungstenite::protocol::Role::Server,
                 Some(config),
             );
-            run_wall_live_socket(&mut socket, &sessions, &walls, &devices, &grant);
-            let _ = socket.close(None);
+            // Drop the transport on a failed write, never append Close mid-frame.
+            if run_wall_live_socket(&mut socket, &sessions, &walls, &devices, &grant).is_ok() {
+                let _ = socket.close(None);
+            }
         });
     match worker {
         Ok(worker) => runtime.live_sessions.track_media_worker(worker),
@@ -224,12 +226,12 @@ fn run_wall_live_socket<S: LiveMediaSocket>(
     walls: &SharedWallStore,
     devices: &SharedDeviceRegistryStore,
     grant: &WallLiveGrant,
-) {
+) -> tungstenite::Result<()> {
     if grant.authorize(walls, devices).is_err() {
-        return;
+        return Ok(());
     }
     let Ok(video_lease) = LiveVideoViewerLease::acquire(sessions, &grant.session_id, false) else {
-        return;
+        return Ok(());
     };
     let (mut epoch, mut frame_id) = (0, 0);
     let mut last_ping = Instant::now();
@@ -254,10 +256,13 @@ fn run_wall_live_socket<S: LiveMediaSocket>(
             Ok(Some(frame)) => {
                 next_frame_at =
                     Instant::now() + Duration::from_micros(1_000_000 / grant.profile.fps);
-                match encode_wall_media_frame(&frame, walls, grant.profile) {
-                    Ok(Some(bytes)) => {
+                match prepare_wall_media_frame(&frame, walls, grant.profile) {
+                    Ok(Some(message)) => {
+                        let ready = live_media_send::prepare(socket)?;
                         // Encoding holds no registry lock; revoke before sending if ownership changed.
-                        if grant.authorize(walls, devices).is_err() {
+                        if sessions.media_cancelled.load(Ordering::SeqCst)
+                            || grant.authorize(walls, devices).is_err()
+                        {
                             break;
                         }
                         // A superseded epoch drops only this candidate; the current owner can fetch its new frame.
@@ -266,9 +271,7 @@ fn run_wall_live_socket<S: LiveMediaSocket>(
                         {
                             continue;
                         }
-                        if socket.send(tungstenite::Message::Binary(bytes)).is_err() {
-                            break;
-                        }
+                        live_media_send::binary(ready, &message.header, message.pixels.bytes())?;
                         epoch = frame.epoch;
                         frame_id = frame.frame_id;
                         last_ping = Instant::now();
@@ -285,9 +288,7 @@ fn run_wall_live_socket<S: LiveMediaSocket>(
                 }
             }
             Ok(None) if last_ping.elapsed() >= Duration::from_secs(2) => {
-                if socket.send(tungstenite::Message::Ping(Vec::new())).is_err() {
-                    break;
-                }
+                socket.send(tungstenite::Message::Ping(Vec::new()))?;
                 last_ping = Instant::now();
             }
             Ok(None) => {}
@@ -298,4 +299,5 @@ fn run_wall_live_socket<S: LiveMediaSocket>(
             break;
         }
     }
+    Ok(())
 }

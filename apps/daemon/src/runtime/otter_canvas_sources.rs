@@ -144,22 +144,17 @@ fn load_remote_device_canvas_document(
     device_registry: &SharedDeviceRegistryStore,
     control_plane_root: &Path,
 ) -> Result<Arc<otter_canvas::OtterCanvasDocument>> {
-    if let Some((bytes, root, updated_at_ms)) =
-        otter_sync::device_canvas_snapshot(control_plane_root, &group.id)
-    {
-        let fake_path = control_plane_root
-            .join("otter-sync")
-            .join(format!("{}.json", group.id));
-        let doc = otter_canvas::OtterCanvasDocument::from_serialized_root(
-            &fake_path,
-            bytes,
-            root,
-            Some(updated_at_ms.to_string()),
-        )
-        .with_target_preview_urls(Some(target_param));
-        return Ok(Arc::new(doc));
+    if let Some(snapshot) = otter_sync::device_canvas_snapshot(control_plane_root, &group.id)? {
+        return snapshot.document(target_param);
     }
+    load_projected_device_canvas_document(group, target_param, device_registry)
+}
 
+fn load_projected_device_canvas_document(
+    group: &LogicalCanvasDevice,
+    target_param: &str,
+    device_registry: &SharedDeviceRegistryStore,
+) -> Result<Arc<otter_canvas::OtterCanvasDocument>> {
     let (projected, latest_ts) = {
         let store = device_registry
             .lock()
@@ -381,12 +376,15 @@ fn list_otter_canvas_sources(
     for group in &logical_devices {
         let node_count = if group.is_local {
             local_doc.snapshot.nodes.len()
+        } else if let Some(snapshot) =
+            otter_sync::device_canvas_snapshot(control_plane_root, &group.id)?
+        {
+            snapshot.node_count
         } else {
-            load_remote_device_canvas_document(
+            load_projected_device_canvas_document(
                 group,
                 &format!("device:{}", group.id),
                 device_registry,
-                control_plane_root,
             )
             .map(|doc| doc.snapshot.nodes.len())
             .unwrap_or(0)

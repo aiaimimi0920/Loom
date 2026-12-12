@@ -5,9 +5,9 @@ import { HOOK_CANVAS_POLL_INTERVAL_MS } from "../app/appShell.tsx";
 import { createSingleFlightGate } from "../../services/latestRequest.ts";
 import { startDisplayPolling } from "../../services/displayPolling.ts";
 import {
+  createOtterCanvasReader,
   DEFAULT_LIVE_CANVAS_TARGET,
   listOtterCanvasSources,
-  readOtterCanvasSnapshot,
   updateOwnedCanvasSnapshot,
   type OwnedCanvasSnapshot,
   type OtterCanvasDesktopSource,
@@ -72,12 +72,13 @@ export function useOtterCanvasLiveTarget({
     if (!isLive || isDefaultTarget) return;
     let cancelled = false;
     const flight = createSingleFlightGate();
+    const reader = createOtterCanvasReader(baseUrl, selectedLiveTarget);
     setTargetedSnapshot(null);
     const loadTargetSnapshot = () => flight.run(async () => {
       if (cancelled) return;
       try {
-        const next = await readOtterCanvasSnapshot(baseUrl, selectedLiveTarget);
-        if (!cancelled) {
+        const next = await reader.read();
+        if (next && !cancelled) {
           setTargetedSnapshot((previous) => updateOwnedCanvasSnapshot(previous, targetOwner, next));
         }
       } catch {

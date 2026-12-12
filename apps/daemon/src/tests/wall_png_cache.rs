@@ -70,6 +70,21 @@ mod wall_png_cache_tests {
         assert_eq!(reserved.bytes, first.bytes.capacity());
         let root = unique_temp_dir("wall-png-shared-times");
         let walls = Arc::new(WallStore::open(&root).unwrap());
+        let png = prepare_wall_media_frame(&frame, &walls, profile(6))
+            .unwrap()
+            .unwrap();
+        assert!(std::ptr::eq(png.pixels.bytes(), first.bytes.as_slice()));
+        let raw = prepare_wall_media_frame(
+            &frame,
+            &walls,
+            WallMediaProfile {
+                codec: WallMediaCodec::RawBgra,
+                ..profile(2)
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert!(std::ptr::eq(raw.pixels.bytes(), &frame.bytes[64..]));
         let a = encode_wall_media_frame(&frame, &walls, profile(2))
             .unwrap()
             .unwrap();

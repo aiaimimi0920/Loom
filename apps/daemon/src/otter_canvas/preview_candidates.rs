@@ -114,7 +114,8 @@ fn sticker_accepts_upstream_without_local_edits(node: &Value) -> bool {
 }
 
 fn sticker_requires_local_baked_preview(node: &Value) -> bool {
-    if sticker_accepts_upstream_without_local_edits(node) && node_preview_only_sources(node).is_empty()
+    if sticker_accepts_upstream_without_local_edits(node)
+        && node_preview_only_sources(node).is_empty()
     {
         return false;
     }
@@ -206,7 +207,7 @@ fn node_preview_sources(node: &Value) -> Vec<String> {
 
 fn resolve_effective_preview_source(
     node_id: &str,
-    raw_nodes: &HashMap<String, Value>,
+    raw_nodes: &HashMap<String, impl std::borrow::Borrow<Value>>,
     image_inputs: &HashMap<&str, &str>,
     session_dir: &Path,
     preview_roots: &[PathBuf],
@@ -229,7 +230,8 @@ fn resolve_effective_preview_source(
 
     let resolved = raw_nodes
         .get(node_id)
-        .map_or_else(OtterCanvasResolvedPreview::default, |node| {
+        .map(std::borrow::Borrow::borrow)
+        .map_or_else(OtterCanvasResolvedPreview::default, |node: &Value| {
             let node_kind = classify_node(
                 node_type(node).as_deref(),
                 node_string(node, "artId").as_deref(),

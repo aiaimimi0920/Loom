@@ -1,30 +1,36 @@
-//! Read-only projections of the workflow archive. Never return workflow bodies
+//! Metadata projections of the workflow archive. Never return workflow bodies
 //! or retain all decoded bodies just to count or list the entries.
 use super::{history_lock, history_path};
 use anyhow::Result;
+use ring::digest::{Context, Digest, SHA256};
 use serde::{de::Visitor, Deserialize, Deserializer, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     fmt,
     fs::File,
     io::{self, BufReader, Read, Seek},
     path::{Path, PathBuf},
     sync::Arc,
+    time::Instant,
 };
+
+#[path = "otter_sync_history_writer.rs"]
+mod writer;
+pub(super) use writer::save_history;
 
 // Keep at most one small metadata projection, never the serialized archive.
 // Check the actual file, not just timestamps: imports can preserve both size and mtime.
 pub(super) struct Cached {
     root: PathBuf,
-    digest: [u8; 32],
+    digest: Digest,
     bytes: u64,
     modified: Option<std::time::SystemTime>,
     index: Arc<Index>,
+    verified_since: Option<Instant>,
 }
 
 struct CheckedReader {
     file: File,
-    hash: Sha256,
+    hash: Context,
 }
 
 impl Read for CheckedReader {
@@ -94,12 +100,31 @@ fn cacheable(index: &Index) -> bool {
 }
 
 fn read(root: &Path) -> Result<Arc<Index>> {
+    let requested = Instant::now();
     // A Windows reader can prevent rename-over-existing even with shared
     // delete access. Close the handle before allowing a writer to replace it.
     let mut cached = history_lock()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    read_projection(root, &mut cached)
+    read_queued(root, &mut cached, requested)
+}
+
+// Only readers already waiting BEFORE another reader opened the archive
+// can use its observation. Not a TTL: a late or equal-time arrival must
+// recheck the complete contents. Sharing never advances the cutoff.
+fn read_queued(root: &Path, cached: &mut Option<Cached>, requested: Instant) -> Result<Arc<Index>> {
+    if let Some(hit) = cached.as_mut() {
+        if hit.root == root && hit.verified_since.is_some_and(|start| requested < start) {
+            return Ok(Arc::clone(&hit.index));
+        }
+        hit.verified_since = None;
+    }
+    let started = Instant::now();
+    let index = read_projection(root, cached)?;
+    if let Some(hit) = cached {
+        hit.verified_since = Some(started);
+    }
+    Ok(index)
 }
 
 fn read_projection(root: &Path, cached: &mut Option<Cached>) -> Result<Arc<Index>> {
@@ -118,18 +143,28 @@ fn read_projection(root: &Path, cached: &mut Option<Cached>) -> Result<Arc<Index
     let modified = metadata.modified().ok();
     let mut reader = CheckedReader {
         file,
-        hash: Sha256::new(),
+        hash: Context::new(&SHA256),
     };
-    if let Some(hit) = cached
-        .as_ref()
-        .filter(|hit| hit.root == root && hit.bytes == bytes && hit.modified == modified)
-    {
-        io::copy(&mut reader, &mut io::sink())?;
-        let digest: [u8; 32] = reader.hash.finalize_reset().into();
-        if hit.digest == digest {
+    if let Some(hit) = cached.as_mut().filter(|hit| {
+        hit.root == root
+            && hit.bytes == bytes
+            && (hit.modified.is_none() || hit.modified == modified)
+    }) {
+        let mut buffer = vec![0; bytes.clamp(1, 128 * 1024) as usize];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(_) => (),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        if hit.digest.as_ref() == reader.hash.finish().as_ref() {
+            hit.modified = modified;
             return Ok(Arc::clone(&hit.index));
         }
         reader.file.rewind()?;
+        reader.hash = Context::new(&SHA256);
     }
     // Hash the same bytes serde consumed, even if a same-size edit required a rewind.
     let index: Arc<Index> = Arc::new(serde_json::from_reader(BufReader::with_capacity(
@@ -140,8 +175,9 @@ fn read_projection(root: &Path, cached: &mut Option<Cached>) -> Result<Arc<Index
         root: root.to_owned(),
         bytes,
         modified,
-        digest: reader.hash.finalize().into(),
+        digest: reader.hash.finish(),
         index: Arc::clone(&index),
+        verified_since: None,
     });
     Ok(index)
 }
@@ -154,6 +190,10 @@ pub(super) fn list(root: &Path) -> Result<(u16, String)> {
     let index = read(root)?;
     Ok((200, serde_json::to_string(index.as_ref())?))
 }
+
+#[cfg(test)]
+#[path = "otter_sync_history_index_tests.rs"]
+mod index_tests;
 
 #[cfg(test)]
 mod tests {
@@ -197,10 +237,10 @@ mod tests {
             ]})
         );
         {
-            let _guard = history_lock().lock().unwrap();
+            let mut cached = history_lock().lock().unwrap();
             let mut doc = load_history(root).unwrap();
             doc.entries.remove(0);
-            save_history(root, &doc).unwrap();
+            save_history(root, &doc, &mut cached).unwrap();
         }
         assert_eq!(old.entries.len(), 2);
         assert_eq!(sync_summary(root).archived_workflow_count, 1);

@@ -106,6 +106,8 @@ export interface OtterCanvasEdge {
 export interface OtterCanvasSnapshot {
   available: boolean;
   revision: string;
+  // Only for live conditional reads; distinct from the editable document revision.
+  canvasToken?: string;
   updatedAt: string | null;
   workflowId: string | null;
   bounds: OtterCanvasBounds;

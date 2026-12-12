@@ -12,6 +12,7 @@ include!("otter_canvas/graph_export.rs");
 include!("otter_canvas/scoping.rs");
 include!("otter_canvas/live_edges.rs");
 include!("otter_canvas/live_reconcile.rs");
+pub(crate) mod remote;
 
 #[cfg(test)]
 mod tests {

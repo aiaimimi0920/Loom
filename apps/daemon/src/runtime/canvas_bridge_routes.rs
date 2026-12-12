@@ -375,32 +375,44 @@ fn otter_bridge_session(hook_bridge: &SharedOtterBridgeRuntime) -> Result<(u16, 
 }
 
 fn otter_canvas_snapshot() -> Result<(u16, String)> {
-    otter_canvas_snapshot_from_result(load_active_otter_canvas_document())
+    otter_canvas_snapshot_from_result(load_active_otter_canvas_document(), None)
 }
 
 fn otter_canvas_snapshot_for_target(
     target: Option<&str>,
+    if_canvas_token: Option<&str>,
     device_registry: &SharedDeviceRegistryStore,
     walls: &SharedWallStore,
     control_plane_root: &Path,
 ) -> Result<(u16, String)> {
-    let trimmed = target.map(str::trim).filter(|value| !value.is_empty());
-    if trimmed.is_none() || trimmed == Some("device:device-000-local") {
+    let target = target
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != "device:device-000-local");
+    if target.is_none() && if_canvas_token.is_none() {
         return otter_canvas_snapshot();
     }
-    otter_canvas_snapshot_from_result(load_targeted_otter_canvas_document(
-        trimmed,
-        device_registry,
-        walls,
-        control_plane_root,
-    ))
+    let poll = match if_canvas_token {
+        Some(token) => match canvas_poll::Poll::new(control_plane_root, target, token) {
+            Some(poll) => Some(poll),
+            None => return invalid_request("invalid ifCanvasToken"),
+        },
+        None => None,
+    };
+    // Always resolve the authorized target, disk checkpoint, live windows and overlays first.
+    let document =
+        load_targeted_otter_canvas_document(target, device_registry, walls, control_plane_root);
+    otter_canvas_snapshot_from_result(document, poll)
 }
 
 fn otter_canvas_snapshot_from_result(
     result: Result<Arc<otter_canvas::OtterCanvasDocument>>,
+    poll: Option<canvas_poll::Poll<'_>>,
 ) -> Result<(u16, String)> {
     match result {
-        Ok(document) => Ok((200, serde_json::to_string(&document.snapshot)?)),
+        Ok(document) => match poll {
+            Some(poll) => Ok((200, poll.respond(&document)?)),
+            None => Ok((200, serde_json::to_string(&document.snapshot)?)),
+        },
         Err(error) => {
             eprintln!("loom Otter canvas snapshot failed: {error:#}");
             structured_error(
@@ -411,5 +423,14 @@ fn otter_canvas_snapshot_from_result(
                 }),
             )
         }
+    }
+}
+
+mod canvas_poll {
+    include!("canvas_poll.rs");
+
+    #[cfg(test)]
+    mod tests {
+        include!("canvas_poll_tests.rs");
     }
 }

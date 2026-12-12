@@ -259,15 +259,22 @@ fn run_live_media_socket<S: LiveMediaSocket>(
         LiveDeviceRole::Source => {
             run_live_source_socket(&mut socket, &sessions, &session_id, &grant, profile)
         }
-        LiveDeviceRole::Viewer => run_live_viewer_socket(
-            &mut socket,
-            &sessions,
-            &session_id,
-            &grant,
-            after_epoch,
-            after_frame_id,
-            profile,
-        ),
+        LiveDeviceRole::Viewer => {
+            if run_live_viewer_socket(
+                &mut socket,
+                &sessions,
+                &session_id,
+                &grant,
+                after_epoch,
+                after_frame_id,
+                profile,
+            )
+            .is_err()
+            {
+                // A partially written frame must not be followed by a Close frame.
+                return;
+            }
+        }
         LiveDeviceRole::Controller => {}
     }
     let _ = socket.close(grant.revocation_close());
@@ -331,11 +338,11 @@ fn run_live_viewer_socket<S: LiveMediaSocket>(
     mut after_epoch: u64,
     mut after_frame_id: u64,
     profile: LiveMediaProfile,
-) {
+) -> tungstenite::Result<()> {
     let Ok(video_lease) =
         LiveVideoViewerLease::acquire(sessions, session_id, profile == LiveMediaProfile::H264)
     else {
-        return;
+        return Ok(());
     };
     if profile == LiveMediaProfile::H264 {
         // A fresh decoder never inherits reference state from a reconnect cursor.
@@ -371,7 +378,8 @@ fn run_live_viewer_socket<S: LiveMediaSocket>(
                     }
                     Err(_) => break,
                 };
-                // The bounded wait and adaptation must not carry an obsolete Device grant into send().
+                let ready = live_media_send::prepare(socket)?;
+                // Never carry an obsolete Device grant past adaptation or control I/O.
                 if sessions.media_cancelled.load(Ordering::SeqCst)
                     || !grant.valid()
                     || !sessions.viewer_frame_authorized(session_id, &grant.device_id, frame.epoch)
@@ -388,24 +396,18 @@ fn run_live_viewer_socket<S: LiveMediaSocket>(
                 sample.wire_codec = live_media_wire_codec(&bytes);
                 sample.adaptation_ms = bounded_media_millis(adaptation_started.elapsed());
                 let write_started = Instant::now();
-                let sent = socket
-                    .send(tungstenite::Message::Binary(bytes.as_ref().clone()))
-                    .is_ok();
+                let sent = live_media_send::binary(ready, &[], &bytes);
                 sample.socket_write_ms = bounded_media_millis(write_started.elapsed());
-                sample.write_succeeded = sent;
+                sample.write_succeeded = sent.is_ok();
                 // Socket write is neither a peer receive nor presentation receipt; timing uses only the local monotonic clock.
                 sessions.record_media_forward(session_id, sample);
-                if !sent {
-                    break;
-                }
+                sent?;
                 after_epoch = frame.epoch;
                 after_frame_id = frame.frame_id;
                 last_ping = Instant::now();
             }
             Ok(None) if last_ping.elapsed() >= Duration::from_secs(2) => {
-                if socket.send(tungstenite::Message::Ping(Vec::new())).is_err() {
-                    break;
-                }
+                socket.send(tungstenite::Message::Ping(Vec::new()))?;
                 last_ping = Instant::now();
             }
             Ok(None) => {}
@@ -415,6 +417,7 @@ fn run_live_viewer_socket<S: LiveMediaSocket>(
             break;
         }
     }
+    Ok(())
 }
 
 fn service_live_viewer_control_messages<S: LiveMediaSocket>(

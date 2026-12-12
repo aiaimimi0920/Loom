@@ -28,10 +28,10 @@ import { SettingsPanel } from "./components/settings/SettingsPanel";
 import { maintainOtterBridgeAvailability } from "./services/otterBridgeAvailability";
 import { startOtterBridgeWorkflowSync } from "./services/otterBridgeWorkflowSync";
 import {
+  createOtterCanvasReader,
   getOtterCanvasRefreshTrigger,
   type OwnedCanvasSnapshot,
   updateOwnedCanvasSnapshot,
-  readOtterCanvasSnapshot,
 } from "./services/otterCanvas";
 import { createLatestRequestGate, createSingleFlightGate } from "./services/latestRequest";
 import { refreshSharedSnapshot } from "./services/snapshotRefresh";
@@ -60,7 +60,7 @@ export default function App() {
   const snapshotSingleFlight = useRef(createSingleFlightGate());
   const otterCanvasRequestGate = useRef(createLatestRequestGate());
   const otterCanvasSingleFlight = useRef(createSingleFlightGate());
-  const otterCanvasFlightBaseUrl = useRef<string | null>(null);
+  const otterCanvasReader = useRef<ReturnType<typeof createOtterCanvasReader> | null>(null);
   const accountRefreshRef = useRef<(() => void) | null>(null);
   const appMountedRef = useRef(true);
   const [activeSection, setActiveSection] = useState<SectionId>("mcp");
@@ -128,17 +128,19 @@ export default function App() {
   }, [refreshSnapshot]);
 
   const refreshOtterCanvas = useCallback(async (baseUrl: string) => {
-    if (otterCanvasFlightBaseUrl.current !== baseUrl) {
-      otterCanvasFlightBaseUrl.current = baseUrl;
+    if (otterCanvasReader.current?.baseUrl !== baseUrl) {
+      otterCanvasReader.current = createOtterCanvasReader(baseUrl);
       otterCanvasRequestGate.current.invalidate();
       otterCanvasSingleFlight.current.invalidate();
     }
+    const reader = otterCanvasReader.current;
     await otterCanvasSingleFlight.current.run(async () => {
+      if (reader !== otterCanvasReader.current || !appMountedRef.current) return;
       const requestToken = otterCanvasRequestGate.current.begin();
       try {
-        const next = await readOtterCanvasSnapshot(baseUrl);
+        const next = await reader.read();
         if (otterCanvasRequestGate.current.isCurrent(requestToken)) {
-          setCanvasCache((previous) => updateOwnedCanvasSnapshot(previous, baseUrl, next));
+          if (next) setCanvasCache((previous) => updateOwnedCanvasSnapshot(previous, baseUrl, next));
           setCanvasFailure(null);
         }
       } catch (error) {
@@ -175,6 +177,7 @@ export default function App() {
       abortController.abort();
       snapshotRequestGate.current.invalidate();
       snapshotSingleFlight.current.invalidate();
+      otterCanvasReader.current = null;
       otterCanvasRequestGate.current.invalidate();
       otterCanvasSingleFlight.current.invalidate();
     };
@@ -201,7 +204,7 @@ export default function App() {
 
   useEffect(() => {
     if (otterCanvasRefreshTrigger === null) {
-      otterCanvasFlightBaseUrl.current = null;
+      otterCanvasReader.current = null;
       otterCanvasRequestGate.current.invalidate();
       otterCanvasSingleFlight.current.invalidate();
       return;
@@ -211,9 +214,8 @@ export default function App() {
 
   // Auto-sync the Otter canvas while online. Otter persists position and image
   // edits to session.json without always emitting a bridge broadcast, so poll
-  // the snapshot on an interval. The daemon returns a cheap content revision and
-  // keepNewestOtterCanvasSnapshot dedupes by revision, so an unchanged canvas
-  // does not cause a re-render or reload previews.
+  // the snapshot on an interval. Conditional reads acknowledge unchanged content
+  // without returning nodes or reloading previews.
   useEffect(() => {
     if (otterCanvasRefreshTrigger === null || activeSection !== "otter-bridge") {
       return;
