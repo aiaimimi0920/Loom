@@ -158,7 +158,8 @@ fn live_control_events_are_separate_from_surface_stream_media() {
         .expect("publish binary media");
     let (_, events) = store.events_after("live:events", 0).expect("read events");
     assert_eq!(events.len(), 2);
-    let serialized = serde_json::to_vec(&events).expect("serialize control events");
+    let serialized =
+        serde_json::to_vec(&LiveEventSlice(&events)).expect("serialize control events");
     assert!(!serialized.windows(4).any(|window| window == b"NLLV"));
     let status = store.status();
     assert_eq!(
@@ -166,6 +167,67 @@ fn live_control_events_are_separate_from_surface_stream_media() {
         loom_protocol::LIVE_PROTOCOL_VERSION
     );
     assert_eq!(status.buffered_frames, 1);
+}
+
+#[test]
+fn live_event_snapshots_share_envelopes_and_survive_ring_eviction() {
+    let store = Arc::new(LiveSessionStore::new());
+    let id = "live:shared-events";
+    let source = "device-source";
+    let viewer = "device-viewer";
+    store.create(source, live_start_envelope(id)).unwrap();
+    store
+        .attach_viewer(viewer, live_viewer_envelope(id, viewer))
+        .unwrap();
+    let poll = |actor, after| {
+        store
+            .wait_events_after(id, actor, after, Duration::ZERO)
+            .unwrap()
+    };
+    let (reset, first) = poll(source, 0);
+    let (_, second) = poll(viewer, 0);
+    assert!(!reset);
+    assert_eq!(first.len(), 2);
+    assert_eq!(first.len(), second.len());
+    assert!(first.iter().zip(&second).all(|(a, b)| Arc::ptr_eq(a, b)));
+    let original = serde_json::to_value(first[0].as_ref()).unwrap();
+    let last = first.last().unwrap().sequence;
+    {
+        let mut sessions = store.lock_state().unwrap();
+        let record = sessions.get_mut(id).unwrap();
+        let capacity = record.events.capacity();
+        for _ in 0..LIVE_CONTROL_HISTORY_LIMIT {
+            push_state_event(record, "update");
+        }
+        assert_eq!(record.events.capacity(), capacity);
+    }
+    assert_eq!(serde_json::to_value(first[0].as_ref()).unwrap(), original);
+    let page = |after| {
+        let path = format!("/v1/live/sessions/{id}/events?after={after}");
+        let (status, body) = live_session_events(id, &path, &store, Some(viewer)).unwrap();
+        assert_eq!(status, 200);
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    let replay = page(last - 1);
+    let next = last + LIVE_CONTROL_HISTORY_LIMIT as u64;
+    assert_eq!(replay["reset"], true);
+    assert_eq!(replay["next"], next);
+    assert_eq!(
+        replay["protocolVersion"],
+        loom_protocol::LIVE_PROTOCOL_VERSION
+    );
+    let events = replay["events"].as_array().unwrap();
+    assert_eq!(events.len(), LIVE_CONTROL_HISTORY_LIMIT);
+    for (i, event) in events.iter().enumerate() {
+        assert_eq!(event["sequence"], last + 1 + i as u64);
+    }
+    let tail = page(next - 1);
+    assert_eq!(tail["reset"], false);
+    assert_eq!(tail["events"], json!([events.last().unwrap()]));
+    let empty = page(next);
+    assert_eq!(empty["events"], json!([]));
+    assert_eq!(empty["next"], next);
+    assert_eq!(empty["reset"], false);
 }
 
 #[test]

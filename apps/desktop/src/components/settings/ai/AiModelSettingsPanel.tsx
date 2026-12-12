@@ -2,6 +2,7 @@ import { Notice, Select, Tab, TabList, TabPanel, TabsRoot } from "@neuro/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { useUiText } from "../../../i18n/index.ts";
+import { startSerialDisplayPolling } from "../../../services/displayPolling";
 import {
   type AiModelInventory,
   type AiSettings,
@@ -79,16 +80,12 @@ export function AiModelSettingsPanel({ baseUrl, online }: { baseUrl: string; onl
   useEffect(() => {
     if (!online) return;
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const intervalMs = activeDownload ? 1000 : 2800;
-    const poll = async () => {
+    const stop = startSerialDisplayPolling(async () => {
       if (!executing.current) await updateView(() => active);
-      if (active) timer = setTimeout(() => void poll(), intervalMs);
-    };
-    void poll();
+    }, activeDownload ? 1000 : 2800);
     return () => {
       active = false;
-      clearTimeout(timer);
+      stop();
     };
   }, [baseUrl, online, activeDownload]);
 

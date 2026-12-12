@@ -107,19 +107,33 @@ fn record_terminal_worker_heartbeat(root: &Path, device_id: &str) {
     }
 }
 
+impl RelayHubState {
+    fn active_workers<'a>(&'a self, root: &'a Path, now: u64) -> impl Iterator<Item = &'a str> {
+        self.worker_heartbeats
+            .iter()
+            .filter_map(move |((scope, device), seen)| {
+                (scope == root && now.saturating_sub(*seen) <= WORKER_HEARTBEAT_TTL_MS)
+                    .then_some(device.as_str())
+            })
+    }
+}
+
+pub(crate) fn active_http_relay_workers(root: &Path) -> std::collections::BTreeSet<String> {
+    let Ok(state) = global_relay_hub().state.lock() else {
+        return Default::default();
+    };
+    state
+        .active_workers(root, unix_time_millis())
+        .map(str::to_owned)
+        .collect()
+}
+
 pub(crate) fn has_active_http_relay_worker(root: &Path, preferred_device_id: Option<&str>) -> bool {
     let Ok(state) = global_relay_hub().state.lock() else {
         return false;
     };
-    let now = unix_time_millis();
-    state
-        .worker_heartbeats
-        .iter()
-        .any(|((scope, device), seen)| {
-            scope == root
-                && preferred_device_id.is_none_or(|target| target == device)
-                && now.saturating_sub(*seen) <= WORKER_HEARTBEAT_TTL_MS
-        })
+    let mut workers = state.active_workers(root, unix_time_millis());
+    workers.any(|device| preferred_device_id.is_none_or(|target| target == device))
 }
 
 pub(crate) fn try_handle_websocket_relay_result(

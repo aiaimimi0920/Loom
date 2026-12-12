@@ -356,20 +356,8 @@ fn run_live_viewer_socket<S: LiveMediaSocket>(
         if video_lease.accepts_h264() {
             sessions.request_video_recovery(session_id, after_epoch, after_frame_id);
         }
-        match sessions.wait_for_frame(
-            session_id,
-            after_epoch,
-            after_frame_id,
-            LIVE_MEDIA_SOCKET_TIMEOUT,
-        ) {
+        match video_lease.wait_for_frame(after_epoch, after_frame_id, LIVE_MEDIA_SOCKET_TIMEOUT) {
             Ok(Some(frame)) => {
-                if frame.bytes.get(57) == Some(&2) && !video_lease.accepts_h264() {
-                    if !service_live_video_viewer_control(socket, &video_lease, grant, profile) {
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(5));
-                    continue;
-                }
                 let adaptation_started = Instant::now();
                 let bytes = match frame.representation(profile) {
                     Ok(Some(bytes)) => bytes,

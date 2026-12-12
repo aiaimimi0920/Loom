@@ -90,8 +90,13 @@ test("projection settings preserve validation, CAS failure drafts and explicit r
   assert.match(groups, /new TextEncoder|projectionGroupNameError\(group\.name\)/);
   assert.match(groups, /key=\{group\.groupId\}/);
   assert.match(peers, /message: trustWarning/);
-  assert.match(peers, /encodePeerInviteCode\(bridge\.state, bridge\.localName\)/);
   assert.doesNotMatch(peers, /peerPublicKeyLabel|peerCertLabel/);
+});
+
+test("peer certificates are encoded only on copy, not on each connection form render", () => {
+  assert.equal(peers.match(/encodePeerInviteCode\(/g)?.length, 1);
+  assert.match(peers, /const copyInviteCode = async \(\) => \{[^}]*try \{[^}]*encodePeerInviteCode\(bridge\.state, bridge\.localName\)[^}]*navigator\.clipboard\.writeText\(inviteCode\)/);
+  assert.match(peers, /localOrigin \? \([\s\S]*?onClick=\{\(\) => void copyInviteCode\(\)\}/);
 });
 
 test("loading labels remain fixed and the connection dialog ignores obsolete responses", () => {

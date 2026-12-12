@@ -471,12 +471,20 @@ fn live_session_events(
         Duration::from_millis(timeout_ms),
     )?;
     let next = events.last().map(|event| event.sequence).unwrap_or(after);
-    serde_json::to_string(&json!({
-        "protocolVersion": loom_protocol::LIVE_PROTOCOL_VERSION,
-        "next": next,
-        "reset": reset,
-        "events": events,
-    }))
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Page<'a> {
+        protocol_version: &'static str,
+        next: u64,
+        reset: bool,
+        events: LiveEventSlice<'a>,
+    }
+    serde_json::to_string(&Page {
+        protocol_version: loom_protocol::LIVE_PROTOCOL_VERSION,
+        next,
+        reset,
+        events: LiveEventSlice(&events),
+    })
     .map(|body| (200, body))
     .map_err(|_| unavailable())
 }

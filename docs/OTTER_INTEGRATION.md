@@ -18,7 +18,7 @@ Each Otter process connects to one global Loom hub at a time, sharing connection
   - `POST /v1/otter/connections/activate` (`Device` + `receipt`): activates or renews the 30-second receipt-based connection lease. Native Otter can report presence using its existing signed locale receiver lease after obtaining a device session.
   - `GET /v1/otter/connections`, `PUT /v1/otter/connections/policy`, `POST /v1/otter/connections/decision` (admin): inspects requests, updates policy/password, or approves/rejects requests.
 
-When LAN discovery is enabled alongside the optional HTTPS LAN listener (`8766`, see [LAN connection](../protocol/LAN_CONNECTION.md)), Loom broadcasts a `<= 1,024`-byte `loom.connection.v1` UDP hint to `255.255.255.255:49779` every 2 seconds; Otter treats UDP strictly as an unauthenticated hint and pins certificates via TOFU only upon explicit user selection.
+While the optional HTTPS LAN listener is running (`8766`, see [LAN connection](../protocol/LAN_CONNECTION.md)), Loom broadcasts a `<= 8,192`-byte `loom.connection.v1` UDP hint to `255.255.255.255:49779` every 2 seconds. Discovery reuses the socket on the listener's IPv4 interface and waits without a timer when no listener is running. Otter treats UDP strictly as an unauthenticated hint and pins certificates via TOFU only upon explicit user selection.
 
 ## 2. Two-level Host Device -> App Sessions hierarchy and Virtual Screens
 

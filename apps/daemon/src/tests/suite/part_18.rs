@@ -178,14 +178,33 @@ fn shared_memory_blank_buffer_dimensions_are_bounded_before_allocating() {
     assert!(rgba8_buffer_size(8192, 4097).is_err());
     assert!(rgba8_buffer_size(u32::MAX, u32::MAX).is_err());
     let store = Arc::new(Mutex::new(SharedImageStore::new()));
-    let (status, _) = create_shared_memory_buffer(r#"{"width":1,"height":0}"#, &store).unwrap();
-    assert_eq!(status, 400);
+    for invalid in [
+        r#"{"width":1,"height":0}"#,
+        r#"{"width":8192,"height":4097}"#,
+    ] {
+        assert_eq!(create_shared_memory_buffer(invalid, &store).unwrap().0, 400);
+    }
     assert!(store.lock().unwrap().list().is_empty());
     let (status, body) = create_shared_memory_buffer(r#"{"width":2,"height":1}"#, &store).unwrap();
     assert_eq!(status, 200);
     let response: Value = serde_json::from_str(&body).unwrap();
     let handle = response["handle"].as_str().unwrap();
     assert_eq!(store.lock().unwrap().read_rgba8(handle).unwrap(), [0; 8]);
+    // Cross a page boundary and include a partial final page.
+    let (status, body) =
+        create_shared_memory_buffer(r#"{"width":1025,"height":2}"#, &store).unwrap();
+    assert_eq!(status, 200);
+    let response: Value = serde_json::from_str(&body).unwrap();
+    let second = response["handle"].as_str().unwrap();
+    assert_ne!(second, handle);
+    assert_eq!(store.lock().unwrap().read_rgba8(second).unwrap(), [0; 8200]);
+    #[cfg(windows)]
+    assert_eq!(
+        SharedImageStore::new()
+            .read_rgba8_or_open(second, 8200)
+            .unwrap(),
+        [0; 8200]
+    );
 }
 
 #[test]
@@ -249,6 +268,41 @@ fn daemon_image_helper_converts_base64_to_rgba_buffer() {
 
     drop(runtime);
     fs::remove_dir_all(root).expect("cleanup image helper base64 root");
+}
+
+#[test]
+fn daemon_image_helper_preserves_rgba_and_rejects_malformed_passthrough() {
+    let root = unique_temp_dir("image-helper-rgba");
+    let path = root.join("alpha.png");
+    let pixels = [19, 90, 17, 0, 255, 3, 45, 128];
+    let url = loom_image_io::rgba8_to_png_data_url(2, 1, &pixels).unwrap();
+    fs::write(&path, loom_image_io::decode_data_url_bytes(&url).unwrap()).unwrap();
+    let expected = json!({
+        "image": {"format": "rgba8", "width": 2, "height": 1, "size": 8},
+        "data": pixels,
+    });
+    for source in [
+        json!({"sourceType":"image_path","targetType":"image_buffer","path":path}),
+        json!({"sourceType":"image_buffer","targetType":"image_buffer","width":2,"height":1,"data":pixels}),
+        json!({"sourceType":"image_base64","targetType":"image_buffer","data":url}),
+    ] {
+        let (status, body) = convert_image_helper(&source.to_string()).unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), expected);
+    }
+    for (w, h, len) in [
+        (0, 1, 0),
+        (1, 0, 0),
+        (u32::MAX, u32::MAX, 0),
+        (2, 1, 7),
+        (2, 1, 9),
+    ] {
+        let request = json!({"sourceType":"image_buffer","targetType":"image_buffer",
+            "width":w, "height":h, "data":vec![0;len]});
+        let (status, _) = convert_image_helper(&request.to_string()).unwrap();
+        assert_eq!(status, 400, "{w}x{h} with {len} bytes");
+    }
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

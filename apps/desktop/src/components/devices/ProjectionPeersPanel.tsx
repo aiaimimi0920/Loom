@@ -26,11 +26,12 @@ export function ProjectionPeersPanel({
   const disabled = busy || !online;
 
   const localOrigin = bridge?.state.localConnection?.origin ?? null;
-  const inviteCode = bridge ? encodePeerInviteCode(bridge.state, bridge.localName) : null;
 
   const copyInviteCode = async () => {
-    if (!inviteCode) return;
+    if (!bridge) return;
     try {
+      const inviteCode = encodePeerInviteCode(bridge.state, bridge.localName);
+      if (!inviteCode) return;
       await navigator.clipboard.writeText(inviteCode);
       pushAppToast({ level: "info", text: t("devices.projectionPeers.toast.codeCopied") });
     } catch {
@@ -78,7 +79,7 @@ export function ProjectionPeersPanel({
               {t("devices.projectionPeers.selfNodePrefix")}
               <code>{formatLanEndpointLabel(localOrigin)}</code>
             </span>
-            <Button compact variant="quiet" disabled={!inviteCode} onClick={() => void copyInviteCode()}>
+            <Button compact variant="quiet" onClick={() => void copyInviteCode()}>
               {t("devices.projectionPeers.copyInviteCode")}
             </Button>
           </>

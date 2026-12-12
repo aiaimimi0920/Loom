@@ -1,21 +1,32 @@
 // Device registry, public pairing receipts, and session issuance handlers.
 
-fn managed_device_activity_ms(
-    store: &DeviceRegistryStore,
-    device: &ManagedDevice,
-    now: u64,
-) -> Option<u64> {
-    store
+fn current_device_session(session: &ActiveDeviceSession, now: u64) -> bool {
+    session.expires_at_ms > now && !session.revoked.load(Ordering::SeqCst)
+}
+
+fn managed_device_is_online(device: &ManagedDevice, activity: Option<u64>, now: u64) -> bool {
+    device.is_local
+        || (device.enabled
+            && device.approval == "approved"
+            && device.public_key.is_some()
+            && activity.is_some_and(|at| now.saturating_sub(at) < 30_000))
+}
+
+// A list request sees one activity sample per identity and authorization epoch.
+// Borrow only IDs, never session tokens or nonce sets.
+fn device_activity_snapshot(store: &DeviceRegistryStore, now: u64) -> BTreeMap<(&str, u64), u64> {
+    let mut activity = BTreeMap::new();
+    for session in store
         .sessions
         .values()
-        .filter(|session| {
-            session.device_id == device.id
-                && session.session_epoch == device.session_epoch
-                && session.expires_at_ms > now
-                && !session.revoked.load(Ordering::SeqCst)
-        })
-        .map(|session| session.last_activity_at_ms)
-        .max()
+        .filter(|s| current_device_session(s, now))
+    {
+        activity
+            .entry((session.device_id.as_str(), session.session_epoch))
+            .and_modify(|at: &mut u64| *at = (*at).max(session.last_activity_at_ms))
+            .or_insert(session.last_activity_at_ms);
+    }
+    activity
 }
 
 fn managed_device_online_state(
@@ -23,13 +34,17 @@ fn managed_device_online_state(
     device: &ManagedDevice,
     now: u64,
 ) -> (bool, Option<u64>) {
-    let activity = managed_device_activity_ms(store, device, now);
-    let online = device.is_local
-        || (device.enabled
-            && device.approval == "approved"
-            && device.public_key.is_some()
-            && activity.is_some_and(|at| now.saturating_sub(at) < 30_000));
-    (online, activity)
+    let activity = store
+        .sessions
+        .values()
+        .filter(|session| {
+            session.device_id == device.id
+                && session.session_epoch == device.session_epoch
+                && current_device_session(session, now)
+        })
+        .map(|session| session.last_activity_at_ms)
+        .max();
+    (managed_device_is_online(device, activity, now), activity)
 }
 
 fn managed_devices_response(
@@ -48,10 +63,14 @@ fn managed_devices_response(
     store.expire_pending_pairings(now)?;
     let mut devices = Vec::new();
     let mut pending = Vec::new();
-    for device in store.devices.values().cloned() {
+    let activity_by_device = device_activity_snapshot(&store, now);
+    for device in store.devices.values() {
         // Online reflects recent authenticated activity, not a persisted "ever connected" flag or an unexpired credential.
-        let (online, activity) = managed_device_online_state(&store, &device, now);
-        let mut entry = serde_json::to_value(&device)?;
+        let activity = activity_by_device
+            .get(&(device.id.as_str(), device.session_epoch))
+            .copied();
+        let online = managed_device_is_online(device, activity, now);
+        let mut entry = serde_json::to_value(device)?;
         entry["online"] = json!(online);
         entry["lastSeenAt"] = json!(activity.or(device.last_seen_at));
         entry["locale"] = if device.enabled && device.approval == "approved" {
@@ -70,13 +89,21 @@ fn managed_devices_response(
             devices.push(entry);
         }
     }
+    drop(store);
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct DeviceList {
+        devices: Vec<Value>,
+        pending: Vec<Value>,
+        connected_clients: usize,
+    }
     Ok((
         200,
-        serde_json::to_string(&json!({
-            "devices": devices,
-            "pending": pending,
-            "connectedClients": connected_clients,
-        }))?,
+        serde_json::to_string(&DeviceList {
+            devices,
+            pending,
+            connected_clients,
+        })?,
     ))
 }
 

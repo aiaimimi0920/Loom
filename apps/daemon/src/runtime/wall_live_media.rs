@@ -228,7 +228,7 @@ fn run_wall_live_socket<S: LiveMediaSocket>(
     if grant.authorize(walls, devices).is_err() {
         return;
     }
-    let Ok(_video_lease) = LiveVideoViewerLease::acquire(sessions, &grant.session_id, false) else {
+    let Ok(video_lease) = LiveVideoViewerLease::acquire(sessions, &grant.session_id, false) else {
         return;
     };
     let (mut epoch, mut frame_id) = (0, 0);
@@ -243,12 +243,7 @@ fn run_wall_live_socket<S: LiveMediaSocket>(
             thread::sleep(delay.min(Duration::from_millis(100)));
             continue;
         }
-        let frame = sessions.wait_for_frame(
-            &grant.session_id,
-            epoch,
-            frame_id,
-            LIVE_MEDIA_SOCKET_TIMEOUT,
-        );
+        let frame = video_lease.wait_for_frame(epoch, frame_id, LIVE_MEDIA_SOCKET_TIMEOUT);
         // Recheck after the wait. No catalog/registry lock is held during network I/O.
         if grant.authorize(walls, devices).is_err()
             || !sessions.wall_source_active(&grant.session_id)
@@ -259,13 +254,6 @@ fn run_wall_live_socket<S: LiveMediaSocket>(
             Ok(Some(frame)) => {
                 next_frame_at =
                     Instant::now() + Duration::from_micros(1_000_000 / grant.profile.fps);
-                // A wall joining H264 requests image fallback and waits without claiming Surface authority.
-                if frame.bytes.get(57) == Some(&2) {
-                    if !service_live_viewer_control_messages(socket) {
-                        break;
-                    }
-                    continue;
-                }
                 match encode_wall_media_frame(&frame, walls, grant.profile) {
                     Ok(Some(bytes)) => {
                         // Encoding holds no registry lock; revoke before sending if ownership changed.

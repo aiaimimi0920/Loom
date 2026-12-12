@@ -50,7 +50,7 @@ struct LiveSessionRecord {
     controller_expires_at_ms: Option<u64>,
     wall_controller: Option<WallController>,
     frames: VecDeque<StoredLiveFrame>,
-    events: VecDeque<LiveControlEnvelope>,
+    events: VecDeque<Arc<LiveControlEnvelope>>,
     next_event_sequence: u64,
     inbound_sequences: BTreeMap<String, (u64, u64)>,
     inbound_input_sequences: BTreeMap<String, (u64, u64)>,

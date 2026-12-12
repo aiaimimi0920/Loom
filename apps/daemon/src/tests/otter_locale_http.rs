@@ -67,6 +67,111 @@ fn otter_connection_native_presence_is_scoped_to_the_reporting_device() {
 }
 
 #[test]
+fn device_hierarchy_matches_workflows_by_id_without_promoting_a_heartbeat_to_presence() {
+    let f = Fixture::new();
+    let (a, token) = wall_http::pair(f.port, "Twin");
+    let (b, _) = wall_http::pair(f.port, "Twin");
+    assert_eq!(
+        wall_http::device(
+            f.port,
+            &token,
+            "POST",
+            "/v1/otter/locale-report",
+            Some(locale_report_payload())
+        )
+        .0,
+        200
+    );
+    f.devices
+        .lock()
+        .unwrap()
+        .devices
+        .get_mut(&b)
+        .unwrap()
+        .otter_connected = true;
+    for (id, workflow) in [(&b, "private-b"), (&a, "visible-a")] {
+        let state = json!({"executionState":"running", "workflowId":workflow, "workflowName":workflow, "nodeCount":5});
+        let path = format!("/v1/otter-sync/devices/{id}/state");
+        assert_eq!(wall_http::admin(f.port, "POST", &path, Some(state)).0, 200);
+    }
+    let heartbeat = json!({"deviceId":b});
+    assert_eq!(
+        wall_http::admin(f.port, "POST", "/v1/otter/relay/register", Some(heartbeat)).0,
+        200
+    );
+    let (status, body) = wall_http::admin(f.port, "GET", "/v1/devices/hierarchy", None);
+    assert_eq!(status, 200);
+    assert_eq!(body["schemaVersion"], 3);
+    let states = body["otterSync"]["devices"].as_array().unwrap();
+    assert_eq!(states.len(), 2);
+    assert_eq!(body["otterSync"]["archivedWorkflowCount"], 0);
+    for (id, connected) in [(&a, true), (&b, false)] {
+        let host = body["hosts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["hostId"] == *id)
+            .unwrap();
+        let state = states.iter().find(|s| s["deviceId"] == *id).unwrap();
+        assert!(host.get("publicKey").is_none() && host.get("sessionEpoch").is_none());
+        assert_eq!(host["terminalWorkerHeartbeatObserved"], !connected);
+        assert_eq!(host["terminalAgentSlotReady"], Value::Null);
+        let app = &host["apps"][0];
+        assert_eq!(app["connected"], connected);
+        assert_eq!(app["updatedAtMs"], state["updatedAtMs"]);
+        if connected {
+            assert_eq!(app["activeWorkflowId"], "visible-a");
+            assert_eq!(app["activeWorkflowName"], state["workflowName"]);
+            assert_eq!(app["executionState"], "running");
+            assert_eq!(app["nodeCount"], 5);
+        } else {
+            assert!(app["activeWorkflowId"].is_null() && app["activeWorkflowName"].is_null());
+            assert_eq!(app["executionState"], "offline");
+            assert_eq!(app["nodeCount"], 0);
+        }
+    }
+}
+
+#[test]
+fn device_activity_index_keeps_only_latest_valid_session_per_epoch() {
+    let f = Fixture::new();
+    let (id, _) = wall_http::pair(f.port, "Epoch");
+    let mut store = f.devices.lock().unwrap();
+    let epoch = store.devices[&id].session_epoch;
+    let now = unix_time_millis();
+    store.sessions.retain(|_, s| s.device_id != id);
+    for (key, generation, age, ttl, revoked) in [
+        ("latest", epoch, 30_000, 1, false),
+        ("older", epoch, 31_000, 1, false),
+        ("expired", epoch, 0, 0, false),
+        ("revoked", epoch, 0, 1, true),
+        ("other-epoch", epoch + 1, 0, 1, false),
+    ] {
+        store.sessions.insert(
+            key.into(),
+            ActiveDeviceSession {
+                device_id: id.clone(),
+                last_activity_at_ms: now - age,
+                expires_at_ms: now + ttl,
+                session_epoch: generation,
+                used_nonces: BTreeSet::new(),
+                revoked: Arc::new(AtomicBool::new(revoked)),
+            },
+        );
+    }
+    let device = &store.devices[&id];
+    let index = device_activity_snapshot(&store, now);
+    let activity = index.get(&(id.as_str(), epoch)).copied();
+    assert_eq!(activity, Some(now - 30_000));
+    assert_eq!(index[&(id.as_str(), epoch + 1)], now);
+    assert!(!managed_device_is_online(device, activity, now));
+    assert_eq!(
+        managed_device_online_state(&store, device, now),
+        (false, activity)
+    );
+}
+
+#[test]
 fn otter_locale_http_requires_device_report_and_admin_exact_target() {
     let f = Fixture::new();
     let (id, token) = wall_http::pair(f.port, "Locale owner");

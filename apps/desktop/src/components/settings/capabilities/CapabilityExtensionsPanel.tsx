@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, EmptyState, Notice, Panel, Switch, Tab, TabList, TabPanel, TabsRoot } from "@neuro/ui";
 import { useUiText } from "../../../i18n/index.ts";
+import { startSerialDisplayPolling } from "../../../services/displayPolling";
 import type { CapabilityCatalogItem, CapabilityPluginRecord } from "../../../services/loomApi";
 import {
   type AiModelInventory,
@@ -223,8 +224,7 @@ function CapabilitySession({ baseUrl, onConfigureAi }: PanelProps) {
     setAiInventory(null);
     setAiStatus(null);
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
+    const stop = startSerialDisplayPolling(async () => {
       try {
         const [inv, status] = await Promise.all([getAiModels(baseUrl), getAiStatus(baseUrl)]);
         if (active) {
@@ -237,12 +237,10 @@ function CapabilitySession({ baseUrl, onConfigureAi }: PanelProps) {
           setAiStatus(null);
         }
       }
-      if (active) timer = setTimeout(() => void poll(), 8000);
-    };
-    void poll();
+    }, 8000);
     return () => {
       active = false;
-      clearTimeout(timer);
+      stop();
     };
   }, [baseUrl]);
 

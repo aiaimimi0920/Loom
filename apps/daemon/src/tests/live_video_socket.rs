@@ -47,6 +47,12 @@ mod live_video_socket_tests {
         }
         let (mut old, _) = daemon.connect("viewer", "viewer:old", "loom.live.v1");
         policy(&mut source, false);
+        // With only a retained H264 sequence the old viewer must still get
+        // the idle heartbeat, not spin on the same unplayable access unit.
+        let tungstenite::Message::Ping(payload) = old.read().unwrap() else {
+            panic!("expected idle ping before the first compatible frame");
+        };
+        old.send(tungstenite::Message::Pong(payload)).unwrap();
         source
             .send(tungstenite::Message::Binary(
                 super::live_h264_continuity_tests::frame(3, false),

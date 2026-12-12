@@ -44,6 +44,34 @@ mod live_video_negotiation_tests {
     }
 
     #[test]
+    fn retained_h264_only_wakes_compatible_viewers_until_image_fallback() {
+        let store = store();
+        let viewer = LiveVideoViewerLease::acquire(&store, "live:video", true).unwrap();
+        let idr = super::live_h264_continuity_tests::frame(1, true);
+        store
+            .publish_frame("live:video", "device-source", idr)
+            .unwrap();
+        let wall = LiveVideoViewerLease::acquire(&store, "live:video", false).unwrap();
+        let next = |lease: &LiveVideoViewerLease| {
+            lease
+                .wait_for_frame(0, 0, Duration::ZERO)
+                .unwrap()
+                .map(|f| f.frame_id)
+        };
+        assert_eq!(next(&viewer), Some(1));
+        assert_eq!(next(&wall), None);
+        viewer
+            .control(LiveVideoViewerControl::VideoFallback { epoch: 1 })
+            .unwrap();
+        assert_eq!(next(&viewer), None);
+        store
+            .publish_frame("live:video", "device-source", encoded_live_frame(2))
+            .unwrap();
+        assert_eq!(next(&wall), Some(2));
+        assert_eq!(next(&viewer), Some(2));
+    }
+
+    #[test]
     fn video_control_is_epoch_fenced_coalesced_and_bounded() {
         let store = store();
         let lease = LiveVideoViewerLease::acquire(&store, "live:video", true).unwrap();

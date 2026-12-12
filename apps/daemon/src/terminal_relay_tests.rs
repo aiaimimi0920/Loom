@@ -83,6 +83,31 @@ fn worker_presence_is_scoped_to_the_daemon_and_requested_device() {
         Path::new("other-daemon"),
         None
     ));
+    let workers = active_http_relay_workers(&root);
+    assert_eq!(workers.len(), 1);
+    assert!(workers.contains("owner"));
+    assert!(active_http_relay_workers(Path::new("other-daemon")).is_empty());
+}
+
+#[test]
+fn active_worker_snapshot_includes_the_ttl_boundary_but_not_expired_or_foreign_ids() {
+    let root = Path::new("first");
+    let mut state = RelayHubState::default();
+    for (scope, id, seen) in [
+        (root, "just-active", 2),
+        (root, "expired", 1),
+        (Path::new("second"), "foreign", 3),
+    ] {
+        state
+            .worker_heartbeats
+            .insert((scope.to_owned(), id.into()), seen);
+    }
+    assert_eq!(
+        state
+            .active_workers(root, WORKER_HEARTBEAT_TTL_MS + 2)
+            .collect::<Vec<_>>(),
+        ["just-active"]
+    );
 }
 
 #[test]

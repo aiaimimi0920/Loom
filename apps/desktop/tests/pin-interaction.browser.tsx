@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
 import { OtterPinInteraction } from "../src/components/settings/OtterPinInteraction";
+import { setNativeDisplayVisible } from "../src/services/displayPolling";
 import "../src/styles.css";
 import "@neuro/ui/styles.css";
 
@@ -121,11 +122,17 @@ async function run() {
   failReads = true;
   await until(() => !!card()?.querySelector('[role="alert"]'), "read failure did not report feedback");
   failReads = false;
+  setNativeDisplayVisible(false);
+  const hiddenReads = reads;
   view.pendingRequestId = null;
   view.revision = 4;
   view.policy = writes[0].policy;
   view.lastReceipt = { requestId, status: "applied", code: "ok", appliedRevision: 4 };
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  requireThat(reads === hiddenReads && disabled(), "hidden settings polled or accepted a stale receipt");
+  setNativeDisplayVisible(true);
   await until(() => select()?.value === "copy-and-close" && !disabled(), "applied receipt never reconciled");
+  requireThat(reads === hiddenReads + 1, "restoration replayed missed pin reads");
   requireThat(hint()?.textContent?.includes("annotated image") === true && !card()?.querySelector('[role="status"]'),
     "applied action did not restore its concise effect hint");
   toggle()!.click();

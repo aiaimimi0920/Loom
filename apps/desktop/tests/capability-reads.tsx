@@ -3,6 +3,7 @@ import type { Root } from "react-dom/client";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
 import { CapabilityExtensionsPanel } from "../src/components/settings/capabilities/CapabilityExtensionsPanel";
 import { AppToastViewport } from "../src/components/feedback/AppFeedback";
+import { setNativeDisplayVisible } from "../src/services/displayPolling";
 
 type Until = <T>(check: () => T | null | undefined | false, label: string) => Promise<T>;
 const pending = () => {
@@ -42,6 +43,7 @@ export async function checkCapabilityReads(root: Root, until: Until) {
   const ready = () => toggle()?.matches(":enabled") ? toggle() : null;
   window.fetch = async (input, init) => {
     const [, id, , resource, ...rest] = new URL(String(input)).pathname.split("/");
+    if (resource === "ai") calls.push([id, resource, ...rest].join("/"));
     if (resource !== "capability-plugins") return fallback(String(input).replace("/" + id + "/", "/"), init);
     const path = [id, ...rest].join("/");
     calls.push(path);
@@ -80,8 +82,12 @@ export async function checkCapabilityReads(root: Root, until: Until) {
     return Response.json({ plugins: [{ ...plugin, name: "Reader " + id }], diskBytesByPlugin: {} });
   };
   try {
+    setNativeDisplayVisible(false);
     render("A");
     await until(() => has("Reader A") && ready(), "slow catalog blocked installed plugin or grants");
+    if (count("A/ai/routing") || count("A/ai/status")) throw Error("hidden panel polled AI models");
+    setNativeDisplayVisible(true);
+    await until(() => count("A/ai/routing") === 1 && count("A/ai/status") === 1, "AI reads did not resume once");
     slow.respond(fail());
     await until(() => has("Could not load the catalog") && button("Retry"), "missing catalog retry");
     if (!ready() || has("Pending")) throw Error("catalog failure affected installed grants");
@@ -123,6 +129,7 @@ export async function checkCapabilityReads(root: Root, until: Until) {
     render("E", false);
     await until(() => !has("Reader E"), "offline panel retained plugin state");
   } finally {
+    setNativeDisplayVisible(true);
     window.fetch = fallback;
   }
 }

@@ -1,6 +1,7 @@
 import { Select, Switch } from "@neuro/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { useUiText } from "../../i18n/index.ts";
+import { startSerialDisplayPolling } from "../../services/displayPolling";
 import { getJson, putJson } from "../../services/loomApi/transport.ts";
 import { pushAppToast } from "../feedback/AppFeedback";
 
@@ -54,8 +55,7 @@ export function OtterPinInteraction({ baseUrl, online, deviceId }: {
     if (!online || !path) return;
     const scope = { disposed: false, writing: false, version: 0 };
     current.current = scope;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
+    const stop = startSerialDisplayPolling(async () => {
       const version = scope.version;
       try {
         if (scope.writing) return;
@@ -87,14 +87,11 @@ export function OtterPinInteraction({ baseUrl, online, deviceId }: {
             pending.current = null;
           }
         }
-      } finally {
-        if (!scope.disposed) timer = setTimeout(() => void poll(), 900);
       }
-    };
-    void poll();
+    }, 900);
     return () => {
       scope.disposed = true;
-      clearTimeout(timer);
+      stop();
       current.current = null;
       pending.current = null;
     };

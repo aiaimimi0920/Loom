@@ -72,7 +72,6 @@ export default function App() {
   const [pendingArtCreationRequest, setPendingArtCreationRequest] = useState<ArtCreationRequest | null>(null);
   const [canvasCache, setCanvasCache] = useState<OwnedCanvasSnapshot | null>(null);
   const otterCanvas = canvasCache?.owner === snapshot.baseUrl ? canvasCache.snapshot : null;
-  const [otterCanvasLoading, setOtterCanvasLoading] = useState(false);
   const [canvasFailure, setCanvasFailure] = useState<{ baseUrl: string; message: string } | null>(null);
   const otterCanvasError = canvasFailure?.baseUrl === snapshot.baseUrl ? canvasFailure.message : null;
   const [otterCanvasRefreshVersion, setOtterCanvasRefreshVersion] = useState(0);
@@ -136,7 +135,6 @@ export default function App() {
     }
     await otterCanvasSingleFlight.current.run(async () => {
       const requestToken = otterCanvasRequestGate.current.begin();
-      setOtterCanvasLoading(true);
       try {
         const next = await readOtterCanvasSnapshot(baseUrl);
         if (otterCanvasRequestGate.current.isCurrent(requestToken)) {
@@ -146,10 +144,6 @@ export default function App() {
       } catch (error) {
         if (otterCanvasRequestGate.current.isCurrent(requestToken)) {
           setCanvasFailure({ baseUrl, message: error instanceof Error ? error.message : uiText("otter.canvas.readFailed") });
-        }
-      } finally {
-        if (otterCanvasRequestGate.current.isCurrent(requestToken)) {
-          setOtterCanvasLoading(false);
         }
       }
     });
@@ -210,7 +204,6 @@ export default function App() {
       otterCanvasFlightBaseUrl.current = null;
       otterCanvasRequestGate.current.invalidate();
       otterCanvasSingleFlight.current.invalidate();
-      setOtterCanvasLoading(false);
       return;
     }
     void refreshOtterCanvas(snapshot.baseUrl);

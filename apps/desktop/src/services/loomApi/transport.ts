@@ -30,17 +30,22 @@ const daemonErrorMessage = (payload: unknown): string | null => {
   return null;
 };
 
+const oversizedResponse = (path: string, source: Pick<ReadableStream, "cancel"> | null): Error => {
+  // Cancel the stream before taking a reader, or its owner once locked. A slow
+  // or broken upstream cancellation must not delay or replace the size error.
+  void source?.cancel().catch(() => {});
+  return new Error(uiFormat("shell.transport.responseTooLarge", {
+    path,
+    maxBytes: MAX_DAEMON_JSON_RESPONSE_BYTES,
+  }));
+};
+
 const readBoundedResponseText = async (response: Response, path: string): Promise<string> => {
   const declaredLength = response.headers.get("content-length");
   if (declaredLength && /^\d+$/.test(declaredLength)) {
     const parsedLength = Number(declaredLength);
     if (!Number.isSafeInteger(parsedLength) || parsedLength > MAX_DAEMON_JSON_RESPONSE_BYTES) {
-      throw new Error(
-        uiFormat("shell.transport.responseTooLarge", {
-          path,
-          maxBytes: MAX_DAEMON_JSON_RESPONSE_BYTES,
-        }),
-      );
+      throw oversizedResponse(path, response.body);
     }
   }
 
@@ -54,17 +59,7 @@ const readBoundedResponseText = async (response: Response, path: string): Promis
       if (done) break;
       totalBytes += value.byteLength;
       if (totalBytes > MAX_DAEMON_JSON_RESPONSE_BYTES) {
-        try {
-          await reader.cancel();
-        } catch {
-          // A broken stream must not replace the deterministic size-limit error.
-        }
-        throw new Error(
-          uiFormat("shell.transport.responseTooLarge", {
-            path,
-            maxBytes: MAX_DAEMON_JSON_RESPONSE_BYTES,
-          }),
-        );
+        throw oversizedResponse(path, reader);
       }
       chunks.push(value);
     }
@@ -72,6 +67,7 @@ const readBoundedResponseText = async (response: Response, path: string): Promis
     reader.releaseLock();
   }
 
+  if (chunks.length === 1) return new TextDecoder().decode(chunks[0]);
   const bytes = new Uint8Array(totalBytes);
   let offset = 0;
   for (const chunk of chunks) {

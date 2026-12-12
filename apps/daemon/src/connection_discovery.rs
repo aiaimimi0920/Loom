@@ -1,8 +1,8 @@
 //! Opt-in, one-hop LAN announcements. An announcement is a hint, never an authentication proof.
 use crate::SharedDeviceRegistryStore;
 use std::{
-    net::{SocketAddr, UdpSocket},
-    sync::mpsc,
+    net::{Ipv4Addr, SocketAddr, UdpSocket},
+    sync::{mpsc, Arc, TryLockError},
     thread,
     time::Duration,
 };
@@ -10,8 +10,38 @@ use std::{
 const DISCOVERY_ADDRESS: &str = "255.255.255.255:49779";
 
 pub(crate) struct Announcer {
-    stop: mpsc::Sender<()>,
+    // The manager holds only weak subscriptions. Dropping this owner interrupts
+    // both timed and indefinite receives without taking the registry lock.
+    wake: Option<Arc<mpsc::SyncSender<()>>>,
     worker: Option<thread::JoinHandle<()>>,
+    #[cfg(test)]
+    pub(crate) dormant: mpsc::Receiver<()>,
+}
+
+#[derive(Default)]
+struct BroadcastSocket(Option<(Ipv4Addr, UdpSocket)>);
+
+impl BroadcastSocket {
+    fn send(
+        &mut self,
+        host: Ipv4Addr,
+        destination: SocketAddr,
+        packet: &[u8],
+    ) -> std::io::Result<()> {
+        let socket = if let Some((_, socket)) = self.0.take().filter(|(ip, _)| *ip == host) {
+            socket
+        } else {
+            // Never let a failed rebind fall back to a VPN or the previous interface.
+            let socket = UdpSocket::bind((host, 0))?;
+            socket.set_broadcast(true)?;
+            socket.set_ttl(1)?;
+            socket.set_write_timeout(Some(Duration::from_millis(100)))?;
+            socket
+        };
+        socket.send_to(packet, destination)?;
+        self.0 = Some((host, socket));
+        Ok(())
+    }
 }
 
 impl Announcer {
@@ -28,45 +58,76 @@ impl Announcer {
         destination: SocketAddr,
         interval: Duration,
     ) -> std::io::Result<Self> {
-        let (stop, wait) = mpsc::channel();
+        let (wake, wait) = mpsc::sync_channel(1);
+        let wake = Arc::new(wake);
+        let mut subscription = Some(Arc::downgrade(&wake));
+        #[cfg(test)]
+        let (idle, dormant) = mpsc::sync_channel(1);
         let worker = thread::Builder::new()
             .name("loom-discovery".into())
             .spawn(move || {
+                let mut socket = BroadcastSocket::default();
                 loop {
-                    let announcement = registry
-                        .try_lock()
-                        .ok()
-                        .and_then(|store| store.lan.announcement(&store.connection_info()));
-                    if let Some(info) = announcement {
-                        let host = info["endpoint"]
-                            .as_str()
-                            .and_then(|value| reqwest::Url::parse(value).ok())
-                            .and_then(|url| url.host_str()?.parse::<std::net::Ipv4Addr>().ok());
-                        // Bind to the actual listener interface, not a VPN/TUN default route.
-                        let socket =
-                            host.and_then(|ip| UdpSocket::bind((ip, 0)).ok())
-                                .filter(|socket| {
-                                    socket.set_broadcast(true).is_ok()
-                                        && socket.set_ttl(1).is_ok()
-                                        && socket
-                                            .set_write_timeout(Some(Duration::from_millis(100)))
-                                            .is_ok()
-                                });
-                        if let (Some(socket), Ok(packet)) = (&socket, serde_json::to_vec(&info)) {
+                    let mut delay = interval;
+                    let announcement = match registry.try_lock() {
+                        Ok(mut store) => {
+                            // Subscribe and observe in the same critical section so
+                            // activation cannot race the transition to dormant.
+                            if let Some(signal) = subscription.take() {
+                                store.lan.watch_discovery(signal);
+                            }
+                            // An update may have raced the previous timeout. Its
+                            // wake is already covered by this locked observation.
+                            if matches!(wait.try_recv(), Err(mpsc::TryRecvError::Disconnected)) {
+                                break;
+                            }
+                            let Some(host) = store.lan.listening_host() else {
+                                drop(store);
+                                socket.0 = None;
+                                #[cfg(test)]
+                                let _ = idle.try_send(());
+                                if wait.recv().is_err() {
+                                    break;
+                                }
+                                continue;
+                            };
+                            store
+                                .lan
+                                .announcement(&store.connection_info())
+                                .map(|info| (host, info))
+                        }
+                        Err(TryLockError::WouldBlock) => {
+                            // A settings update can still hold the lock when it wakes us.
+                            delay = interval.min(Duration::from_millis(250));
+                            None
+                        }
+                        Err(TryLockError::Poisoned(_)) => {
+                            eprintln!("loom discovery stopped: device registry lock poisoned");
+                            break;
+                        }
+                    };
+                    if let Some((host, info)) = announcement {
+                        if let Ok(packet) = serde_json::to_vec(&info) {
                             if packet.len() <= 8192 {
-                                let _ = socket.send_to(&packet, destination);
+                                // Best-effort hint. Failure retires the socket and
+                                // the next active tick retries on the current host.
+                                let _ = socket.send(host, destination, &packet);
                             }
                         }
                     }
-                    match wait.recv_timeout(interval) {
-                        Err(mpsc::RecvTimeoutError::Timeout) => (),
-                        _ => break,
+                    if matches!(
+                        wait.recv_timeout(delay),
+                        Err(mpsc::RecvTimeoutError::Disconnected)
+                    ) {
+                        break;
                     }
                 }
             })?;
         Ok(Self {
-            stop,
+            wake: Some(wake),
             worker: Some(worker),
+            #[cfg(test)]
+            dormant,
         })
     }
 }
@@ -81,7 +142,7 @@ pub(crate) fn start_test_announcer(
 
 impl Drop for Announcer {
     fn drop(&mut self) {
-        let _ = self.stop.send(());
+        drop(self.wake.take());
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }

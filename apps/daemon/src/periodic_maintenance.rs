@@ -49,6 +49,9 @@ pub(super) fn start_daemon(
     runtime: std::sync::Arc<super::DaemonRuntime>,
 ) -> std::io::Result<PeriodicMaintenance> {
     PeriodicMaintenance::start(Duration::from_secs(1), move || {
+        // The last Live/Wall connection may be followed by hours of inactivity.
+        // Reap completed handles even when no new worker arrives to collect them.
+        runtime.live_sessions.reap_media_workers();
         #[cfg(test)]
         if let Some(observer) = runtime.maintenance_observer.as_ref() {
             observer.record();

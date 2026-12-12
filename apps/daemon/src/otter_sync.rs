@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+#[path = "otter_sync_history.rs"]
+mod history;
+
 use crate::{
     broadcast_otter_bridge_json, invalid_request, path_id, path_id_with_suffix, structured_error,
     unix_time_millis, ParsedHttpRequest, SharedOtterBridgeRuntime,
@@ -114,9 +117,9 @@ pub fn device_canvas_snapshot(root: &Path, device_id: &str) -> Option<(Vec<u8>, 
         .and_then(|map| map.get(&(root.to_owned(), device_id.to_owned())).cloned())
 }
 
-fn history_lock() -> &'static Mutex<()> {
-    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| Mutex::new(()))
+fn history_lock() -> &'static Mutex<Option<history::Cached>> {
+    static LOCK: OnceLock<Mutex<Option<history::Cached>>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(None))
 }
 
 fn history_path(control_plane_root: &Path) -> PathBuf {
@@ -152,13 +155,6 @@ fn save_history(control_plane_root: &Path, doc: &HistoryDocument) -> Result<()> 
     Ok(())
 }
 
-pub fn device_sync_state(root: &Path, device_id: &str) -> Option<OtterDeviceSyncState> {
-    live_sync_map()
-        .lock()
-        .ok()
-        .and_then(|map| map.get(&(root.to_owned(), device_id.to_owned())).cloned())
-}
-
 fn live_sync_snapshot(root: &Path) -> Vec<OtterDeviceSyncState> {
     live_sync_map()
         .lock()
@@ -171,18 +167,35 @@ fn live_sync_snapshot(root: &Path) -> Vec<OtterDeviceSyncState> {
         .unwrap_or_default()
 }
 
-pub fn summary_snapshot(control_plane_root: &Path) -> Value {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SyncSummary {
+    devices: Vec<OtterDeviceSyncState>,
+    archived_workflow_count: usize,
+}
+
+impl SyncSummary {
+    pub(crate) fn device(&self, id: &str) -> Option<&OtterDeviceSyncState> {
+        // Filtering the (root, device ID) BTreeMap preserves ID order within one root.
+        let i = self
+            .devices
+            .binary_search_by(|s| s.device_id.as_str().cmp(id))
+            .ok()?;
+        self.devices.get(i)
+    }
+}
+
+pub(crate) fn sync_summary(control_plane_root: &Path) -> SyncSummary {
     let devices = live_sync_snapshot(control_plane_root);
-    let _guard = history_lock()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let history_count = load_history(control_plane_root)
-        .map(|doc| doc.entries.len())
-        .unwrap_or(0);
-    json!({
-        "devices": devices,
-        "archivedWorkflowCount": history_count,
-    })
+    let archived_workflow_count = history::count(control_plane_root).unwrap_or(0);
+    SyncSummary {
+        devices,
+        archived_workflow_count,
+    }
+}
+
+pub fn summary_snapshot(control_plane_root: &Path) -> Value {
+    json!(sync_summary(control_plane_root))
 }
 
 pub fn restore_history_entry(
@@ -351,34 +364,7 @@ pub fn route(
                 .map_err(Into::into),
             )
         }
-        ("GET", "/v1/otter-sync/history") => {
-            let _guard = history_lock()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let doc = match load_history(control_plane_root) {
-                Ok(doc) => doc,
-                Err(error) => return Some(Err(error)),
-            };
-            let summaries = doc
-                .entries
-                .iter()
-                .map(|e| {
-                    json!({
-                        "entryId": e.entry_id,
-                        "workflowId": e.workflow_id,
-                        "name": e.name,
-                        "sourceDeviceId": e.source_device_id,
-                        "tags": e.tags,
-                        "archivedAtMs": e.archived_at_ms,
-                    })
-                })
-                .collect::<Vec<_>>();
-            Some(
-                serde_json::to_string(&json!({ "entries": summaries }))
-                    .map(|s| (200, s))
-                    .map_err(Into::into),
-            )
-        }
+        ("GET", "/v1/otter-sync/history") => Some(history::list(control_plane_root)),
         ("POST", "/v1/otter-sync/history/archive") => {
             let req = match serde_json::from_str::<ArchiveWorkflowRequest>(&request.body) {
                 Ok(req) => req,
@@ -503,10 +489,12 @@ mod tests {
         };
         let key = (a.clone(), state.device_id.clone());
         live_sync_map().lock().unwrap().insert(key.clone(), state);
-        assert!(device_sync_state(&a, "same-device").is_some());
-        assert!(device_sync_state(&b, "same-device").is_none());
+        let snapshot = sync_summary(&a);
+        assert!(snapshot.device("same-device").is_some());
+        assert!(sync_summary(&b).device("same-device").is_none());
         assert_eq!(live_sync_snapshot(&a).len(), 1);
         assert!(live_sync_snapshot(&b).is_empty());
         live_sync_map().lock().unwrap().remove(&key);
+        assert_eq!(snapshot.device("same-device").unwrap().node_count, 1);
     }
 }

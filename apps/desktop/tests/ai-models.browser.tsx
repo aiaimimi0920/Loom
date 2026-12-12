@@ -5,6 +5,7 @@ import { LoomUiProvider } from "../src/components/LoomUiProvider";
 import { SettingsNavigationProvider, SettingsSubheaderBar } from "../src/components/settings/SettingsNavigation";
 import { SettingsPanel } from "../src/components/settings/SettingsPanel";
 import { setLanguage } from "../src/i18n/index";
+import { setNativeDisplayVisible } from "../src/services/displayPolling";
 import { DEFAULT_LOOM_SETTINGS, type LoomSnapshot } from "../src/services/loomApi";
 import type { AiModelInventory, AiStatus, CapabilityModelBinding } from "../src/services/loomApi/aiModels";
 
@@ -71,6 +72,7 @@ const plugins = ["Broker fixture", "Non-broker fixture"].map((name, index) => ({
 }));
 
 const calls: Array<{ path: string; body: Record<string, unknown> }> = [];
+let routingReads = 0, statusReads = 0;
 const network = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const path = String(input).replace(location.origin, "");
@@ -93,12 +95,14 @@ window.fetch = async (input, init) => {
         requiredFeaturesByPlugin: { [plugins[0].qualifiedId]: ["model-broker.v1"] },
       });
     case "/v1/ai/status":
+      ++statusReads;
       return Response.json({
         ...gateway,
         routing: { mode: inventory.settings.mode, localReady: inventory.localReady },
       });
     case "/v1/ai/routing":
       if (init?.method === "PUT") inventory.settings = { ...inventory.settings, ...body };
+      else ++routingReads;
       return Response.json(inventory);
     case "/v1/ai/capability-model": {
       const qid = String(body.qualifiedId);
@@ -315,6 +319,16 @@ async function run() {
     "libaria2 download progress card not displayed",
   );
 
+  await until(() => enabledPanelButton("Pause"), "Pause button missing");
+  setNativeDisplayVisible(false);
+  const before = [routingReads, statusReads];
+  inventory.download!.receivedBytes = 1_500_000_000;
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  if (routingReads !== before[0] || statusReads !== before[1]) throw Error("hidden AI settings kept polling");
+  setNativeDisplayVisible(true);
+  await until(() => document.querySelector('#ai [role="progressbar"]')?.getAttribute("aria-valuenow") === "1500000000",
+    "restoring the panel did not pick up download progress");
+  if (routingReads !== before[0] + 1 || statusReads !== before[1] + 1) throw Error("AI restore replayed polls");
   (await until(() => enabledPanelButton("Pause"), "Pause button missing")).click();
   await until(() => inventory.download?.state === "paused", "download did not pause");
   (await until(() => enabledPanelButton("Resume"), "Resume button missing")).click();

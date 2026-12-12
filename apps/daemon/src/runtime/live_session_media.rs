@@ -1,5 +1,22 @@
 // Bounded binary-frame relay and tracked WebSocket worker lifecycle.
 include!("live_media_continuity.rs");
+impl LiveVideoViewerLease {
+    fn wait_for_frame(
+        &self,
+        after_epoch: u64,
+        after_frame_id: u64,
+        timeout: Duration,
+    ) -> Result<Option<StoredLiveFrame>, LiveRuntimeError> {
+        self.sessions.wait_for_media_frame(
+            &self.session_id,
+            after_epoch,
+            after_frame_id,
+            timeout,
+            Some(self.id),
+        )
+    }
+}
+
 impl LiveSessionStore {
     #[cfg(test)]
     fn publish_frame(
@@ -109,6 +126,7 @@ impl LiveSessionStore {
         Ok(())
     }
 
+    #[cfg(test)]
     fn wait_for_frame(
         &self,
         session_id: &str,
@@ -116,13 +134,38 @@ impl LiveSessionStore {
         after_frame_id: u64,
         timeout: Duration,
     ) -> std::result::Result<Option<StoredLiveFrame>, LiveRuntimeError> {
+        self.wait_for_media_frame(session_id, after_epoch, after_frame_id, timeout, None)
+    }
+
+    fn wait_for_media_frame(
+        &self,
+        session_id: &str,
+        after_epoch: u64,
+        after_frame_id: u64,
+        timeout: Duration,
+        viewer_id: Option<u64>,
+    ) -> Result<Option<StoredLiveFrame>, LiveRuntimeError> {
+        // The queue is single-codec. Check the lease under the same lock as
+        // the cursor: a retained, incompatible IDR must not bypass idle pings.
+        let compatible = |record: &LiveSessionRecord| {
+            viewer_id.is_none_or(|id| {
+                record.video.viewers.get(&id).is_some_and(|h264| {
+                    *h264
+                        || record
+                            .frames
+                            .back()
+                            .is_none_or(|frame| frame.bytes.get(57) != Some(&2))
+                })
+            })
+        };
         let sessions = self.lock_state()?;
         let (sessions, _) = self
             .changed
             .wait_timeout_while(sessions, timeout, |sessions| {
                 sessions.get(session_id).is_some_and(|record| {
                     !record.closed
-                        && !has_newer_frame(record, after_epoch, after_frame_id)
+                        && !(compatible(record)
+                            && has_newer_frame(record, after_epoch, after_frame_id))
                         && !self.media_cancelled.load(Ordering::SeqCst)
                 })
             })
@@ -130,8 +173,11 @@ impl LiveSessionStore {
         let record = sessions
             .get(session_id)
             .ok_or_else(|| not_found(session_id))?;
-        if record.closed {
+        if record.closed || viewer_id.is_some_and(|id| !record.video.viewers.contains_key(&id)) {
             return Err(not_found(session_id));
+        }
+        if !compatible(record) {
+            return Ok(None);
         }
         Ok(select_live_media_frame(record, after_epoch, after_frame_id).cloned())
     }

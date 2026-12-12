@@ -69,19 +69,55 @@ test("native previews pass the original bytes and never fall back to a URL on fa
   await assert.rejects(load(), /Invalid native raster response/);
 });
 
+test("daemon JSON preserves UTF-8 in a single view and across a split character", async (context) => {
+  const originalFetch = globalThis.fetch;
+  context.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  const value = { name: "钉图" };
+  const bytes = new TextEncoder().encode(`!${JSON.stringify(value)}!`).subarray(1, -1);
+  for (const chunks of [[bytes], [bytes.subarray(0, 10), bytes.subarray(10)]]) {
+    globalThis.fetch = (async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+      cancel() {
+        assert.fail("valid responses must be consumed");
+      },
+    }))) as typeof fetch;
+    assert.deepEqual(await getLoomDaemonJson("http://127.0.0.1:18765", "/v1/valid"), value);
+  }
+});
+
 test("daemon JSON rejects a declared response larger than the transport limit", async (context) => {
   const originalFetch = globalThis.fetch;
   context.after(() => {
     globalThis.fetch = originalFetch;
   });
-  globalThis.fetch = (async () => new Response("{}", {
-    headers: { "Content-Length": String(16 * 1024 * 1024 + 1) },
-  })) as typeof fetch;
-
-  await assert.rejects(
-    getLoomDaemonJson("http://127.0.0.1:18765", "/v1/oversized"),
-    /exceeded the 16777216-byte limit/,
-  );
+  for (const status of [200, 500]) {
+    let cancellations = 0;
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    context.after(() => finish());
+    const stream = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancellations++;
+        if (status === 500) throw new Error("broken stream");
+        return pending;
+      },
+    });
+    globalThis.fetch = (async () => new Response(stream, {
+      status,
+      headers: { "Content-Length": String(16 * 1024 * 1024 + 1) },
+    })) as typeof fetch;
+    await assert.rejects(
+      getLoomDaemonJson("http://127.0.0.1:18765", "/v1/oversized"),
+      status === 200 ? /exceeded the 16777216-byte limit/ : /returned HTTP 500$/,
+    );
+    assert.equal(cancellations, 1);
+    assert.equal(stream.locked, false);
+  }
 });
 
 test("daemon JSON rejects a streamed response larger than the transport limit", async (context) => {
@@ -89,19 +125,26 @@ test("daemon JSON rejects a streamed response larger than the transport limit", 
   context.after(() => {
     globalThis.fetch = originalFetch;
   });
-  globalThis.fetch = (async () => new Response(new ReadableStream<Uint8Array>({
+  let cancellations = 0;
+  const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(new Uint8Array(8 * 1024 * 1024));
       controller.enqueue(new Uint8Array(8 * 1024 * 1024));
       controller.enqueue(new Uint8Array(1));
-      controller.close();
     },
-  }))) as typeof fetch;
+    cancel() {
+      cancellations++;
+      throw new Error("failed cancellation");
+    },
+  });
+  globalThis.fetch = (async () => new Response(stream)) as typeof fetch;
 
   await assert.rejects(
     getLoomDaemonJson("http://127.0.0.1:18765", "/v1/streamed-oversized"),
     /exceeded the 16777216-byte limit/,
   );
+  assert.equal(cancellations, 1);
+  assert.equal(stream.locked, false);
 });
 
 test("daemon HTTP errors truncate untrusted response details", async (context) => {

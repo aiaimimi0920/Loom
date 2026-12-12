@@ -37,15 +37,13 @@ fn create_shared_memory_buffer(
     if request.channels != 4 {
         return invalid_request("Loom shared-memory buffers require rgba8 channels=4");
     }
-    let size = match rgba8_buffer_size(request.width, request.height) {
-        Ok(size) => size,
-        Err(message) => return invalid_request(message),
-    };
-    let data = vec![0_u8; size];
+    if let Err(message) = rgba8_buffer_size(request.width, request.height) {
+        return invalid_request(message);
+    }
     let image = match shared_images
         .lock()
         .map_err(|_| anyhow::anyhow!("lock shared image store"))?
-        .create_rgba8(request.width, request.height, data)
+        .create_zeroed_rgba8(request.width, request.height)
     {
         Ok(image) => image,
         Err(error) => return shared_image_error_response(error),
@@ -144,15 +142,14 @@ fn create_shared_image(
         Ok(request) => request,
         Err(error) => return invalid_request(error.to_string()),
     };
-    let mut store = shared_images
-        .lock()
-        .map_err(|_| anyhow::anyhow!("lock shared image store"))?;
-
-    let image = if let Some(data_url) = request.get("dataBase64").and_then(Value::as_str) {
-        match store.create_from_data_url(data_url) {
-            Ok(image) => image,
-            Err(error) => return shared_image_error_response(error),
-        }
+    let store = || {
+        shared_images
+            .lock()
+            .map_err(|_| anyhow::anyhow!("lock shared image store"))
+    };
+    let created = if let Some(data_url) = request.get("dataBase64").and_then(Value::as_str) {
+        // Keep compressed-image decodes serialized until they have a separate pixel budget.
+        store()?.create_from_data_url(data_url)
     } else {
         let Some(width) = value_u32(&request, "width") else {
             return invalid_request("shared image width is required");
@@ -177,10 +174,13 @@ fn create_shared_image(
             };
             bytes.push(byte);
         }
-        match store.create_rgba8(width, height, bytes) {
-            Ok(image) => image,
-            Err(error) => return shared_image_error_response(error),
-        }
+        // Validating the JSON byte array does not need access to the mapping registry.
+        drop(request);
+        store()?.create_rgba8(width, height, bytes)
+    };
+    let image = match created {
+        Ok(image) => image,
+        Err(error) => return shared_image_error_response(error),
     };
 
     Ok((200, serde_json::to_string(&json!({ "image": image }))?))
@@ -294,17 +294,13 @@ fn convert_image_helper(body: &str) -> Result<(u16, String)> {
                 Some(path) => path,
                 None => return invalid_request("image_path path is required"),
             };
-            let data_url = match loom_image_io::read_image_path_as_data_url(path) {
-                Ok(data_url) => data_url,
-                Err(error) => return image_io_error_response(error),
-            };
-            let rgba = match loom_image_io::decode_image_base64_to_rgba8(&data_url) {
+            let rgba = match loom_image_io::read_image_path_as_rgba8(path) {
                 Ok(rgba) => rgba,
                 Err(error) => return image_io_error_response(error),
             };
             image_buffer_response(rgba)
         }
-        ("image_buffer", "image_base64") => {
+        ("image_buffer", "image_base64" | "image_buffer") => {
             let Some(width) = request.width else {
                 return invalid_request("image_buffer width is required");
             };
@@ -315,6 +311,19 @@ fn convert_image_helper(body: &str) -> Result<(u16, String)> {
                 Some(data) => data,
                 None => return invalid_request("image_buffer data array is required"),
             };
+            drop(request.data);
+            if target_type == "image_buffer" {
+                if let Err(error) = loom_image_io::validate_rgba8(width, height, &data) {
+                    return image_io_error_response(error);
+                }
+                return image_buffer_response(loom_image_io::RgbaImageData {
+                    width,
+                    height,
+                    format: "rgba8".to_owned(),
+                    size: data.len(),
+                    data,
+                });
+            }
             let data_base64 = match loom_image_io::rgba8_to_png_data_url(width, height, &data) {
                 Ok(data_url) => data_url,
                 Err(error) => return image_io_error_response(error),
@@ -324,31 +333,6 @@ fn convert_image_helper(body: &str) -> Result<(u16, String)> {
                 serde_json::to_string(&json!({ "dataBase64": data_base64 }))?,
             ))
         }
-        ("image_buffer", "image_buffer") => {
-            let Some(width) = request.width else {
-                return invalid_request("image_buffer width is required");
-            };
-            let Some(height) = request.height else {
-                return invalid_request("image_buffer height is required");
-            };
-            let data = match request.data.as_ref().and_then(value_byte_array) {
-                Some(data) => data,
-                None => return invalid_request("image_buffer data array is required"),
-            };
-            let size = data.len();
-            Ok((
-                200,
-                serde_json::to_string(&json!({
-                    "image": {
-                        "width": width,
-                        "height": height,
-                        "format": "rgba8",
-                        "size": size
-                    },
-                    "data": data
-                }))?,
-            ))
-        }
         _ => invalid_request(format!(
             "unsupported image helper conversion: {source_type} to {target_type}"
         )),
@@ -356,17 +340,23 @@ fn convert_image_helper(body: &str) -> Result<(u16, String)> {
 }
 
 fn image_buffer_response(rgba: loom_image_io::RgbaImageData) -> Result<(u16, String)> {
+    // Serialize the byte slice directly instead of allocating a JSON Value per channel.
+    #[derive(serde::Serialize)]
+    struct Response<'a> {
+        image: Value,
+        data: &'a [u8],
+    }
     Ok((
         200,
-        serde_json::to_string(&json!({
-            "image": {
+        serde_json::to_string(&Response {
+            image: json!({
                 "width": rgba.width,
                 "height": rgba.height,
                 "format": rgba.format,
                 "size": rgba.size
-            },
-            "data": rgba.data
-        }))?,
+            }),
+            data: &rgba.data,
+        })?,
     ))
 }
 

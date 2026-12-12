@@ -53,31 +53,40 @@ pub fn decode_data_url_bytes(data_url_or_base64: &str) -> ImageIoResult<Vec<u8>>
 
 pub fn decode_image_base64_to_rgba8(data_url_or_base64: &str) -> ImageIoResult<RgbaImageData> {
     let bytes = decode_data_url_bytes(data_url_or_base64)?;
-    let image =
-        image::load_from_memory(&bytes).map_err(|error| ImageIoError::Image(error.to_string()))?;
-    let rgba = image.to_rgba8();
-    let width = rgba.width();
-    let height = rgba.height();
-    let data = rgba.into_raw();
+    to_rgba8(load_image(&bytes)?)
+}
+
+fn load_image(bytes: &[u8]) -> ImageIoResult<DynamicImage> {
+    image::load_from_memory(bytes).map_err(|error| ImageIoError::Image(error.to_string()))
+}
+
+fn to_rgba8(image: DynamicImage) -> ImageIoResult<RgbaImageData> {
+    let rgba = image.into_rgba8();
+    let (width, height) = rgba.dimensions();
     let size = rgba8_size(width, height)?;
     Ok(RgbaImageData {
         width,
         height,
         format: "rgba8".to_owned(),
         size,
-        data,
+        data: rgba.into_raw(),
     })
 }
 
 pub fn read_image_path_as_data_url(path: impl AsRef<Path>) -> ImageIoResult<String> {
-    let path = path.as_ref();
+    dynamic_image_to_png_data_url(read_image(path.as_ref())?)
+}
+
+pub fn read_image_path_as_rgba8(path: impl AsRef<Path>) -> ImageIoResult<RgbaImageData> {
+    to_rgba8(read_image(path.as_ref())?)
+}
+
+fn read_image(path: &Path) -> ImageIoResult<DynamicImage> {
     let bytes = std::fs::read(path).map_err(|source| ImageIoError::ReadFile {
         path: path.display().to_string(),
         source,
     })?;
-    let image =
-        image::load_from_memory(&bytes).map_err(|error| ImageIoError::Image(error.to_string()))?;
-    dynamic_image_to_png_data_url(image)
+    load_image(&bytes)
 }
 
 /// An image file turned into a data URL, together with the MIME type that URL actually carries.
@@ -201,7 +210,7 @@ pub fn looks_like_base64_image_payload(value: &str) -> bool {
     !(standard_alphabet && url_safe_alphabet)
 }
 
-pub fn rgba8_to_png_data_url(width: u32, height: u32, data: &[u8]) -> ImageIoResult<String> {
+pub fn validate_rgba8(width: u32, height: u32, data: &[u8]) -> ImageIoResult<()> {
     let expected = rgba8_size(width, height)?;
 
     if data.len() != expected {
@@ -210,6 +219,11 @@ pub fn rgba8_to_png_data_url(width: u32, height: u32, data: &[u8]) -> ImageIoRes
             actual: data.len(),
         });
     }
+    Ok(())
+}
+
+pub fn rgba8_to_png_data_url(width: u32, height: u32, data: &[u8]) -> ImageIoResult<String> {
+    validate_rgba8(width, height, data)?;
     let mut png = Vec::new();
     PngEncoder::new(&mut png)
         .write_image(data, width, height, ExtendedColorType::Rgba8)

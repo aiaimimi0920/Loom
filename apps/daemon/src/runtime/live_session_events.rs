@@ -5,7 +5,7 @@ impl LiveSessionStore {
         &self,
         session_id: &str,
         after: u64,
-    ) -> std::result::Result<(bool, Vec<LiveControlEnvelope>), LiveRuntimeError> {
+    ) -> std::result::Result<(bool, Vec<Arc<LiveControlEnvelope>>), LiveRuntimeError> {
         let sessions = self.lock_state()?;
         let record = sessions
             .get(session_id)
@@ -19,7 +19,7 @@ impl LiveSessionStore {
         actor_device_id: &str,
         after: u64,
         timeout: Duration,
-    ) -> std::result::Result<(bool, Vec<LiveControlEnvelope>), LiveRuntimeError> {
+    ) -> std::result::Result<(bool, Vec<Arc<LiveControlEnvelope>>), LiveRuntimeError> {
         let mut sessions = self.lock_state()?;
         {
             let record = active_record_mut(&mut sessions, session_id)?;
@@ -84,28 +84,29 @@ fn push_state_event(record: &mut LiveSessionRecord, reason: &str) {
 fn push_live_event(record: &mut LiveSessionRecord, mut event: LiveControlEnvelope) {
     event.sequence = record.next_event_sequence;
     record.next_event_sequence = record.next_event_sequence.saturating_add(1);
-    record.events.push_back(event);
-    while record.events.len() > LIVE_CONTROL_HISTORY_LIMIT {
+    // Evict before pushing so a full ring never doubles its allocation.
+    if record.events.len() == LIVE_CONTROL_HISTORY_LIMIT {
         record.events.pop_front();
     }
+    record.events.push_back(Arc::new(event));
 }
 
 fn collect_events_after(
     record: &LiveSessionRecord,
     after: u64,
-) -> (bool, Vec<LiveControlEnvelope>) {
+) -> (bool, Vec<Arc<LiveControlEnvelope>>) {
     let oldest = record
         .events
         .front()
         .map(|event| event.sequence)
         .unwrap_or(after);
     let reset = after.saturating_add(1) < oldest;
-    let events = record
+    // Sequence is assigned once on insertion. Select and pin the suffix under
+    // the membership lock, but serialize only after releasing the session map.
+    let first = record
         .events
-        .iter()
-        .filter(|event| reset || event.sequence > after)
-        .cloned()
-        .collect();
+        .partition_point(|event| event.sequence <= after);
+    let events = record.events.range(first..).cloned().collect();
     (reset, events)
 }
 
@@ -114,4 +115,15 @@ fn has_newer_event(record: &LiveSessionRecord, after: u64) -> bool {
         .events
         .back()
         .is_some_and(|event| event.sequence > after)
+}
+
+struct LiveEventSlice<'a>(&'a [Arc<LiveControlEnvelope>]);
+
+impl Serialize for LiveEventSlice<'_> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(Arc::as_ref))
+    }
 }

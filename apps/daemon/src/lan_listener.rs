@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
+        mpsc::SyncSender,
         Arc, OnceLock, Weak,
     },
     thread::{self, JoinHandle},
@@ -172,6 +173,7 @@ pub(crate) struct Manager {
     document: Document,
     server: Option<Server>,
     error: Option<String>,
+    discovery: Vec<Weak<SyncSender<()>>>,
 }
 impl Manager {
     pub fn open(path: &Path, backend: SocketAddr) -> Result<Self> {
@@ -199,6 +201,7 @@ impl Manager {
             document,
             server: None,
             error: None,
+            discovery: Vec::new(),
         };
         if manager.document.enabled {
             match Server::start(
@@ -220,11 +223,29 @@ impl Manager {
         Ok(())
     }
 
-    pub fn endpoint(&self) -> Option<String> {
+    pub fn watch_discovery(&mut self, wake: Weak<SyncSender<()>>) {
+        self.discovery.retain(|signal| signal.strong_count() != 0);
+        self.discovery.push(wake);
+    }
+
+    fn notify_discovery(&self) {
+        // Never wait under the registry lock. One pending wake is sufficient:
+        // the announcer always rereads the committed listener, not an event payload.
+        for signal in self.discovery.iter().filter_map(Weak::upgrade) {
+            let _ = signal.try_send(());
+        }
+    }
+
+    pub fn listening_host(&self) -> Option<Ipv4Addr> {
         self.server
             .as_ref()
             .filter(|server| server.running())
-            .map(|_| format!("https://{}:{}", self.document.host, self.document.port))
+            .map(|_| self.document.host)
+    }
+
+    pub fn endpoint(&self) -> Option<String> {
+        self.listening_host()
+            .map(|host| format!("https://{host}:{}", self.document.port))
     }
 
     pub fn apply_public_endpoint(&self, info: &mut crate::connection_policy::PublicInfo) {
@@ -310,6 +331,7 @@ impl Manager {
         crate::write_json_atomically(&self.path, &next)
             .context("Failed to save LAN settings; check data directory write permissions")?;
         // Return retired workers to the caller: never join them while holding registry.
+        let changed = server.is_some() || (!next.enabled && self.server.is_some());
         let retired = if !next.enabled {
             self.server.take()
         } else if let Some(server) = server {
@@ -323,6 +345,9 @@ impl Manager {
         self.ingress = ingress;
         self.document = next;
         self.error = None;
+        if changed {
+            self.notify_discovery();
+        }
         Ok(retired)
     }
 
@@ -330,6 +355,7 @@ impl Manager {
         let server = self.server.take();
         if let Some(server) = &server {
             server.owner.request();
+            self.notify_discovery();
         }
         server
     }

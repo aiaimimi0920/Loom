@@ -14,7 +14,9 @@ use std::ffi::OsStr;
 #[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
 #[cfg(windows)]
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, INVALID_HANDLE_VALUE,
+};
 #[cfg(windows)]
 use windows_sys::Win32::System::Memory::{
     CreateFileMappingW, MapViewOfFile, OpenFileMappingW, UnmapViewOfFile, FILE_MAP_ALL_ACCESS,
@@ -113,18 +115,33 @@ impl SharedImageStore {
             });
         }
 
-        let mut buffer = SharedImageBuffer::create(handle.clone(), width, height, expected)?;
+        let mut buffer = SharedImageBuffer::create(handle, width, height, expected)?;
         buffer.write(&data)?;
+        Ok(self.register(buffer))
+    }
+
+    /// Fresh page-file mappings and the in-memory backend both start zeroed.
+    pub fn create_zeroed_rgba8(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) -> SharedImageResult<SharedImageInfo> {
+        let size = rgba8_size(width, height)?;
+        let buffer = SharedImageBuffer::create(self.next_handle(), width, height, size)?;
+        Ok(self.register(buffer))
+    }
+
+    fn register(&mut self, buffer: SharedImageBuffer) -> SharedImageInfo {
         let info = buffer.info.clone();
-        self.buffers.insert(handle, buffer);
-        Ok(info)
+        self.buffers.insert(info.handle.clone(), buffer);
+        info
     }
 
     pub fn create_from_data_url(&mut self, data_url: &str) -> SharedImageResult<SharedImageInfo> {
         let bytes = decode_data_url(data_url)?;
         let image = image::load_from_memory(&bytes)
             .map_err(|error| SharedImageError::Decode(error.to_string()))?
-            .to_rgba8();
+            .into_rgba8();
         self.create_rgba8(image.width(), image.height(), image.into_raw())
     }
 
@@ -245,9 +262,18 @@ impl SharedImageBackend {
                 mapping_size,
                 wide_name.as_ptr(),
             );
+            let status = GetLastError();
             if is_invalid_handle(handle) {
                 return Err(SharedImageError::Platform(format!(
                     "CreateFileMappingW failed for {name}"
+                )));
+            }
+            // A successful open of an existing named object is not a new,
+            // zeroed mapping. Never expose or overwrite another owner's data.
+            if status == ERROR_ALREADY_EXISTS {
+                let _ = CloseHandle(handle);
+                return Err(SharedImageError::Platform(format!(
+                    "shared image mapping already exists: {name}"
                 )));
             }
 
@@ -435,6 +461,22 @@ mod tests {
         assert!(store.release(&info.handle));
         assert!(!store.release(&info.handle));
         assert!(store.list().is_empty());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn zeroed_creation_rejects_existing_mapping_without_touching_the_owner() {
+        let mut owner = SharedImageStore::new();
+        let mut other = SharedImageStore::new_for_test(owner.prefix.clone());
+        let info = owner.create_rgba8(1, 1, vec![42; 4]).unwrap();
+        assert!(matches!(
+            other.create_zeroed_rgba8(1, 1),
+            Err(SharedImageError::Platform(_))
+        ));
+        assert!(other.list().is_empty());
+        assert_eq!(owner.read_rgba8(&info.handle).unwrap(), [42; 4]);
+        assert!(owner.release(&info.handle));
+        assert!(other.read_rgba8_or_open(&info.handle, 4).is_err());
     }
 
     #[test]
