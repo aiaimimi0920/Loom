@@ -165,6 +165,7 @@ fn commit_secondary(
     previous: Option<&str>,
 ) -> Result<(), ModelError> {
     // Chat and management read under this same lock. Do not hold it across the probe.
+    let _images = center.changing_secondary_image_origin(config.enabled, &config.base_url)?;
     let _snapshot = center.configuration.write()?;
     let token_changed = clear || replacement.is_some();
     if token_changed {
@@ -209,8 +210,24 @@ fn read_secondary(root: &Path) -> Result<Option<PersistedSecondaryGateway>, Mode
     }
 }
 
-pub(super) fn secondary_status(root: &Path) -> Value {
-    let has_token = load_secondary_token(root).ok().flatten().is_some();
+// Caller holds the model center configuration lock across the origin and secret reads.
+pub(super) fn secondary_image_client(
+    root: &Path,
+) -> Result<Option<(String, GatewayClient)>, ModelError> {
+    let Some(cfg) = read_secondary(root)?.filter(|c| c.enabled) else {
+        return Ok(None);
+    };
+    let mut client = GatewayClientConfig::new(&cfg.base_url);
+    if let Some(token) = load_secondary_token(root)? {
+        client = client.with_auth_token(token);
+    }
+    let client =
+        GatewayClient::new(client).map_err(|_| ModelError::Invalid("invalid secondary gateway"))?;
+    Ok(Some((cfg.base_url, client)))
+}
+
+pub(super) fn secondary_status(root: &Path, include_credential: bool) -> Value {
+    let has_token = include_credential && load_secondary_token(root).ok().flatten().is_some();
     match read_secondary(root).ok().flatten() {
         Some(cfg) if cfg.enabled && !cfg.base_url.trim().is_empty() => {
             let origin_kind = classify_gateway_origin(&cfg.base_url)

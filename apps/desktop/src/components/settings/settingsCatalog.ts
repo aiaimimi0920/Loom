@@ -8,6 +8,7 @@ export interface SettingsCatalogEntry {
   category: SettingsSectionId;
   titleKey: string;
   keywords: readonly string[];
+  keywordKey?: string;
 }
 
 export const LOOM_SETTINGS_SECTIONS: readonly SettingsSectionId[] = [
@@ -51,6 +52,7 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsCatalogEntry[] = [
   { id: "art-trust-policy", app: "loom", category: "art-store", titleKey: "settings.artStore.trustPolicyTitle", keywords: ["art", "trust", "signature", "policy"] },
   { id: "loom-capabilities", app: "loom", category: "capabilities", titleKey: "settings.sections.capabilities", keywords: ["capability", "ocr", "plugin"] },
   { id: "loom-ai-models", app: "loom", category: "ai", titleKey: "settings.sections.ai", keywords: ["ai", "model", "gguf", "gateway", "ollama", "llama-server"] },
+  { id: "loom-ai-images", app: "loom", category: "ai", titleKey: "settings.images.tab", keywords: ["image", "upload"], keywordKey: "settings.images.access" },
   { id: "loom-cache-policy", app: "loom", category: "cache", titleKey: "settings.cache.loomLocalLabel", keywords: ["cache", "retention", "clean"] },
   { id: "loom-proxy", app: "loom", category: "network", titleKey: "settings.network.proxyModeTitle", keywords: ["proxy", "network", "socks5", "http"] },
   { id: "loom-about", app: "loom", category: "about", titleKey: "settings.about.version", keywords: ["version", "update", "log", "about"] },
@@ -60,20 +62,18 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsCatalogEntry[] = [
   { id: "otter-watermark", app: "hook", category: "general", titleKey: "settings.watermark.title", keywords: ["watermark", "export", "template"] },
   { id: "otter-shortcuts", app: "hook", category: "shortcuts", titleKey: "settings.sections.shortcuts", keywords: ["otter", "shortcut", "hotkey", "capture"] },
   { id: "otter-pin-interaction", app: "hook", category: "interactions", titleKey: "settings.pinInteraction.action", keywords: ["pin", "sticker", "double-click", "gesture"] },
-  { id: "otter-force-redaction", app: "hook", category: "interactions", titleKey: "settings.pinInteraction.forceRedaction", keywords: ["privacy", "redaction", "AI", "MCP", "隐私", "脱敏"] },
+  { id: "otter-force-redaction", app: "hook", category: "interactions", titleKey: "settings.pinInteraction.forceRedaction", keywords: ["ai", "mcp"], keywordKey: "settings.pinInteraction.redactionSearch" },
   { id: "otter-cache", app: "hook", category: "cache", titleKey: "settings.cache.temporaryLabel", keywords: ["otter", "cache", "recycle", "temp"] },
   { id: "otter-proxy", app: "hook", category: "network", titleKey: "settings.network.proxyModeTitle", keywords: ["otter", "proxy", "network"] },
   { id: "otter-about", app: "hook", category: "about", titleKey: "settings.about.version", keywords: ["otter", "version", "log", "about"] },
 ];
 
 export function matchesSettingsEntry(entry: SettingsCatalogEntry, query: string): boolean {
-  const categoryKey = settingsSectionLabelKey(entry.category);
+  const keys = [entry.titleKey, settingsSectionLabelKey(entry.category)];
+  if (entry.keywordKey) keys.push(entry.keywordKey);
   const candidates = [
     entry.app === "loom" ? "loom" : "otter",
-    uiTextFor("en", entry.titleKey).toLocaleLowerCase(),
-    uiTextFor("zh-Hans", entry.titleKey).toLocaleLowerCase(),
-    uiTextFor("en", categoryKey).toLocaleLowerCase(),
-    uiTextFor("zh-Hans", categoryKey).toLocaleLowerCase(),
+    ...keys.flatMap((key) => [uiTextFor("en", key).toLocaleLowerCase(), uiTextFor("zh-Hans", key).toLocaleLowerCase()]),
     ...entry.keywords,
   ];
   return candidates.some((candidate) => candidate.includes(query));

@@ -13,6 +13,7 @@ fn request_concurrency_class(request: &ParsedHttpRequest) -> RequestConcurrencyC
         .next()
         .unwrap_or(request.path.as_str());
     match (request.method.as_str(), route_path) {
+        (_, path) if path.starts_with("/v1/ai/images/") => RequestConcurrencyClass::Concurrent,
         ("GET", "/health" | "/status" | "/v1/capabilities") => RequestConcurrencyClass::Concurrent,
         ("POST", "/mcp" | "/v1/cloud-relay/mcp") => RequestConcurrencyClass::Concurrent,
         (
@@ -59,10 +60,7 @@ fn request_concurrency_class(request: &ParsedHttpRequest) -> RequestConcurrencyC
             | "/v1/ai/secondary-models",
         )
         | ("GET", "/v1/ai/gateway-models")
-        | (
-            "PUT",
-            "/v1/ai/routing" | "/v1/ai/capability-model" | "/v1/ai/secondary-config",
-        ) => {
+        | ("PUT", "/v1/ai/routing" | "/v1/ai/capability-model" | "/v1/ai/secondary-config") => {
             RequestConcurrencyClass::Concurrent
         }
         ("POST", "/v1/asset-library/download" | "/v1/asset-library/download-control") => {

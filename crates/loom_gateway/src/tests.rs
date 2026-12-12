@@ -18,7 +18,7 @@ fn request(model: &str) -> GatewayChatRequest {
     }
 }
 
-fn read_request(socket: &mut std::net::TcpStream) -> String {
+pub(super) fn read_request(socket: &mut std::net::TcpStream) -> String {
     socket
         .set_read_timeout(Some(Duration::from_secs(2)))
         .expect("set mock read timeout");
@@ -51,7 +51,7 @@ fn read_request(socket: &mut std::net::TcpStream) -> String {
     String::from_utf8(buffer).expect("request is UTF-8")
 }
 
-fn write_response(mut socket: std::net::TcpStream, status: &str, body: &str) {
+pub(super) fn write_response(mut socket: std::net::TcpStream, status: &str, body: &str) {
     socket
         .write_all(
             format!(

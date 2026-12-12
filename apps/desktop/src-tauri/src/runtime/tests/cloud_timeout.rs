@@ -2,6 +2,10 @@ use super::*;
 
 #[test]
 fn cloud_actions_have_bounded_network_budget_without_extending_local_routes() {
+    assert_eq!(
+        daemon_action_timeout("/v1/ai/images/models"),
+        Duration::from_secs(20)
+    );
     for path in [
         "/v1/naccount/refresh",
         "/v1/naccount/logout",
@@ -27,6 +31,8 @@ fn cloud_actions_have_bounded_network_budget_without_extending_local_routes() {
     }
     for path in [
         "/v1/workflows",
+        "/v1/ai/images/config",
+        "/v1/ai/images/models/other",
         "/v1/frameworks",
         "/v1/frameworks/process/uninstall",
         "/v1/frameworks/process/unknown/install",

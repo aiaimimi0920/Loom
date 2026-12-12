@@ -1,18 +1,19 @@
 // Top-level authenticated HTTP route selection and handler dispatch.
-fn route_with_runtime(
+fn route_runtime_response(
     runtime: &DaemonRuntime,
     request: &ParsedHttpRequest,
-) -> Result<(u16, String)> {
+) -> Result<RouteResponse> {
+    let text = |(status, body)| RouteResponse::Text { status, body };
     runtime_log_debug(format!("{} {}", request.method, request.path));
     if let Some(response) = route_outbound_mcp_http(runtime, request) {
-        return response;
+        return response.map(text);
     }
     if let Some(response) = route_cloud_relay_mcp_dispatch(runtime, request) {
-        return response;
+        return response.map(text);
     }
     let path = request.path.split('?').next().unwrap_or_default();
     if path == otter_visual_wire::ROUTE {
-        return otter_visual_tools::receive(runtime, request);
+        return otter_visual_tools::receive(runtime, request).map(text);
     }
     if offline_peers::OfflinePeers::handles(path) {
         // Peer proofs have their own pinned-key authentication; config remains admin-only.
@@ -27,43 +28,61 @@ fn route_with_runtime(
                 error.status,
                 json!({"code": error.code, "message": error.code}),
             ),
-        };
+        }
+        .map(text);
     }
-    let (status, body) = route(
+    let public_device_auth_route = is_public_device_auth_route(request.method.as_str(), path);
+    let admin_authenticated = request.has_admin_credential(&runtime.auth_token);
+    // The administrator bearer is decided first on purpose. A desktop client that has just been
+    // re-paired still sends its previous `Authorization: Device …` credential, and surfacing that
+    // credential's error ahead of a valid administrator bearer would reject a request the caller
+    // was already entitled to make. A stale device credential alongside a valid admin bearer is
+    // therefore ignored rather than fatal; with no admin bearer it is still reported in full.
+    let authenticated_device_id =
+        match authenticate_http_device_session(request, &runtime.device_registry) {
+            Ok(device_id) => device_id,
+            Err(_) if admin_authenticated => None,
+            Err(error) => return device_auth_error_response(error).map(text),
+        };
+    if !public_device_auth_route && !admin_authenticated && authenticated_device_id.is_none() {
+        return structured_error(
+            401,
+            json!({
+                "code": "unauthorized",
+                "message": "missing or invalid Loom administrator or device session credential",
+            }),
+        )
+        .map(text);
+    }
+    if authenticated_device_id.is_some()
+        && !device_session_route_allowed(request.method.as_str(), path)
+        && !public_device_auth_route
+    {
+        return structured_error(
+            403,
+            json!({
+                "code": "device_session_scope_denied",
+                "message": "device session is not permitted to access this Loom route",
+            }),
+        )
+        .map(text);
+    }
+
+    if let Some(response) = ai_models::images::route(
         request,
-        &runtime.run_store,
-        runtime.run_store_status,
-        &runtime.ai_gateway,
-        &runtime.capability_runtime,
-        &runtime.capability_dispatch,
-        &runtime.capability_resources,
+        authenticated_device_id.as_deref(),
         &runtime.auth_token,
-        runtime.config_registry.as_ref(),
-        &runtime.config_store,
-        &runtime.mcp_servers,
-        &runtime.tool_registry,
-        &runtime.workflow_store,
-        &runtime.hook_bridge,
+        &runtime.ai_gateway,
         &runtime.device_registry,
-        &runtime.live_sessions,
-        &runtime.walls,
-        &runtime.surface_instances,
-        &runtime.surface_actions,
-        &runtime.surface_resources,
-        &runtime.settings,
-        &runtime.shared_images,
-        &runtime.settings_base_url,
-        &runtime.mcp_registry_endpoint,
-        runtime.enable_management_ui,
-        runtime.request_executor_status,
-        &runtime.canvas_workflow_root,
-        &runtime.framework_registry,
-        &runtime.control_plane_root,
-        &runtime.bundled_art_sha256_allowlist,
-        &runtime.projection_owner,
-        &runtime.offline_peers,
-        &runtime.local_art_tasks,
-        &runtime.shutting_down,
+    ) {
+        return response.map(|(status, body)| RouteResponse::SharedText { status, body });
+    }
+    let (status, body) = route_authenticated(
+        runtime,
+        request,
+        path,
+        admin_authenticated,
+        authenticated_device_id,
     )?;
     if status == 200
         && ((request.method == "POST" && path == "/v1/projections/targets")
@@ -87,89 +106,54 @@ fn route_with_runtime(
                         error.status,
                         json!({"code": error.code, "message": error.code}),
                     )
+                    .map(text)
                 }
             }
         }
-        return Ok((status, serde_json::to_string(&value)?));
+        return Ok(text((status, serde_json::to_string(&value)?)));
     }
-    Ok((status, body))
+    Ok(text((status, body)))
 }
 
-fn route(
+fn route_authenticated(
+    runtime: &DaemonRuntime,
     request: &ParsedHttpRequest,
-    run_store: &SharedRunStore,
-    run_store_status: RunStoreStatus,
-    ai_gateway: &SharedAiGateway,
-    capability_runtime: &SharedCapabilityRuntime,
-    capability_dispatch: &SharedCapabilityDispatchRegistry,
-    capability_resources: &SharedCapabilityResourceBroker,
-    auth_token: &str,
-    config_registry: &ConfigRegistry,
-    config_store: &FileDocumentStore,
-    mcp_servers: &SharedMcpServerStore,
-    tool_registry: &ToolRegistry,
-    workflow_store: &WorkflowStore,
-    hook_bridge: &SharedOtterBridgeRuntime,
-    device_registry: &SharedDeviceRegistryStore,
-    live_sessions: &SharedLiveSessionStore,
-    walls: &SharedWallStore,
-    surface_instances: &SharedSurfaceInstanceStore,
-    surface_actions: &SharedSurfaceActionExecutor,
-    surface_resources: &SharedSurfaceResourceStore,
-    settings: &SharedLoomSettingsStore,
-    shared_images: &SharedImageStoreHandle,
-    settings_base_url: &str,
-    mcp_registry_endpoint: &str,
-    enable_management_ui: bool,
-    request_executor: RequestExecutorStatus,
-    canvas_workflow_root: &Path,
-    framework_registry: &FrameworkRegistry,
-    control_plane_root: &Path,
-    bundled_art_sha256_allowlist: &BTreeSet<String>,
-    projection_owner: &ProjectionOwner,
-    offline_peers: &offline_peers::OfflinePeers,
-    local_art_tasks: &local_art::Tasks,
-    shutting_down: &AtomicBool,
+    route_path: &str,
+    admin_authenticated: bool,
+    authenticated_device_id: Option<String>,
 ) -> Result<(u16, String)> {
-    let route_path = request
-        .path
-        .split('?')
-        .next()
-        .unwrap_or(request.path.as_str());
-    let public_device_auth_route = is_public_device_auth_route(request.method.as_str(), route_path);
-    let admin_authenticated = request.has_admin_credential(auth_token);
-    // The administrator bearer is decided first on purpose. A desktop client that has just been
-    // re-paired still sends its previous `Authorization: Device …` credential, and surfacing that
-    // credential's error ahead of a valid administrator bearer would reject a request the caller
-    // was already entitled to make. A stale device credential alongside a valid admin bearer is
-    // therefore ignored rather than fatal; with no admin bearer it is still reported in full.
-    let authenticated_device_id = match authenticate_http_device_session(request, device_registry) {
-        Ok(device_id) => device_id,
-        Err(_) if admin_authenticated => None,
-        Err(error) => return device_auth_error_response(error),
-    };
-    if !public_device_auth_route && !admin_authenticated && authenticated_device_id.is_none() {
-        return structured_error(
-            401,
-            json!({
-                "code": "unauthorized",
-                "message": "missing or invalid Loom administrator or device session credential",
-            }),
-        );
-    }
-    if authenticated_device_id.is_some()
-        && !device_session_route_allowed(request.method.as_str(), route_path)
-        && !public_device_auth_route
-    {
-        return structured_error(
-            403,
-            json!({
-                "code": "device_session_scope_denied",
-                "message": "device session is not permitted to access this Loom route",
-            }),
-        );
-    }
-
+    let DaemonRuntime {
+        run_store,
+        ai_gateway,
+        capability_runtime,
+        capability_dispatch,
+        capability_resources,
+        config_registry,
+        config_store,
+        mcp_servers,
+        tool_registry,
+        workflow_store,
+        hook_bridge,
+        device_registry,
+        live_sessions,
+        walls,
+        surface_instances,
+        surface_actions,
+        surface_resources,
+        settings,
+        shared_images,
+        settings_base_url,
+        mcp_registry_endpoint,
+        canvas_workflow_root,
+        framework_registry,
+        control_plane_root,
+        bundled_art_sha256_allowlist,
+        projection_owner,
+        offline_peers,
+        local_art_tasks,
+        shutting_down,
+        ..
+    } = runtime;
     if let Some(response) = route_ai_gateway(
         request,
         route_path,
@@ -467,7 +451,7 @@ fn route(
                 run_store,
                 control_plane_root,
                 shutting_down,
-                request_executor.mode != "inline",
+                runtime.request_executor_status.mode != "inline",
             );
         }
     }
@@ -475,7 +459,7 @@ fn route(
     route_surfaces_devices(
         request,
         run_store,
-        run_store_status,
+        runtime.run_store_status,
         ai_gateway,
         config_registry,
         config_store,
@@ -494,8 +478,8 @@ fn route(
         shared_images,
         settings_base_url,
         mcp_registry_endpoint,
-        enable_management_ui,
-        request_executor,
+        runtime.enable_management_ui,
+        runtime.request_executor_status,
         canvas_workflow_root,
         framework_registry,
         control_plane_root,

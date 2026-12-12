@@ -86,6 +86,19 @@ impl Device {
     }
 }
 impl Store {
+    pub(crate) fn image_review_required(&self, id: &str, epoch: u64, now: u64) -> Option<bool> {
+        let d = self
+            .0
+            .get(id)
+            .filter(|d| d.epoch == epoch && d.online(now))?;
+        Some(
+            d.policy.force_redaction
+                || d.pending
+                    .as_ref()
+                    .is_some_and(|p| p.expires_at > now && p.policy.force_redaction),
+        )
+    }
+
     pub(super) fn matches_generation(&self, id: &str, epoch: u64, generation: &str) -> bool {
         self.0
             .get(id)

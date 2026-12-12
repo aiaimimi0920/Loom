@@ -185,6 +185,11 @@ pub(crate) enum AiGatewayRelayError {
 }
 
 pub(crate) trait AiGatewayService: Send + Sync {
+    // Image jobs must pin the exact same origin and credential snapshot as the model probe.
+    fn primary_image_client(&self) -> Option<(String, GatewayClient)> {
+        None
+    }
+
     fn model_center(&self) -> Option<&ModelCenter> {
         None
     }
@@ -272,10 +277,15 @@ impl ManagedAiGateway {
             (None, AiGatewayConfig::Gateway(endpoint)) => Some(Self::from_endpoint(endpoint)?),
             (None, AiGatewayConfig::Unconfigured) => None,
         };
+        let models = control_plane_root.map(ModelCenter::new).transpose()?;
+        if let Some(center) = &models {
+            center
+                .reconcile_image_origin(resolved.as_ref().map(|active| active.base_url.as_str()))?;
+        }
         Ok(Self {
             inner: RwLock::new(resolved),
             config_write: std::sync::Mutex::new(()),
-            models: control_plane_root.map(ModelCenter::new).transpose()?,
+            models,
         })
     }
 }
@@ -328,6 +338,12 @@ fn load_persisted_endpoint(
 }
 
 impl AiGatewayService for ManagedAiGateway {
+    fn primary_image_client(&self) -> Option<(String, GatewayClient)> {
+        let current = self.inner.read().ok()?;
+        let active = current.as_ref()?;
+        Some((active.base_url.clone(), active.client.clone()))
+    }
+
     fn model_center(&self) -> Option<&ModelCenter> {
         self.models.as_ref()
     }
@@ -429,6 +445,16 @@ impl AiGatewayService for ManagedAiGateway {
             String::new()
         };
 
+        let _images = self
+            .models
+            .as_ref()
+            .map(|center| {
+                center.changing_primary_image_origin(
+                    self.status().base_url.as_deref(),
+                    update.enabled.then_some(base_url.as_str()),
+                )
+            })
+            .transpose()?;
         let credential_store = CredentialStore::new(control_plane_root);
         let credential_scope = ai_gateway_credential_scope();
         if update.clear_auth_token {

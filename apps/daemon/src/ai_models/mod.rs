@@ -4,6 +4,7 @@ mod download_catalog;
 mod downloads;
 pub(crate) mod external;
 mod files;
+pub(crate) mod images;
 mod ocr_paragraphs;
 mod process;
 pub(crate) mod protocol_cache;
@@ -47,6 +48,7 @@ impl<T> From<std::sync::PoisonError<T>> for ModelError {
 }
 
 pub(crate) struct ModelCenter {
+    images: images::Service,
     root: PathBuf,
     configuration: RwLock<Configuration>,
     secondary_update: Mutex<()>,
@@ -60,6 +62,7 @@ pub(crate) struct ModelCenter {
 impl ModelCenter {
     pub fn new(root: &Path) -> Result<Self, ModelError> {
         Ok(Self {
+            images: images::Service::new(root),
             root: root.to_owned(),
             configuration: RwLock::new(Configuration::load(root)?),
             secondary_update: Mutex::new(()),
@@ -91,7 +94,7 @@ impl ModelCenter {
             "settings": current.settings,
             "persisted": current.persisted,
             "localReady": self.local_ready(&current.settings.local),
-            "secondaryGateway": external::secondary_status(&self.root),
+            "secondaryGateway": external::secondary_status(&self.root, true),
             "runtimeAvailable": process::locate(&self.root).is_ok(),
             "nativeDownloadEngine": crate::asset_library::native_download_engine_available(),
             "runtime": self.runtime.status(Duration::from_secs(current.settings.idle_seconds))?,
@@ -190,6 +193,7 @@ impl ModelCenter {
     }
 
     pub fn maintenance(&self) {
+        self.images.prune();
         if let Ok(current) = self.configuration.read() {
             let _ = self
                 .runtime
@@ -200,6 +204,7 @@ impl ModelCenter {
     pub fn shutdown(&self) {
         self.shutting_down
             .store(true, std::sync::atomic::Ordering::Release);
+        self.images.shutdown();
         let _ = self.stop();
         self.downloads.shutdown();
     }

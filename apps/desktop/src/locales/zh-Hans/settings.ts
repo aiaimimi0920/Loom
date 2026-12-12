@@ -182,6 +182,7 @@ export const zhHansSettings = {
   "settings.otterGeneral.fullscreenDndTitle": "全屏免打扰",
   "settings.pinInteraction.action": "双击钉图",
   "settings.pinInteraction.forceRedaction": "启用强制脱敏",
+  "settings.pinInteraction.redactionSearch": "隐私 脱敏",
   "settings.pinInteraction.forceRedactionDetail": "AI 分享和单次投送快照前须复核图片，不附带原文或来源详情。关闭后，AI 任务包可包含更多上下文。此开关不影响普通复制和保存。",
   "settings.pinInteraction.connect": "请将支持此设置的 Otter 连接到 Loom。",
   "settings.pinInteraction.selectDevice": "请在上方选择一台已配对的 Otter。",

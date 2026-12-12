@@ -146,6 +146,10 @@ pub(super) fn http_request_json(
 }
 
 pub(super) fn daemon_action_timeout(path: &str) -> Duration {
+    // Image model discovery can spend 15s on the saved Gateway; config writes stay local.
+    if path == "/v1/ai/images/models" {
+        return Duration::from_secs(20);
+    }
     if path == "/v1/ai/test" {
         return Duration::from_secs(65);
     }

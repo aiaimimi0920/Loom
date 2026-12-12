@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { checkCapabilityReads } from "./capability-reads";
+import { checkImageAccess, imageResponse } from "./ai-images";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
 import { SettingsNavigationProvider, SettingsSubheaderBar } from "../src/components/settings/SettingsNavigation";
 import { SettingsPanel } from "../src/components/settings/SettingsPanel";
@@ -75,6 +76,7 @@ window.fetch = async (input, init) => {
   const path = String(input).replace(location.origin, "");
   const body = init?.body ? JSON.parse(String(init.body)) : undefined;
   if (body) calls.push({ path, body });
+  if (path.startsWith("/v1/ai/images/")) return imageResponse(path, init?.method ?? "GET", body);
   switch (path) {
     case "/v1/settings":
       return Response.json({ settings: DEFAULT_LOOM_SETTINGS });
@@ -278,8 +280,8 @@ async function run() {
     const list = document.querySelectorAll('#ai [role="tab"]');
     return list.length > 0 ? list : null;
   }, "AI tabs missing");
-  if (aiTabs.length !== 2) {
-    throw Error(`expected exactly 2 unified AI tabs, got ${aiTabs.length}`);
+  if (aiTabs.length !== 3) {
+    throw Error(`expected exactly 3 unified AI tabs, got ${aiTabs.length}`);
   }
 
   const routeSelects = await until(() => {
@@ -382,6 +384,8 @@ async function run() {
     "port 4200 models were not fetched into Gateway 2",
   );
   await until(() => enabledPanelButton("Fetch Models"), "Gateway 2 fetch did not settle");
+
+  await checkImageAccess(until, panelButton, calls);
 
   // Switch back to Local Models tab and verify polling does NOT snap back.
   const localTab = await until(

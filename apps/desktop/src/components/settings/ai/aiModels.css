@@ -28,6 +28,39 @@
   gap: 8px;
 }
 
+.ai-dual-route-bar[hidden] {
+  display: none;
+}
+
+.ai-image-form .ai-image-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ai-image-form .ai-image-controls > * {
+  max-width: 100%;
+}
+
+.ai-image-form .ai-image-controls > .n-input {
+  width: auto;
+  min-width: 0;
+}
+
+.ai-image-form .ai-image-destination {
+  font-family: var(--n-mono);
+  overflow-wrap: anywhere;
+}
+
+.ai-image-form .ai-runtime-bar__status small,
+.ai-image-form .ai-image-devices {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .ai-dual-route__arrow {
   color: var(--loom-theme-muted);
   font-family: var(--n-mono);

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { matchesSettingsEntry, SETTINGS_SEARCH_CATALOG } from "../components/settings/settingsCatalog.ts";
 
 import {
   Catalogs,
@@ -62,6 +63,21 @@ test("bundled interface catalogs are complete and valid", () => {
   catalogs.validateCompleteness();
   assert.equal(uiTextFor("en", "common.save"), "Save");
   assert.equal(uiTextFor("zh-Hans", "common.save"), "\u4fdd\u5b58");
+});
+
+test("settings search finds Otter privacy and image permissions in either locale", () => {
+  const find = (id: string, query: string) => {
+    const entry = SETTINGS_SEARCH_CATALOG.find((item) => item.id === id);
+    assert.ok(entry && matchesSettingsEntry(entry, query.toLocaleLowerCase()), id + ": " + query);
+  };
+  for (const lang of DISPLAY_LANGUAGES) {
+    for (const term of uiTextFor(lang, "settings.pinInteraction.redactionSearch").split(" ")) {
+      find("otter-force-redaction", term);
+    }
+    find("loom-ai-images", uiTextFor(lang, "settings.images.tab"));
+    find("loom-ai-images", uiTextFor(lang, "settings.images.access"));
+  }
+  for (const term of ["AI", "MCP", "privacy", "redaction"]) find("otter-force-redaction", term);
 });
 
 test("missing translation falls back to English and translations may omit English arguments", () => {

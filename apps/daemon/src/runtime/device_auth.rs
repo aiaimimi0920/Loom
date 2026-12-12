@@ -100,7 +100,7 @@ fn is_public_device_auth_route(method: &str, path: &str) -> bool {
 }
 
 fn device_session_route_allowed(method: &str, path: &str) -> bool {
-    if local_art::device_route(method, path) {
+    if local_art::device_route(method, path) || ai_models::images::device_route(method, path) {
         return true;
     }
     if method == "POST"

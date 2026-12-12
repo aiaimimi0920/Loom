@@ -1,5 +1,6 @@
 //! Client contracts for the external Neuro Gateway (local loopback, LAN, and remote HTTPS).
 
+mod images;
 mod origin;
 #[cfg(test)]
 mod tests;
@@ -13,6 +14,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use thiserror::Error;
 
+pub use images::{
+    GatewayImageCapabilities, GatewayImageOperation, GatewayImageOutput, GatewayImageRequest,
+    GatewayImageResponse, GatewayImageRole,
+};
 pub use origin::{classify_gateway_origin, configure_runtime_proxy, GatewayOriginKind};
 use origin::{parse_validated_origin, runtime_proxy_store, RuntimeProxy};
 
@@ -50,6 +55,8 @@ pub enum GatewayError {
     ResponseTooLarge(usize),
     #[error("Gateway response is malformed: {0}")]
     MalformedResponse(String),
+    #[error("invalid Gateway image request: {0}")]
+    InvalidImageRequest(&'static str),
 }
 
 /// Result alias for Gateway client operations.
@@ -210,7 +217,22 @@ impl GatewayClient {
 
     /// Query `GET /v1/models` from the configured Gateway.
     pub fn list_models(&self) -> GatewayResult<Value> {
+        self.fetch_models(None)
+    }
+
+    /// Fetch inventory under the caller's remaining discovery budget.
+    pub fn list_models_with_timeout(&self, timeout: Duration) -> GatewayResult<Value> {
+        if timeout.is_zero() {
+            return Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into());
+        }
+        self.fetch_models(Some(timeout.min(Duration::from_secs(300))))
+    }
+
+    fn fetch_models(&self, timeout: Option<Duration>) -> GatewayResult<Value> {
         let mut builder = self.http.get(self.models_url.clone());
+        if let Some(timeout) = timeout {
+            builder = builder.timeout(timeout);
+        }
         if let Some(token) = self.auth_token.as_deref() {
             builder = builder.bearer_auth(token);
         }

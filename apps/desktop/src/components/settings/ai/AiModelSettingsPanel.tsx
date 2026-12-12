@@ -15,14 +15,17 @@ import {
   testAiChannel,
 } from "../../../services/loomApi/aiModels";
 import { errorMessage } from "../../../services/loomApi/transport";
+import type { ImageChannel } from "../../../services/loomApi/aiImages";
 import { getLoomConnectionProfile, isDesktopTauriShell } from "../../../services/loomRuntimeTarget";
 import { pushAppToast } from "../../feedback/AppFeedback";
+import { useSettingsNavigation } from "../SettingsNavigation";
 import { AiGatewayForm } from "./AiGatewayForm";
+import { AiImageForm } from "./AiImageForm";
 import { LocalModelsForm } from "./LocalModelsForm";
 import "./aiModels.css";
 
 export type RunAiAction = (action: () => Promise<unknown>, successToast?: string) => Promise<void>;
-type AiTab = "local" | "gateway";
+type AiTab = "local" | "gateway" | "images";
 
 const ALL_ROUTE_TARGETS: readonly RouteTarget[] = ["gateway1", "gateway2", "local_gguf"];
 
@@ -31,12 +34,20 @@ export function AiModelSettingsPanel({ baseUrl, online }: { baseUrl: string; onl
   const [inventory, setInventory] = useState<AiModelInventory | null>(null);
   const [gateway, setGateway] = useState<AiStatus | null>(null);
   const [tab, setTab] = useState<AiTab>("local");
+  const [gatewaySlot, setGatewaySlot] = useState<ImageChannel>("gateway1");
   const [readError, setReadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [canOpenFolder, setCanOpenFolder] = useState(false);
   const tabInitialized = useRef(false);
   const executing = useRef(false);
   const query = useRef(0);
+  const target = useSettingsNavigation()?.target;
+
+  useEffect(() => {
+    if (target?.id !== "loom-ai-images") return;
+    tabInitialized.current = true;
+    setTab("images");
+  }, [target]);
 
   const updateView = async (mayApply: () => boolean = () => true) => {
     const revision = ++query.current;
@@ -149,7 +160,8 @@ export function AiModelSettingsPanel({ baseUrl, online }: { baseUrl: string; onl
 
   return (
     <TabsRoot asChild value={tab} onValueChange={(value) => setTab(value as AiTab)}>
-      <section className="ai-model-settings" aria-label={t("settings.sections.ai")}>
+      <section className="ai-model-settings" aria-label={t("settings.sections.ai")}
+        data-setting-id="loom-ai-images" tabIndex={-1}>
         {!online ? <Notice tone="warning">{t("settings.ai.offline")}</Notice> : null}
         {readError ? <Notice tone="danger">{readError}</Notice> : null}
 
@@ -163,9 +175,10 @@ export function AiModelSettingsPanel({ baseUrl, online }: { baseUrl: string; onl
                     : t("settings.ai.tabLocal")}
                 </Tab>
                 <Tab value="gateway">{t("settings.ai.tabGateway")}</Tab>
+                <Tab value="images">{t("settings.images.tab")}</Tab>
               </TabList>
 
-              <div className="ai-dual-route-bar">
+              <div className="ai-dual-route-bar" hidden={tab === "images"}>
                 <label className="ai-settings__route-inline">
                   <span>{t("settings.ai.primaryRoute")}</span>
                   <Select
@@ -236,6 +249,8 @@ export function AiModelSettingsPanel({ baseUrl, online }: { baseUrl: string; onl
             <TabPanel value="gateway">
               <AiGatewayForm
                 baseUrl={baseUrl}
+                slot={gatewaySlot}
+                setSlot={setGatewaySlot}
                 gateway1={gateway}
                 inventory={inventory}
                 disabled={disabled}
@@ -244,6 +259,21 @@ export function AiModelSettingsPanel({ baseUrl, online }: { baseUrl: string; onl
                 setInventory={setInventory}
                 testChannel={testChannel}
               />
+            </TabPanel>
+
+            <TabPanel value="images">
+              {tab === "images" && online && !busy ? (
+                <AiImageForm
+                  key={JSON.stringify([gateway.base_url, gateway.has_token, inventory.secondaryGateway?.base_url,
+                    inventory.secondaryGateway?.has_token, inventory.settings.mode])}
+                  baseUrl={baseUrl}
+                  gateways={{ gateway1: gateway, gateway2: inventory.secondaryGateway }}
+                  configure={(channel) => {
+                    setGatewaySlot(channel);
+                    setTab("gateway");
+                  }}
+                />
+              ) : null}
             </TabPanel>
           </>
         ) : null}

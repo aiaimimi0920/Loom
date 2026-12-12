@@ -187,6 +187,7 @@ export const enSettings = {
   "settings.otterGeneral.fullscreenDndTitle": "Full-screen Do Not Disturb",
   "settings.pinInteraction.action": "Double-click a pin",
   "settings.pinInteraction.forceRedaction": "Require redaction",
+  "settings.pinInteraction.redactionSearch": "privacy redaction",
   "settings.pinInteraction.forceRedactionDetail": "Review images before AI sharing or one-time device snapshots. Omit plaintext and source details. When off, AI bundles can include more context. Ordinary copy and save are unaffected.",
   "settings.pinInteraction.connect": "Connect a compatible Otter to Loom to edit this setting.",
   "settings.pinInteraction.selectDevice": "Choose one paired Otter in the device selector above.",

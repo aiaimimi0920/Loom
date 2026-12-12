@@ -216,6 +216,10 @@ fn parsed_request(
 
 fn expect_text_route_response(response: RouteResponse, expected_status: u16) -> String {
     match response {
+        RouteResponse::SharedText { status, body } => {
+            assert_eq!(status, expected_status);
+            std::sync::Arc::unwrap_or_clone(body)
+        }
         RouteResponse::Text { status, body }
         | RouteResponse::TextWithHeaders { status, body, .. } => {
             assert_eq!(status, expected_status, "route response body: {body}");

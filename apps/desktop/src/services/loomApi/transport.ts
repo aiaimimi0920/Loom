@@ -205,12 +205,16 @@ async function readOtterCanvasPreview(baseUrl: string, path: string): Promise<st
   return preview.toString();
 }
 
-export const postJson = async <T>(baseUrl: string, path: string, body: unknown): Promise<T> => {
+export const postJson = async <T>(baseUrl: string, path: string, body: unknown, signal?: AbortSignal): Promise<T> => {
   if (isTauri()) {
-    return await postJsonViaTauri<T>(baseUrl, path, body);
+    signal?.throwIfAborted();
+    const result = await postJsonViaTauri<T>(baseUrl, path, body);
+    signal?.throwIfAborted();
+    return result;
   }
   const response = await fetch(`${trimTrailingSlash(baseUrl)}${path}`, {
     method: "POST",
+    signal,
     credentials: "same-origin",
     headers: {
       Accept: "application/json",

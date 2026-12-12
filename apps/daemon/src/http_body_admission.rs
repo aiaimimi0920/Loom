@@ -87,8 +87,12 @@ pub(super) fn admit(
             .map_err(|error| request_security_error(error.status, error.code, error.code));
     }
     let admin = request.has_admin_credential(&runtime.auth_token);
+    if path == ai_models::images::SUBMIT && request.has_bearer(&runtime.auth_token) {
+        return ai_models::images::admit_upload(&runtime.ai_gateway, None)
+            .map_err(|(status, code)| request_security_error(status, code, code));
+    }
     let requires_device = PROJECTION_ROUTES.contains(&path) || PROJECTION_V2_ROUTES.contains(&path);
-    if admin && !requires_device {
+    if admin && !requires_device && path != ai_models::images::SUBMIT {
         return Ok(());
     }
     let device_error = |status, code, message: &str| {
@@ -134,9 +138,16 @@ pub(super) fn admit(
         })?;
         // A preflight must not consume the nonce: routing rechecks revocation/expiry and
         // consumes it exactly once, after the complete body has arrived.
-        registry
+        let actor = registry
             .validate_device_session(token, nonce)
             .map_err(|error| device_error(error.status, error.code, &error.message))?;
+        if path == ai_models::images::SUBMIT {
+            let device = registry.devices.get(&actor).ok_or_else(|| {
+                request_security_error(403, "image_permission_denied", "image_permission_denied")
+            })?;
+            return ai_models::images::admit_upload(&runtime.ai_gateway, Some(device))
+                .map_err(|(status, code)| request_security_error(status, code, code));
+        }
         return Ok(());
     }
     Err(device_error(401, "unauthorized", "large request bodies require a valid Loom administrator or scoped device session credential"))

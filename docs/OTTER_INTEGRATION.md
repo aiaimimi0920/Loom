@@ -77,6 +77,39 @@ cleanup requirements. Only the test device port may be forwarded. Record
 receiver pixels, revocation, source input release and per-device receipts;
 a successful local run or sender status alone is not two-machine evidence.
 
+### Otter image editing (optional, local daemon)
+
+In **Settings → AI models → Otter images**, select the existing gateway slot and its model,
+then explicitly grant image operations and the local client. The list check is not an edit.
+Chat, Art or a console cookie does not grant permission to upload. A local gateway can forward
+images to an internet provider. Do not copy its API key into Otter or a test receipt.
+
+The local `/v1/ai/images/` namespace is independent of visual context and of chat:
+
+- Management: `GET/PUT config` uses an expected configuration ID. `POST models` accepts a
+  channel, not an arbitrary URL. Changing the destination suspends the grant persistently.
+  Switching back to an old address or restarting the daemon does not reactivate it.
+- Otter: `GET capabilities` advertises opt-in trials, not proof of model support.
+  `POST submit` uses v1 JSON, request/configuration IDs, selected model, operation, instruction,
+  redaction review state, a flattened PNG, ordered references and optionally a binary mask.
+  Use the loopback manifest Bearer only after a local grant; registered devices require their
+  own bindings, live authorization and privacy policy. Do not expose this service over LAN.
+- `POST poll` and `POST cancel` take a version and request ID. Retry a read, not a submission
+  of unknown outcome. Cancellation does not establish upstream cancellation. A single worker
+  admits two outstanding jobs, retains at most 96 MiB of results and at most 256 records.
+  An authorized cancellation arriving ahead of its submission reserves a bounded cancelled
+  receipt, so the late request cannot start an upload. Result lifetime is 120 seconds;
+  receipts are in memory for 15 minutes, not across restarts.
+- Only the upload path receives a larger body allowance. Limits: up to four references,
+  4096 pixels per side, 12 MiB per input PNG, 24 MiB aggregate input, 32 MiB output,
+  256 MiB decoded. Masks use transparent pixels for the editable region. A returned group
+  carries explicit roles, layer order, dimensions and per-image SHA-256. It is not a set of
+  alternatives. Otter owns compositing, preview, adoption, history and offline persistence.
+
+On Windows, run `python -I -B scripts/tests/run_otter_image_joint.py --daemon <absolute-loom-daemon.exe> --otter-test <absolute-otter-library-test.exe>`
+with matching test builds for a disposable two-process contract test. It uses synthetic
+images and a random-port fixture, **not** the user's saved credentials, :4200 or a real model.
+
 ### Otter visual context
 
 `POST /v1/otter/mcp-visual-context` accepts `neuro.otter.mcp-visual-context.v1`

@@ -126,6 +126,7 @@ fn installed_javascript_surface_mounts_with_a_verified_entry_resource_and_fallba
             assert_eq!(content_type, "application/javascript");
             assert_eq!(body, source);
         }
+        RouteResponse::SharedText { .. } => panic!("expected JavaScript bytes, not shared text"),
         RouteResponse::Text { status, body }
         | RouteResponse::TextWithHeaders { status, body, .. } => {
             panic!("expected JavaScript entry bytes, got {status}: {body}")
@@ -170,6 +171,7 @@ fn installed_javascript_surface_mounts_with_a_verified_entry_resource_and_fallba
             assert_eq!(content_type, "application/javascript");
             assert_eq!(body, source);
         }
+        RouteResponse::SharedText { .. } => panic!("expected remounted bytes, not shared text"),
         RouteResponse::Text { status, body }
         | RouteResponse::TextWithHeaders { status, body, .. } => {
             panic!("expected remounted JavaScript entry bytes, got {status}: {body}")
@@ -211,6 +213,7 @@ fn installed_javascript_surface_mounts_with_a_verified_entry_resource_and_fallba
             let body: Value = serde_json::from_str(&body).expect("lease rejection JSON");
             assert_eq!(body["error"]["code"], "surface_resource_lease_rejected");
         }
+        RouteResponse::SharedText { .. } => panic!("expected a lease rejection, not shared text"),
         RouteResponse::Binary { .. } => panic!("disposed lease still returned bytes"),
     }
     let _ = fs::remove_dir_all(root);

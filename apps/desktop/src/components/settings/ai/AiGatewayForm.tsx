@@ -20,6 +20,8 @@ type ChannelSlot = "gateway1" | "gateway2";
 
 export function AiGatewayForm({
   baseUrl,
+  slot,
+  setSlot,
   gateway1,
   inventory,
   disabled,
@@ -29,6 +31,8 @@ export function AiGatewayForm({
   testChannel,
 }: {
   baseUrl: string;
+  slot: ChannelSlot;
+  setSlot: (channel: ChannelSlot) => void;
   gateway1: AiStatus;
   inventory: AiModelInventory;
   disabled: boolean;
@@ -38,7 +42,6 @@ export function AiGatewayForm({
   testChannel: (channel: RouteTarget, model?: string) => Promise<void>;
 }) {
   const { t, tf } = useUiText();
-  const [slot, setSlot] = useState<ChannelSlot>("gateway1");
 
   const gateway2: AiStatus = inventory.secondaryGateway ?? {
     configured: false,
@@ -316,6 +319,7 @@ export function AiGatewayForm({
         <div className="settings-network-row">
           <div className="settings-network-row__label">
             <strong>{t("settings.ai.apiKey")}</strong>
+            <span>{t("settings.images.bearerHint")}</span>
           </div>
           <div className="ai-inline-field-actions">
             <Input

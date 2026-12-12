@@ -189,7 +189,15 @@ fn read_connection(job: ConnectionReadJob, draining: &AtomicBool, runtime: &Daem
         return;
     }
     let deadline = Instant::now() + Duration::from_millis(MAX_REQUEST_READ_MILLIS);
+    let loopback = stream.peer_addr().is_ok_and(|peer| peer.ip().is_loopback());
     match read_http_request_admitted(&mut stream, deadline, draining, |head, large| {
+        if !loopback && head.path.starts_with("/v1/ai/images/") {
+            return Err(request_security_error(
+                403,
+                "image_loopback_required",
+                "image_loopback_required",
+            ));
+        }
         http_body_admission::admit(head, large, runtime)
     }) {
         Ok(HttpReadOutcome::RejectedBeforeBody {
@@ -282,6 +290,7 @@ fn dispatch_connection(
                 (
                     "POST",
                     "/v1/invoke/cancel"
+                        | "/v1/ai/images/cancel"
                         | "/v1/otter/relay/register"
                         | "/v1/otter/relay/results"
                         | "/v1/ai/runtime/stop"

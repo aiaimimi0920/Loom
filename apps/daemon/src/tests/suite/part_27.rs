@@ -275,6 +275,7 @@ fn surface_resource_route_is_content_addressed_and_returns_original_bytes() {
             assert_eq!(content_type, "application/octet-stream");
             assert_eq!(body, bytes);
         }
+        RouteResponse::SharedText { .. } => panic!("expected resource bytes, not shared text"),
         RouteResponse::Text { status, body }
         | RouteResponse::TextWithHeaders { status, body, .. } => {
             panic!("expected resource bytes, got {status}: {body}")

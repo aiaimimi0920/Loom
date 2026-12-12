@@ -9,6 +9,12 @@ fn is_reserved_probe(request: &ParsedHttpRequest) -> bool {
 }
 
 enum RouteResponse {
+    // An in-flight response owns only a reference. Expiry/cancellation removes
+    // the record for future lookups without holding a queue lock across I/O.
+    SharedText {
+        status: u16,
+        body: std::sync::Arc<String>,
+    },
     Text {
         status: u16,
         body: String,
@@ -285,6 +291,20 @@ fn settings_token_exchange(request: &ParsedHttpRequest, auth_token: &str) -> Opt
     })
 }
 
+#[cfg(test)]
+fn route_with_runtime(
+    runtime: &DaemonRuntime,
+    request: &ParsedHttpRequest,
+) -> Result<(u16, String)> {
+    match route_runtime_response(runtime, request)? {
+        RouteResponse::Text { status, body } => Ok((status, body)),
+        RouteResponse::SharedText { status, body } => {
+            Ok((status, std::sync::Arc::unwrap_or_clone(body)))
+        }
+        _ => anyhow::bail!("expected a plain text route"),
+    }
+}
+
 fn route_request(runtime: &DaemonRuntime, request: &ParsedHttpRequest) -> RouteResponse {
     let response = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if let Err((status, body)) =
@@ -368,8 +388,7 @@ fn route_request(runtime: &DaemonRuntime, request: &ParsedHttpRequest) -> RouteR
                 &runtime.control_plane_root,
             );
         }
-        route_with_runtime(runtime, request)
-            .map(|(status, body)| RouteResponse::Text { status, body })
+        route_runtime_response(runtime, request)
     }));
     match response {
         Ok(Ok(response)) => response,
@@ -394,6 +413,7 @@ fn write_response_safely(mut stream: TcpStream, status: u16, body: &str) {
 
 fn write_route_response_safely(mut stream: TcpStream, response: RouteResponse) {
     let result = match response {
+        RouteResponse::SharedText { status, body } => write_response(&mut stream, status, &body),
         RouteResponse::Text { status, body } => write_response(&mut stream, status, &body),
         RouteResponse::TextWithHeaders {
             status,
