@@ -136,13 +136,22 @@ fn encode_wall_media_frame(
         .map_err(|_| "wall_media_frame_limit")
 }
 
-fn scale_wall_bgra(
+// Plan before looking up the cache. Distinct viewer limits can resolve to
+// identical pixels, and a cache hit must never mask a malformed source.
+struct WallScale<'a> {
+    source: &'a [u8],
+    width: usize,
+    height: usize,
+    output: (u32, u32),
+}
+
+fn plan_wall_bgra(
     bytes: &[u8],
     width: u32,
     height: u32,
     max_width: u32,
     max_height: u32,
-) -> std::result::Result<(u32, u32, Vec<u8>), &'static str> {
+) -> std::result::Result<WallScale<'_>, &'static str> {
     if width == 0
         || height == 0
         || width > 16_384
@@ -160,26 +169,70 @@ fn scale_wall_bgra(
         .min(1.0);
     let w = ((width as f64 * scale).floor() as u32).max(1);
     let h = ((height as f64 * scale).floor() as u32).max(1);
-    let mut rgb = vec![0; w as usize * h as usize * 3];
-    for y in 0..h {
-        for x in 0..w {
-            let source = ((u64::from(y) * u64::from(height) / u64::from(h)) * u64::from(width)
-                + u64::from(x) * u64::from(width) / u64::from(w)) as usize
-                * 4;
-            let target = (y as usize * w as usize + x as usize) * 3;
-            rgb[target..target + 3].copy_from_slice(&[
-                bytes[source + 2],
-                bytes[source + 1],
-                bytes[source],
-            ]);
+    Ok(WallScale {
+        source: bytes,
+        width: width as usize,
+        height: height as usize,
+        output: (w, h),
+    })
+}
+
+impl WallScale<'_> {
+    fn rgb(&self) -> Vec<u8> {
+        let (w, h) = (self.output.0 as usize, self.output.1 as usize);
+        // The checked 1280x720 limit bounds this map. Divide once per column
+        // and row instead of once per pixel, retaining floor sampling.
+        let columns: Vec<_> = (0..w).map(|x| (x * self.width / w) * 4).collect();
+        let mut rgb = vec![0; w * h * 3];
+        for (y, row) in rgb.chunks_exact_mut(w * 3).enumerate() {
+            let start = (y * self.height / h) * self.width * 4;
+            let source = &self.source[start..start + self.width * 4];
+            for (out, &x) in row.chunks_exact_mut(3).zip(&columns) {
+                out.copy_from_slice(&[source[x + 2], source[x + 1], source[x]]);
+            }
         }
+        rgb
     }
-    Ok((w, h, rgb))
+}
+
+#[cfg(test)]
+fn scale_wall_bgra(
+    bytes: &[u8],
+    width: u32,
+    height: u32,
+    max_width: u32,
+    max_height: u32,
+) -> std::result::Result<(u32, u32, Vec<u8>), &'static str> {
+    let plan = plan_wall_bgra(bytes, width, height, max_width, max_height)?;
+    Ok((plan.output.0, plan.output.1, plan.rgb()))
 }
 
 #[cfg(test)]
 mod wall_media_encoding_tests {
     use super::*;
+
+    #[test]
+    fn wall_png_sampling_matches_integer_floor_on_both_axes() {
+        for (width, height, max_w, max_h) in [
+            (17, 11, 7, 5),
+            (1, 19, 2, 5),
+            (19, 1, 6, 1),
+            (11, 7, 11, 7),
+            (1281, 721, 1280, 720),
+        ] {
+            let bytes: Vec<_> = (0..width * height * 4).map(|i| (i % 251) as u8).collect();
+            let (w, h, rgb) = scale_wall_bgra(&bytes, width, height, max_w, max_h).unwrap();
+            let mut expected = Vec::with_capacity(rgb.len());
+            for y in 0..h {
+                for x in 0..w {
+                    let i = ((y * height / h * width + x * width / w) * 4) as usize;
+                    expected.extend([bytes[i + 2], bytes[i + 1], bytes[i]]);
+                }
+            }
+            assert_eq!(rgb, expected, "source={width}x{height}");
+        }
+    }
+
     #[test]
     fn image_profile_preserves_channel_order_and_aspect_and_enforces_dimension_limits() {
         let bytes = [0, 0, 255, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 255];

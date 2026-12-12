@@ -16,6 +16,8 @@ use uuid::Uuid;
 
 #[path = "otter_sync_history.rs"]
 mod history;
+#[path = "otter_sync_restore.rs"]
+mod restore;
 
 use crate::{
     broadcast_otter_bridge_json, invalid_request, path_id, path_id_with_suffix, structured_error,
@@ -142,16 +144,26 @@ fn save_history(control_plane_root: &Path, doc: &HistoryDocument) -> Result<()> 
         fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension(format!("tmp-{}", Uuid::new_v4()));
-    let mut bytes = serde_json::to_vec_pretty(doc)?;
-    bytes.push(b'\n');
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(&tmp)?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
-    fs::rename(&tmp, &path)?;
+    let file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    let result = (|| -> Result<()> {
+        let mut out = std::io::BufWriter::with_capacity(64 * 1024, file);
+        serde_json::to_writer_pretty(&mut out, doc)?;
+        out.write_all(b"\n")?;
+        out.flush()?;
+        out.get_ref().sync_all()?;
+        drop(out);
+        fs::rename(&tmp, &path)?;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        // Only our create_new succeeded; never clean up the existing archive.
+        if let Err(cleanup) = fs::remove_file(&tmp) {
+            return Err(error.context(format!(
+                "workflow history temporary cleanup failed: {cleanup}"
+            )));
+        }
+        return Err(error);
+    }
     Ok(())
 }
 
@@ -208,11 +220,8 @@ pub fn restore_history_entry(
         let _guard = history_lock()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let doc = load_history(control_plane_root)
-            .map_err(|e| (500, format!("read workflow history failed: {e}")))?;
-        doc.entries
-            .into_iter()
-            .find(|e| e.entry_id == entry_id)
+        restore::find(control_plane_root, entry_id)
+            .map_err(|e| (500, format!("read workflow history failed: {e}")))?
             .ok_or_else(|| (404, format!("archived workflow `{entry_id}` not found")))?
     };
     let saved = workflow_store

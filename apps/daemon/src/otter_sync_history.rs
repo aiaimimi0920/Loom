@@ -18,6 +18,7 @@ pub(super) struct Cached {
     root: PathBuf,
     digest: [u8; 32],
     bytes: u64,
+    modified: Option<std::time::SystemTime>,
     index: Arc<Index>,
 }
 
@@ -110,14 +111,18 @@ fn read_projection(root: &Path, cached: &mut Option<Cached>) -> Result<Arc<Index
         }
         Err(error) => return Err(error.into()),
     };
-    let bytes = file.metadata()?.len();
+    let metadata = file.metadata()?;
+    let bytes = metadata.len();
+    // A changed timestamp can rule out a hit and save a speculative full
+    // read. An unchanged or unavailable timestamp never proves a hit.
+    let modified = metadata.modified().ok();
     let mut reader = CheckedReader {
         file,
         hash: Sha256::new(),
     };
     if let Some(hit) = cached
         .as_ref()
-        .filter(|hit| hit.root == root && hit.bytes == bytes)
+        .filter(|hit| hit.root == root && hit.bytes == bytes && hit.modified == modified)
     {
         io::copy(&mut reader, &mut io::sink())?;
         let digest: [u8; 32] = reader.hash.finalize_reset().into();
@@ -134,6 +139,7 @@ fn read_projection(root: &Path, cached: &mut Option<Cached>) -> Result<Arc<Index
     *cached = cacheable(&index).then(|| Cached {
         root: root.to_owned(),
         bytes,
+        modified,
         digest: reader.hash.finalize().into(),
         index: Arc::clone(&index),
     });
@@ -226,7 +232,24 @@ mod tests {
             &read_projection(a.path(), &mut cached).unwrap()
         ));
         doc["entries"][0]["name"] = json!("After");
+        let stamp = fs::metadata(history_path(a.path()))
+            .unwrap()
+            .modified()
+            .unwrap();
         write(a.path(), &doc);
+        File::options()
+            .write(true)
+            .open(history_path(a.path()))
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+        assert_eq!(
+            fs::metadata(history_path(a.path()))
+                .unwrap()
+                .modified()
+                .unwrap(),
+            stamp
+        );
         let changed = read_projection(a.path(), &mut cached).unwrap();
         assert_eq!(changed.entries[0].name, "After");
         write(b.path(), &doc);

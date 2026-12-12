@@ -52,7 +52,9 @@ impl StoredLiveFrame {
         height: u32,
         profile: WallMediaProfile,
     ) -> std::result::Result<Option<Arc<WallPngImage>>, &'static str> {
-        let key = (profile.width, profile.height);
+        let pixels = raw.get(64..).ok_or("wall_source_dimensions_invalid")?;
+        let plan = plan_wall_bgra(pixels, width, height, profile.width, profile.height)?;
+        let key = plan.output;
         let slot = {
             let mut cache = match self.wall_png.try_lock() {
                 Ok(cache) => cache,
@@ -91,7 +93,7 @@ impl StoredLiveFrame {
             return Ok(None);
         }
         let _permit = WallImageEncodePermit;
-        let result = encode_wall_png(raw, width, height, profile);
+        let result = encode_wall_png(plan);
         if let Some(cache) = cached.as_mut() {
             match &result {
                 Ok(image) if image._reservation.is_none() => {}
@@ -102,15 +104,9 @@ impl StoredLiveFrame {
     }
 }
 
-fn encode_wall_png(
-    raw: &[u8],
-    width: u32,
-    height: u32,
-    profile: WallMediaProfile,
-) -> WallPngResult {
-    let pixels = raw.get(64..).ok_or("wall_source_dimensions_invalid")?;
-    let (width, height, pixels) =
-        scale_wall_bgra(pixels, width, height, profile.width, profile.height)?;
+fn encode_wall_png(plan: WallScale<'_>) -> WallPngResult {
+    let (width, height) = plan.output;
+    let pixels = plan.rgb();
     use image::{
         codecs::png::{CompressionType, FilterType, PngEncoder},
         ImageEncoder,

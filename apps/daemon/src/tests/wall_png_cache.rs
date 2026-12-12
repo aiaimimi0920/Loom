@@ -22,9 +22,13 @@ mod wall_png_cache_tests {
     }
 
     fn image(frame: &StoredLiveFrame, profile: WallMediaProfile) -> Arc<WallPngImage> {
+        let (_, meta) = LiveBinaryFrame::decode_header(&frame.bytes).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
-            if let Some(image) = frame.wall_png_image(&frame.bytes, 2, 2, profile).unwrap() {
+            if let Some(image) = frame
+                .wall_png_image(&frame.bytes, meta.width, meta.height, profile)
+                .unwrap()
+            {
                 return image;
             }
             assert!(
@@ -49,6 +53,19 @@ mod wall_png_cache_tests {
             requested.fps = fps;
             assert!(Arc::ptr_eq(&first, &image(&clone, requested)));
         }
+        for width in 3..=6 {
+            assert!(Arc::ptr_eq(&first, &image(&clone, profile(width))));
+        }
+        assert_eq!(clone.wall_png.lock().unwrap().slots.len(), 1);
+        for (raw, request) in [
+            (&frame.bytes[..79], profile(2)),
+            (&frame.bytes[..], profile(1281)),
+        ] {
+            assert_eq!(
+                frame.wall_png_image(raw, 2, 2, request).err(),
+                Some("wall_source_dimensions_invalid")
+            );
+        }
         let reserved = first._reservation.as_ref().unwrap();
         assert_eq!(reserved.bytes, first.bytes.capacity());
         let root = unique_temp_dir("wall-png-shared-times");
@@ -57,7 +74,7 @@ mod wall_png_cache_tests {
             .unwrap()
             .unwrap();
         thread::sleep(Duration::from_millis(3));
-        let b = encode_wall_media_frame(&frame, &walls, profile(2))
+        let b = encode_wall_media_frame(&frame, &walls, profile(6))
             .unwrap()
             .unwrap();
         let a = WallMediaFrame::decode(&a).unwrap();
@@ -79,10 +96,15 @@ mod wall_png_cache_tests {
 
     #[test]
     fn wall_png_cache_is_frame_owned_profile_bounded_and_releases_with_inflight_references() {
-        let frame = frame(1);
+        let mut frame = frame(1);
+        let mut source = LiveBinaryFrame::decode(&frame.bytes).unwrap();
+        source.metadata.width = 6;
+        source.payload = [1, 2, 3, 255].repeat(12);
+        frame.bytes = Arc::new(source.encode().unwrap());
         let first = image(&frame, profile(2));
         for width in 3..6 {
             let alternate = image(&frame, profile(width));
+            assert_eq!(alternate.width, width);
             assert!(!Arc::ptr_eq(&first, &alternate));
         }
         assert_eq!(
@@ -173,7 +195,7 @@ mod wall_png_cache_tests {
         drop(second);
         assert_eq!(retained.load(Ordering::SeqCst), 0);
         assert_eq!(
-            encode_wall_png(&[], 2, 2, profile(2)).err(),
+            frame(1).wall_png_image(&[], 2, 2, profile(2)).err(),
             Some("wall_source_dimensions_invalid")
         );
     }

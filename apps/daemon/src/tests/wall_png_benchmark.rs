@@ -5,6 +5,11 @@ mod wall_png_benchmark {
     #[test]
     #[ignore = "explicit synthetic 1/2/4-viewer encode comparison"]
     fn wall_png_same_profile_encode_cost() {
+        measure(false);
+        measure(true);
+    }
+
+    fn measure(mixed_limits: bool) {
         let root = unique_temp_dir("wall-png-encode-cost");
         let walls = Arc::new(WallStore::open(&root).unwrap());
         let store = LiveSessionStore::new();
@@ -59,8 +64,12 @@ mod wall_png_benchmark {
                     .unwrap()
                     .unwrap();
                 let started = Instant::now();
-                for _ in 0..viewers {
-                    let bytes = encode_wall_media_frame(&frame, &walls, profile)
+                for viewer in 0..viewers {
+                    let mut requested = profile;
+                    if mixed_limits {
+                        requested.height += 40 * viewer;
+                    }
+                    let bytes = encode_wall_media_frame(&frame, &walls, requested)
                         .unwrap()
                         .unwrap();
                     let decoded = WallMediaFrame::decode(&bytes).unwrap();
@@ -72,12 +81,14 @@ mod wall_png_benchmark {
                     std::hint::black_box(bytes);
                 }
                 samples.push(started.elapsed().as_secs_f64() * 1000.0);
+                assert_eq!(frame.wall_png.lock().unwrap().slots.len(), 1);
             }
             samples.sort_by(f64::total_cmp);
             println!(
                 "WALL_PNG_BENCHMARK {}",
                 json!({
                     "scope": "synthetic-local-encode", "viewers": viewers, "frames": samples.len(),
+                    "mixedLimits": mixed_limits, "cachedImagesPerFrame": 1,
                     "sourceSize": [1280, 720], "outputSize": [640, 360],
                     "meanMsPerSourceFrame": samples.iter().sum::<f64>() / samples.len() as f64,
                     "p50Ms": samples[samples.len() / 2], "maxMs": samples.last(), "outputBytes": output_bytes,

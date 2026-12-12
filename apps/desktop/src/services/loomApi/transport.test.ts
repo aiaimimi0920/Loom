@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { uiTextFor } from "../../i18n/index.ts";
 import { getLoomDaemonJson, loadOtterCanvasPreview } from "../loomApi.ts";
 
 test("browser Otter previews stay on the configured daemon preview route", async () => {
@@ -74,9 +75,11 @@ test("daemon JSON preserves UTF-8 in a single view and across a split character"
   context.after(() => {
     globalThis.fetch = originalFetch;
   });
-  const value = { name: "钉图" };
+  const value = { name: uiTextFor("zh-Hans", "settings.pinInteraction.applied") };
   const bytes = new TextEncoder().encode(`!${JSON.stringify(value)}!`).subarray(1, -1);
-  for (const chunks of [[bytes], [bytes.subarray(0, 10), bytes.subarray(10)]]) {
+  const split = bytes.findIndex((byte) => (byte & 0xc0) === 0x80);
+  assert.ok(split > 0, "fixture must contain a UTF-8 continuation byte");
+  for (const chunks of [[bytes], [bytes.subarray(0, split), bytes.subarray(split)]]) {
     globalThis.fetch = (async () => new Response(new ReadableStream<Uint8Array>({
       start(controller) {
         for (const chunk of chunks) controller.enqueue(chunk);
