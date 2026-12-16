@@ -55,7 +55,7 @@ Assert-Workflow -Name "ci.yml" -RequiredText @(
     'fetch-depth: 0',
     'actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38',
     'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0',
-    'actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f',
+    'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
     'node-version: "22.22.2"',
     'scripts/tests/codeql-summary.test.mjs',
     'node --test .\scripts\tests\effective-code-lines.test.mjs',
@@ -218,7 +218,7 @@ Assert-Workflow -Name "build-windows.yml" -RequiredText @(
     'Retain manually requested Windows archives',
     'name: loom-windows-candidate-${{ github.sha }}',
     'packages/*.zip.sha256',
-    'actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f',
+    'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
     'needs: [change-scope, native-input, build]',
     '-LibAria2BuildRoot',
     'uses: ./.github/workflows/windows-native-input.yml',
@@ -360,7 +360,7 @@ Assert-Workflow -Name "docker.yml" -RequiredText @(
 )
 
 $dockerfile = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repoRoot "Dockerfile")
-Assert-True -Condition $dockerfile.Contains('FROM rust:1.100.0-slim-bookworm AS builder') -Message "Dockerfile must use the pinned Rust 1.100.0 builder."
+Assert-True -Condition $dockerfile.Contains('FROM rust:1.100.1-slim-bookworm AS builder') -Message "Dockerfile must use the pinned Rust 1.100.1 builder."
 Assert-True -Condition $dockerfile.Contains('FROM debian:bookworm-slim AS runtime') -Message "Dockerfile must name the runtime stage so Trivy scans freshly upgraded OS packages."
 Assert-True -Condition (-not $dockerfile.Contains('rust:1.91.1')) -Message "Dockerfile must not use the obsolete Rust 1.91.1 builder."
 
