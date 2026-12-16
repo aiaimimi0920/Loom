@@ -125,7 +125,7 @@ jobs:
 
       - name: Cache Neuro UI dependencies
         id: neuro-ui-nm
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: nas_home/NeuroDesign/node_modules
           key: neuro-ui-nm-${{ runner.os }}-${{ runner.arch }}-${{ steps.neuro-ui-source.outputs.commit }}-${{ steps.node.outputs.node-version }}-npm${{ env.NEURO_NPM_VERSION }}-${{ hashFiles('nas_home/NeuroDesign/package-lock.json', 'nas_home/NeuroDesign/package.json', 'nas_home/NeuroDesign/.npmrc') }}
