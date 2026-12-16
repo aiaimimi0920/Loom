@@ -41,6 +41,7 @@ impl WallLiveGrant {
             store.sessions.get(&self.token_hash).is_some_and(|session| {
                 session.device_id == self.device_id
                     && session.expires_at_ms > unix_time_millis()
+                    && !session.revoked.load(std::sync::atomic::Ordering::Acquire)
                     && store.devices.get(&self.device_id).is_some_and(|device| {
                         device.enabled
                             && device.approval == "approved"

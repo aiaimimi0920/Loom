@@ -21,12 +21,12 @@ import { getLoomConnectionProfile, isDesktopTauriShell } from "../../../services
 import { pushAppToast } from "../../feedback/AppFeedback";
 import { useSettingsNavigation } from "../SettingsNavigation";
 import { AiGatewayForm } from "./AiGatewayForm";
-import { AiImageForm } from "./AiImageForm";
+import { useGatewayImageGrant } from "./useGatewayImageGrant";
 import { LocalModelsForm } from "./LocalModelsForm";
 import "./aiModels.css";
 
 export type RunAiAction = (action: () => Promise<unknown>, successToast?: string) => Promise<void>;
-type AiTab = "local" | "gateway" | "images";
+type AiTab = "local" | "gateway";
 
 const ALL_ROUTE_TARGETS: readonly RouteTarget[] = ["gateway1", "gateway2", "local_gguf"];
 
@@ -43,12 +43,18 @@ export function AiModelSettingsPanel({ baseUrl, online }: { baseUrl: string; onl
   const executing = useRef(false);
   const query = useRef(0);
   const target = useSettingsNavigation()?.target;
+  const image = useGatewayImageGrant(baseUrl, online, gatewaySlot);
+  const located = useRef<number | null>(null);
 
   useEffect(() => {
-    if (target?.id !== "loom-ai-images") return;
+    if (target?.id !== "loom-ai-images" || located.current === target.sequence) return;
     tabInitialized.current = true;
-    setTab("images");
-  }, [target]);
+    setTab("gateway");
+    if (image.config) {
+      setGatewaySlot(image.config.channel);
+      located.current = target.sequence;
+    }
+  }, [target, image.config]);
 
   const updateView = async (mayApply: () => boolean = () => true) => {
     const revision = ++query.current;
@@ -172,10 +178,9 @@ export function AiModelSettingsPanel({ baseUrl, online }: { baseUrl: string; onl
                     : t("settings.ai.tabLocal")}
                 </Tab>
                 <Tab value="gateway">{t("settings.ai.tabGateway")}</Tab>
-                <Tab value="images">{t("settings.images.tab")}</Tab>
               </TabList>
 
-              <div className="ai-dual-route-bar" hidden={tab === "images"}>
+              <div className="ai-dual-route-bar">
                 <label className="ai-settings__route-inline">
                   <span>{t("settings.ai.primaryRoute")}</span>
                   <Select
@@ -245,6 +250,7 @@ export function AiModelSettingsPanel({ baseUrl, online }: { baseUrl: string; onl
 
             <TabPanel value="gateway">
               <AiGatewayForm
+                image={image}
                 baseUrl={baseUrl}
                 slot={gatewaySlot}
                 setSlot={setGatewaySlot}
@@ -256,21 +262,6 @@ export function AiModelSettingsPanel({ baseUrl, online }: { baseUrl: string; onl
                 setInventory={setInventory}
                 testChannel={testChannel}
               />
-            </TabPanel>
-
-            <TabPanel value="images">
-              {tab === "images" && online && !busy ? (
-                <AiImageForm
-                  key={JSON.stringify([gateway.base_url, gateway.has_token, inventory.secondaryGateway?.base_url,
-                    inventory.secondaryGateway?.has_token, inventory.settings.mode])}
-                  baseUrl={baseUrl}
-                  gateways={{ gateway1: gateway, gateway2: inventory.secondaryGateway }}
-                  configure={(channel) => {
-                    setGatewaySlot(channel);
-                    setTab("gateway");
-                  }}
-                />
-              ) : null}
             </TabPanel>
           </>
         ) : null}

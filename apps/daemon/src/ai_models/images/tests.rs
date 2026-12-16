@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 mod http;
 mod output;
+mod polish_http;
 
 struct Fixture {
     gateway: SharedAiGateway,
@@ -54,7 +55,7 @@ impl Fixture {
     fn edit(&self) -> Value {
         let config = self.call("GET", CONFIG, Value::Null).unwrap();
         json!({"expectedConfigId":config["configId"],"enabled":true,"allowLocalAdmin":true,
-            "allowedDeviceIds":[],"operations":["edit"],"channel":"gateway1","model":"fixture","timeoutSeconds":5})
+            "allowedDeviceIds":[],"channel":"gateway1","model":"fixture","timeoutSeconds":5})
     }
 
     fn enable(&self) -> Value {
@@ -108,8 +109,23 @@ fn png(color: u8) -> String {
 
 fn sample(caps: &Value) -> Value {
     json!({"version":1,"requestId":Uuid::new_v4().to_string(),"configId":caps["configId"],
-        "operation":"edit","model":"fixture","prompt":"私密样例","image":png(1),
+        "model":"fixture","prompt":"私密样例","image":png(1),
         "references":[],"redactionReviewed":false})
+}
+
+#[test]
+fn same_origin_credential_change_invalidates_pending_image_submissions() {
+    let f = Fixture::new(4200);
+    let caps = f.enable();
+    let update = json!({"enabled":true, "baseUrl":"http://127.0.0.1:4200",
+        "authToken":"rotated-fixture","defaultModel":"chat-only"});
+    f.gateway
+        .update_config(serde_json::from_value(update).unwrap(), f.root.path())
+        .unwrap();
+    let current = f.call("GET", CAPS, Value::Null).unwrap();
+    assert_eq!(current["authorized"], true);
+    assert_ne!(caps["configId"], current["configId"]);
+    assert_eq!(f.call("POST", SUBMIT, sample(&caps)), Err(CHANGED));
 }
 
 #[test]
@@ -118,12 +134,12 @@ fn chat_credentials_never_grant_images_and_stale_settings_cannot_restore_revoked
     assert_eq!(admit_upload(&f.gateway, None), Err(DENIED));
     let caps = f.call("GET", CAPS, Value::Null).unwrap();
     assert_eq!(caps["authorized"], false);
-    assert_eq!(caps["operations"], json!([]));
+    assert!(caps.get("operations").is_none());
     assert_eq!(f.call("POST", SUBMIT, sample(&caps)), Err(DENIED));
     let stale = f.edit();
     let caps = f.enable();
     assert_eq!(caps["verification"], "unverified");
-    assert_eq!(caps["operations"], json!(["edit"]));
+    assert_eq!(caps["polishModel"], "");
     assert!(caps.get("devices").is_none());
     assert_eq!(admit_upload(&f.gateway, None), Ok(()));
     let mut revoke = f.edit();
@@ -249,7 +265,7 @@ fn gateway_round_trip_requires_fresh_image_consent_even_after_restart() {
             assert_ne!(denied["configId"], accepted["configId"], "{channel}");
             assert_eq!(denied["authorized"], false, "{channel}");
             assert_eq!(denied["reason"], "gateway_changed", "{channel}");
-            assert_eq!(denied["operations"], json!([]), "{channel}");
+            assert!(denied.get("operations").is_none());
             assert_eq!(admit_upload(&f.gateway, None), Err(DENIED), "{channel}");
             assert_eq!(
                 f.call("POST", SUBMIT, sample(&accepted)),
@@ -294,15 +310,17 @@ fn other_slot_round_trip_invalidates_stale_management_without_revoking_selected_
 }
 
 #[test]
-fn malformed_data_and_undeclared_operations_are_rejected_before_enqueue() {
+fn malformed_data_and_legacy_operations_are_rejected_before_enqueue() {
     let f = Fixture::new(4200);
     let caps = f.enable();
     for (field, bad, reason) in [
-        ("operation", json!("layers"), DENIED),
+        ("operation", json!("layers"), INVALID),
         ("operation", json!("unknown"), INVALID),
         ("model", json!("another-model"), CHANGED),
         ("image", json!("file:///private.png"), INVALID),
-        ("references", json!([png(3)]), DENIED),
+        ("imageSize", json!("8K"), INVALID),
+        ("aspectRatio", json!("3:7"), INVALID),
+        ("background", json!("invalid"), INVALID),
         ("references", json!(vec![""; 5]), INVALID),
         ("prompt", json!("a".repeat(4097)), INVALID),
         ("requestId", json!("untrusted"), INVALID),
@@ -314,10 +332,16 @@ fn malformed_data_and_undeclared_operations_are_rejected_before_enqueue() {
         assert_eq!(f.call("POST", SUBMIT, input), Err(reason), "{field}");
     }
     let grant = f.gateway.model_center().unwrap().images.grant().unwrap();
+    let mut valid = sample(&caps);
+    valid["references"] = json!([png(3)]);
+    valid["imageSize"] = json!("2K");
+    valid["aspectRatio"] = json!("3:2");
+    valid["background"] = json!("transparent");
     let request = wire::decode(
-        &sample(&caps).to_string(),
+        &valid.to_string(),
         &grant,
         caps["configId"].as_str().unwrap(),
+        |_| Ok(()),
     )
     .unwrap()
     .request;
@@ -325,20 +349,31 @@ fn malformed_data_and_undeclared_operations_are_rejected_before_enqueue() {
         jobs::inventory(&json!({"data":[{"id":"other"}]}), &request),
         Err((502, "image_model_missing"))
     );
-    assert_eq!(
-        jobs::inventory(
-            &json!({"data":[{"id":"fixture","image_edit_v1":{"operations":[],"max_references":0}}]}),
-            &request
-        ),
-        Err((422, "image_operation_unsupported"))
-    );
+    assert_eq!(request.image_size.as_deref(), Some("2K"));
+    assert_eq!(request.background.as_deref(), Some("transparent"));
+    assert_eq!(request.aspect_ratio.as_deref(), Some("3:2"));
+    for key in ["data", "models"] {
+        let models = json!({(key):[{"id":"fixture","image_edit_v1":{"max_references":0}}]});
+        assert_eq!(
+            jobs::inventory(&models, &request),
+            Err((422, "image_reference_limit"))
+        );
+    }
+    assert!(jobs::inventory(
+        &json!({"data":[{"id":"fixture","image_edit_v1":{"max_references":1}}]}),
+        &request
+    )
+    .is_ok());
 }
 
 #[test]
-fn large_body_exception_is_exactly_the_image_submit_route() {
+fn large_body_exception_is_exactly_the_image_upload_routes() {
     let length = crate::MAX_HTTP_BODY_BYTES + 1;
     for (method, path, too_large) in [
         ("POST", SUBMIT, false),
+        ("POST", POLISH, false),
+        ("PUT", POLISH, true),
+        ("POST", "/v1/ai/images/polish?bypass=1", true),
         ("PUT", SUBMIT, true),
         ("POST", POLL, true),
         ("POST", "/v1/ai/images/submit?bypass=1", true),
@@ -375,7 +410,12 @@ fn authorized_trial_probes_then_sends_once_and_polling_recovers_the_same_result(
     );
     let duplicate = f.post(SUBMIT, &request, 200);
     assert_eq!(duplicate["requestId"], request["requestId"]);
-    let deadline = complete_edit(&listener);
+    let deadline = complete_edit(
+        &listener,
+        json!({"model":"fixture","data":[{
+            "b64_json":png(9),"order":0,"mime_type":"image/png"
+        }]}),
+    );
     let response = loop {
         let response = f.post(POLL, &query, 200);
         if response["state"] != "running" {
@@ -395,24 +435,19 @@ fn authorized_trial_probes_then_sends_once_and_polling_recovers_the_same_result(
     assert_eq!(f.post(SUBMIT, &request, 200), response);
     assert_eq!(f.post(CANCEL, &query, 200)["state"], "cancelled");
     assert!(f.post(POLL, &query, 200).get("result").is_none());
-    assert_eq!(f.get(CAPS)["verifiedOperations"], json!([]));
+    assert!(f.get(CAPS).get("verifiedOperations").is_none());
     assert_eq!(
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock
     );
 }
 
-fn complete_edit(listener: &TcpListener) -> Instant {
+fn complete_edit(listener: &TcpListener, result: Value) -> Instant {
     listener.set_nonblocking(true).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     for (path, body) in [
         ("/v1/models", json!({"data":[{"id":"fixture"}]})),
-        (
-            "/v1/images/edits",
-            json!({"model":"fixture","image_operation":"edit","data":[{
-                "b64_json":png(9),"role":"edited","order":0,"offset_x":0,"offset_y":0,"mime_type":"image/png"
-            }]}),
-        ),
+        ("/v1/images/edits", result),
     ] {
         let stream = http::gateway_request(listener, path, deadline);
         http::reply(stream, body);
@@ -440,12 +475,22 @@ fn completed_poll_and_submit_share_storage_until_cancel() {
         body
     };
     drop(post(SUBMIT, &request));
-    let deadline = complete_edit(&listener);
+    let deadline = complete_edit(&listener, http::jpeg_response());
     let retained = loop {
         let body = post(POLL, &query);
         let value: Value = serde_json::from_str(&body).unwrap();
         if value["state"] != "running" {
             assert_eq!(value["state"], "succeeded");
+            assert_eq!(value["result"]["model"], "fixture");
+            let image = &value["result"]["images"][0];
+            assert_eq!(image["order"], 0);
+            let bytes = STANDARD.decode(image["png"].as_str().unwrap()).unwrap();
+            assert_eq!(
+                image::guess_format(&bytes).unwrap(),
+                image::ImageFormat::Png
+            );
+            let pixels = image::load_from_memory(&bytes).unwrap();
+            assert_eq!((pixels.width(), pixels.height()), (2, 1));
             break body;
         }
         assert!(Instant::now() < deadline);

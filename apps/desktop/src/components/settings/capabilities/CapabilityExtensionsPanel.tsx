@@ -219,20 +219,24 @@ function CapabilitySession({ baseUrl, onConfigureAi }: PanelProps) {
   const [aiInventory, setAiInventory] = useState<AiModelInventory | null>(null);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [bindingBusyId, setBindingBusyId] = useState<string | null>(null);
+  const aiQueryRef = useRef(0);
+  const bindingExecutingRef = useRef(false);
 
   useEffect(() => {
     setAiInventory(null);
     setAiStatus(null);
     let active = true;
     const stop = startSerialDisplayPolling(async () => {
+      if (bindingExecutingRef.current) return;
+      const revision = ++aiQueryRef.current;
       try {
         const [inv, status] = await Promise.all([getAiModels(baseUrl), getAiStatus(baseUrl)]);
-        if (active) {
+        if (active && revision === aiQueryRef.current) {
           setAiInventory(inv);
           setAiStatus(status);
         }
       } catch {
-        if (active) {
+        if (active && revision === aiQueryRef.current) {
           setAiInventory(null);
           setAiStatus(null);
         }
@@ -251,6 +255,9 @@ function CapabilitySession({ baseUrl, onConfigureAi }: PanelProps) {
 
   const updateModelBinding = useCallback(
     async (qualifiedId: string, nextBinding: CapabilityModelBinding | null) => {
+      if (bindingExecutingRef.current) return;
+      bindingExecutingRef.current = true;
+      ++aiQueryRef.current;
       setBindingBusyId(qualifiedId);
       try {
         const nextInv = await saveCapabilityModelBinding(baseUrl, qualifiedId, nextBinding);
@@ -260,6 +267,7 @@ function CapabilitySession({ baseUrl, onConfigureAi }: PanelProps) {
       } catch (error) {
         if (isCurrent()) pushAppToast({ level: "error", text: errorMessage(error) });
       } finally {
+        bindingExecutingRef.current = false;
         setBindingBusyId(null);
       }
     },

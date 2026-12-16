@@ -87,12 +87,13 @@ pub(super) fn admit(
             .map_err(|error| request_security_error(error.status, error.code, error.code));
     }
     let admin = request.has_admin_credential(&runtime.auth_token);
-    if path == ai_models::images::SUBMIT && request.has_bearer(&runtime.auth_token) {
+    let image_upload = ai_models::images::upload_limit(&request.method, path).is_some();
+    if image_upload && request.has_bearer(&runtime.auth_token) {
         return ai_models::images::admit_upload(&runtime.ai_gateway, None)
             .map_err(|(status, code)| request_security_error(status, code, code));
     }
     let requires_device = PROJECTION_ROUTES.contains(&path) || PROJECTION_V2_ROUTES.contains(&path);
-    if admin && !requires_device && path != ai_models::images::SUBMIT {
+    if admin && !requires_device && !image_upload {
         return Ok(());
     }
     let device_error = |status, code, message: &str| {
@@ -141,7 +142,7 @@ pub(super) fn admit(
         let actor = registry
             .validate_device_session(token, nonce)
             .map_err(|error| device_error(error.status, error.code, &error.message))?;
-        if path == ai_models::images::SUBMIT {
+        if image_upload {
             let device = registry.devices.get(&actor).ok_or_else(|| {
                 request_security_error(403, "image_permission_denied", "image_permission_denied")
             })?;
@@ -177,6 +178,7 @@ impl DeviceRegistryStore {
         if device.approval != "approved"
             || !device.enabled
             || device.session_epoch != session.session_epoch
+            || session.revoked.load(std::sync::atomic::Ordering::Acquire)
         {
             return Err(DeviceAuthError::new(
                 401,

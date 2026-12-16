@@ -249,8 +249,8 @@ async function run() {
     "Interactions failed to load the selected policy separately from Shortcuts");
   requireThat(!!pin()?.querySelector('option[value="minify"]:enabled') && !!pin()?.querySelector('option[value="close"]:disabled'),
     "interaction selector did not reflect the selected receiver’s capabilities");
-  requireThat(!!document.querySelector('[data-setting-id="otter-force-redaction"] input:checked:enabled'),
-    "interaction page did not show the selected device’s redaction policy");
+  requireThat(!document.querySelector('[data-setting-id="otter-force-redaction"]'),
+    "interaction page exposed a retired redaction control");
   tab("Shortcuts")!.click();
   await pause(250);
   requireThat(!pin(), "pin interactions remained mounted after switching to Shortcuts");

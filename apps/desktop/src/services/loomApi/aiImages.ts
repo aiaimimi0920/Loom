@@ -3,16 +3,14 @@ import { normalizeGatewayOriginInput, type RouteTarget } from "./aiModels.ts";
 import { getJson, postJson, putJson } from "./transport.ts";
 
 export type ImageChannel = Exclude<RouteTarget, "local_gguf">;
-export const imageOperations = ["edit", "mask", "reference", "extract", "extractAndFill", "layers"] as const;
-export type ImageOperation = (typeof imageOperations)[number];
 
 export interface ImageAccess {
   channel: ImageChannel;
   model: string;
+  polishModel: string;
   timeoutSeconds: number;
   allowLocalAdmin: boolean;
   allowedDeviceIds: string[];
-  operations: ImageOperation[];
 }
 
 export interface ImageConfig extends ImageAccess {
@@ -49,12 +47,12 @@ const boundedList = (v: unknown): v is unknown[] => Array.isArray(v) && v.length
 const origin = (v: unknown) =>
   v === null || (typeof v === "string" && /^https?:\/\//i.test(v) && !!normalizeGatewayOriginInput(v));
 const validLimit = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
-const operation = (v: unknown): v is ImageOperation => imageOperations.some((op) => op === v);
 
 function parseConfig(v: unknown): ImageConfig {
-  if (!record(v) || v.version !== 1 || !identifier(v.configId) ||
+  if (!record(v) || v.version !== 1 || !identifier(v.configId) || "operations" in v ||
       (v.channel !== "gateway1" && v.channel !== "gateway2") ||
       (v.model !== "" && !identifier(v.model)) ||
+      (v.polishModel !== "" && !identifier(v.polishModel)) ||
       typeof v.timeoutSeconds !== "number" || !validLimit(v.timeoutSeconds) || v.timeoutSeconds > 300 ||
       typeof v.enabled !== "boolean" || typeof v.granted !== "boolean" ||
       (v.enabled && (!v.granted || v.reason !== null || !v.model)) || typeof v.allowLocalAdmin !== "boolean" ||
@@ -63,7 +61,6 @@ function parseConfig(v: unknown): ImageConfig {
       ![null, "gateway_changed", "gateway_unconfigured", "local_only"].some((reason) => v.reason === reason) ||
       v.verification !== "unverified" ||
       !boundedList(v.allowedDeviceIds) || !v.allowedDeviceIds.every(identifier) ||
-      !boundedList(v.operations) || !v.operations.every(operation) ||
       !boundedList(v.devices) || !v.devices.every((device) =>
         record(device) && identifier(device.deviceId) && typeof device.name === "string" && device.name.length <= 512) ||
       new Set(v.devices.map((device) => (device as { deviceId: string }).deviceId)).size !== v.devices.length) {
@@ -100,24 +97,25 @@ export function imageAccess(config: ImageConfig, channel = config.channel, model
   return {
     channel,
     model,
+    polishModel: channel === config.channel ? config.polishModel : "",
     timeoutSeconds: config.timeoutSeconds,
     allowLocalAdmin: keep && config.allowLocalAdmin,
     allowedDeviceIds: keep ? config.allowedDeviceIds.filter((id) => currentDevices.has(id)) : [],
-    operations: keep ? config.operations : [],
   };
 }
 
 export async function saveImageAccess(baseUrl: string, config: ImageConfig, access: ImageAccess | null) {
   const route = access ?? config;
+  const polishModel = (access ? access.polishModel : config.polishModel).trim();
   const update = {
     expectedConfigId: config.configId,
     enabled: access !== null,
     channel: route.channel,
     model: route.model,
+    polishModel,
     timeoutSeconds: route.timeoutSeconds,
     allowLocalAdmin: access?.allowLocalAdmin ?? false,
     allowedDeviceIds: access?.allowedDeviceIds ?? [],
-    operations: access?.operations ?? [],
   };
   const saved = parseConfig(await putJson(baseUrl, configPath, update));
   // Device order comes from the registry; verify scope, not order or just the HTTP status.
@@ -126,8 +124,9 @@ export async function saveImageAccess(baseUrl: string, config: ImageConfig, acce
     return members.size === actual.length && members.size === expected.length && expected.every((id) => members.has(id));
   };
   if (saved.configId === config.configId || saved.enabled !== update.enabled || saved.granted !== update.enabled ||
-      saved.channel !== route.channel || saved.model !== route.model || saved.timeoutSeconds !== route.timeoutSeconds ||
-      saved.allowLocalAdmin !== update.allowLocalAdmin || !sameMembers(saved.operations, update.operations) ||
+      saved.channel !== route.channel || saved.model !== route.model || saved.polishModel !== polishModel ||
+      saved.timeoutSeconds !== route.timeoutSeconds ||
+      saved.allowLocalAdmin !== update.allowLocalAdmin ||
       !sameMembers(saved.allowedDeviceIds, update.allowedDeviceIds)) {
     throw new Error("Image configuration changed");
   }

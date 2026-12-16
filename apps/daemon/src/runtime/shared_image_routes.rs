@@ -148,8 +148,19 @@ fn create_shared_image(
             .map_err(|_| anyhow::anyhow!("lock shared image store"))
     };
     let created = if let Some(data_url) = request.get("dataBase64").and_then(Value::as_str) {
-        // Keep compressed-image decodes serialized until they have a separate pixel budget.
-        store()?.create_from_data_url(data_url)
+        static DECODE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _permit = DECODE_GATE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (width, height, bytes) = match loom_shared_image::decode_rgba8_data_url(data_url) {
+            Ok(decoded) => decoded,
+            Err(error) => return shared_image_error_response(error),
+        };
+        if let Err(message) = rgba8_buffer_size(width, height) {
+            return invalid_request(message);
+        }
+        drop(request);
+        store()?.create_rgba8(width, height, bytes)
     } else {
         let Some(width) = value_u32(&request, "width") else {
             return invalid_request("shared image width is required");

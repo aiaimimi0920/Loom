@@ -1,11 +1,11 @@
 //! Shared image buffer contracts for Loom Art execution.
 
-use std::collections::BTreeMap;
-use std::io::Cursor;
+mod codec;
 
-use base64::engine::general_purpose::STANDARD as BASE64;
-use base64::Engine as _;
-use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
+use std::collections::BTreeMap;
+
+use codec::rgba8_size;
+pub use codec::{decode_rgba8_data_url, rgba8_to_png_data_url};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -138,11 +138,8 @@ impl SharedImageStore {
     }
 
     pub fn create_from_data_url(&mut self, data_url: &str) -> SharedImageResult<SharedImageInfo> {
-        let bytes = decode_data_url(data_url)?;
-        let image = image::load_from_memory(&bytes)
-            .map_err(|error| SharedImageError::Decode(error.to_string()))?
-            .into_rgba8();
-        self.create_rgba8(image.width(), image.height(), image.into_raw())
+        let (width, height, raw) = decode_rgba8_data_url(data_url)?;
+        self.create_rgba8(width, height, raw)
     }
 
     pub fn read_rgba8(&self, handle: &str) -> SharedImageResult<Vec<u8>> {
@@ -383,46 +380,6 @@ impl SharedImageBackend {
     }
 }
 
-fn rgba8_size(width: u32, height: u32) -> SharedImageResult<usize> {
-    if width == 0 || height == 0 {
-        return Err(SharedImageError::InvalidDimensions { width, height });
-    }
-    width
-        .checked_mul(height)
-        .and_then(|pixels| pixels.checked_mul(4))
-        .map(|bytes| bytes as usize)
-        .ok_or(SharedImageError::InvalidDimensions { width, height })
-}
-
-fn decode_data_url(data_url: &str) -> SharedImageResult<Vec<u8>> {
-    let payload = data_url
-        .split_once(',')
-        .map(|(_, payload)| payload)
-        .unwrap_or(data_url)
-        .trim();
-    if payload.is_empty() {
-        return Err(SharedImageError::InvalidDataUrl(
-            "missing base64 payload".to_owned(),
-        ));
-    }
-    BASE64
-        .decode(payload)
-        .map_err(|error| SharedImageError::Decode(error.to_string()))
-}
-
-pub fn rgba8_to_png_data_url(width: u32, height: u32, data: Vec<u8>) -> SharedImageResult<String> {
-    let image = ImageBuffer::<Rgba<u8>, Vec<u8>>::from_raw(width, height, data)
-        .ok_or_else(|| SharedImageError::Encode("invalid RGBA8 image buffer".to_owned()))?;
-    let mut png = Cursor::new(Vec::new());
-    DynamicImage::ImageRgba8(image)
-        .write_to(&mut png, ImageFormat::Png)
-        .map_err(|error| SharedImageError::Encode(error.to_string()))?;
-    Ok(format!(
-        "data:image/png;base64,{}",
-        BASE64.encode(png.into_inner())
-    ))
-}
-
 #[cfg(windows)]
 fn wide_name(name: &str) -> Vec<u16> {
     OsStr::new(name)
@@ -439,6 +396,9 @@ fn is_invalid_handle(handle: HANDLE) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::engine::general_purpose::STANDARD as BASE64;
+    use base64::Engine as _;
+    use image::ImageFormat;
 
     #[test]
     fn shared_image_store_create_write_read_list_release_roundtrip() {

@@ -1,6 +1,6 @@
 //! One short-lived worker per model center; queued pixels and retained results have separate caps.
 use super::*;
-use loom_gateway::{GatewayImageCapabilities, GatewayImageOperation, GatewayImageRequest};
+use loom_gateway::{GatewayImageCapabilities, GatewayImageRequest};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -292,12 +292,8 @@ pub(super) fn inventory(models: &Value, req: &GatewayImageRequest) -> Checked<()
     // Unknown inventory metadata is not evidence of support. Only explicitly opted-in
     // trials reach here; an explicit upstream restriction can narrow, never expand, a grant.
     if let Some(caps) = GatewayImageCapabilities::from_models(models, &req.model) {
-        if !caps.operations.contains(&req.operation)
-            || req.references.len() > caps.max_references
-            || !req.references.is_empty()
-                && !caps.operations.contains(&GatewayImageOperation::Reference)
-        {
-            return Err((422, "image_operation_unsupported"));
+        if req.references.len() > caps.max_references {
+            return Err((422, "image_reference_limit"));
         }
     }
     Ok(())
@@ -329,18 +325,8 @@ fn execute(
     };
     let check = || {
         remaining()?;
-        if center.shutting_down.load(Ordering::Acquire) {
-            return Err(UNAVAILABLE);
-        }
-        let grant = center.images.grant()?;
-        let endpoints = Snapshot::read(gateway, center, false)?;
-        if grant.id(&endpoints, &center.images.boot) != config_id
-            || !grant.allows(&access.caller)
-            || grant.reason(&endpoints).is_some()
-        {
-            return Err(CHANGED);
-        }
-        access.review(devices, reviewed)?;
+        let (endpoints, channel) =
+            access.recheck(gateway, center, devices, reviewed, &config_id)?;
         let queue = center.images.jobs.0.lock().map_err(|_| UNAVAILABLE)?;
         if !queue
             .records
@@ -349,7 +335,7 @@ fn execute(
         {
             return Err((409, "image_cancelled"));
         }
-        Ok((endpoints, grant.channel))
+        Ok((endpoints, channel))
     };
     let (endpoints, channel) = check()?;
     let client = endpoints.client(channel, gateway, center)?;

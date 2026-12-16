@@ -1,4 +1,4 @@
-import { Select, Switch } from "@neuro/ui";
+import { Select } from "@neuro/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { useUiText } from "../../i18n/index.ts";
 import { startSerialDisplayPolling } from "../../services/displayPolling";
@@ -136,7 +136,7 @@ export function OtterPinInteraction({ baseUrl, online, deviceId }: {
     : loading ? t("common.loading")
     : !action ? label(deviceId === null ? "selectDevice" : "connect") : null;
   const disabled = !online || !view?.online || waiting;
-  return (<>
+  return (
     <div className="settings-network-row" data-setting-id="otter-pin-interaction" tabIndex={-1}>
       <div className="settings-network-row__label">
         <label htmlFor={controlId}><strong>{label("action")}</strong></label>
@@ -165,21 +165,5 @@ export function OtterPinInteraction({ baseUrl, online, deviceId }: {
         ))}
       </Select>
     </div>
-    <div className="settings-network-row" data-setting-id="otter-force-redaction" tabIndex={-1}>
-      <div className="settings-network-row__label">
-        <strong>{label("forceRedaction")}</strong>
-        <span id={`${hintId}-privacy`}>{status ?? label("forceRedactionDetail")}</span>
-      </div>
-      <Switch
-        className="settings-general-toggle"
-        aria-label={label("forceRedaction")}
-        aria-describedby={message ? hintId : `${hintId}-privacy`}
-        checked={view?.online === true && view.policy.forceRedaction}
-        disabled={disabled}
-        onChange={(event) => {
-          if (view) void submit({ doubleClickAction: view.policy.doubleClickAction, forceRedaction: event.target.checked });
-        }}
-      />
-    </div>
-  </>);
+  );
 }

@@ -252,6 +252,9 @@ pub fn route(
         {
             let device_id =
                 path_id_with_suffix(path, "/v1/otter-sync/devices/", "/state").expect("checked");
+            if !valid_sync_device_id(device_id) {
+                return Some(invalid_request("invalid deviceId"));
+            }
             if let Some(actor) = authenticated_device_id {
                 if !admin_authenticated && actor != device_id {
                     return Some(structured_error(
@@ -306,6 +309,9 @@ pub fn route(
         {
             let device_id =
                 path_id_with_suffix(path, "/v1/otter-sync/devices/", "/canvas").expect("checked");
+            if !valid_sync_device_id(device_id) {
+                return Some(invalid_request("invalid deviceId"));
+            }
             if let Some(actor) = authenticated_device_id {
                 if !admin_authenticated && actor != device_id {
                     return Some(structured_error(
@@ -370,6 +376,17 @@ pub fn route(
                 || req.data.trim().is_empty()
             {
                 return Some(invalid_request("workflowId, name, and data are required"));
+            }
+            if req.workflow_id.trim().len() > 160
+                || req.name.trim().len() > 256
+                || req
+                    .source_device_id
+                    .as_deref()
+                    .is_some_and(|id| id.len() > 160)
+                || req.tags.len() > 32
+                || req.tags.iter().any(|tag| tag.len() > 64)
+            {
+                return Some(invalid_request("workflow archive metadata exceeds limits"));
             }
             if req.data.len() > MAX_WORKFLOW_DATA_BYTES {
                 return Some(structured_error(
@@ -462,6 +479,15 @@ pub fn route(
         }
         _ => None,
     }
+}
+
+fn valid_sync_device_id(id: &str) -> bool {
+    (1..=160).contains(&id.len())
+        && id != "."
+        && id != ".."
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
 }
 
 #[cfg(test)]

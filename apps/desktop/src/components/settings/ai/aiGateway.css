@@ -1,0 +1,152 @@
+/* Owns merged API gateway + Otter image capability flat form rows, active channel pills, and registered model list styling. */
+.ai-gateway-panel {
+  container: gateway / inline-size;
+}
+
+.ai-gateway-form .settings-network-row {
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 360px);
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
+.ai-gateway-form .settings-network-row > *,
+.ai-gateway-panel .ai-catalog__header > * {
+  min-width: 0;
+}
+
+.ai-gateway-form .settings-network-row__label {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ai-gateway-form .settings-network-row > strong,
+.ai-gateway-form .settings-network-row__label > strong {
+  color: var(--loom-theme-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.ai-gateway-form .n-input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  font-size: 0.76rem;
+}
+
+.ai-gateway-form .n-input:not([type="password"]),
+.ai-gateway-panel .ai-catalog__search {
+  font-family: var(--n-mono);
+}
+
+.ai-gateway-form .ai-inline-field-actions .n-input {
+  flex: 1 1 150px;
+}
+
+.ai-gateway-form .n-multi-select {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  width: 100%;
+}
+
+.ai-gateway-form .n-field-label {
+  color: var(--loom-theme-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.ai-gateway-form .n-notice {
+  margin: 8px 16px;
+  overflow-wrap: anywhere;
+}
+
+.ai-channel-bar__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ai-gateway-form .ai-channel-bar__pills,
+.ai-gateway-form .ai-channel-pill {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ai-gateway-form .n-button.ai-channel-pill {
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ai-gateway-form .n-button.ai-channel-pill[data-active="true"] {
+  border-color: color-mix(in srgb, var(--loom-theme-accent) 52%, var(--loom-theme-line));
+  background: color-mix(in srgb, var(--loom-theme-accent) 11%, var(--loom-theme-panel));
+}
+
+.ai-channel-pill small {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ai-channel-pill .n-badge {
+  flex: none;
+  height: 18px;
+  padding-inline: 5px;
+  font-size: 0.68rem;
+  line-height: 1;
+}
+
+.ai-gateway-panel .ai-installed-row {
+  transition: background-color 140ms ease;
+}
+
+.ai-gateway-panel .ai-installed-row__main strong {
+  font-family: var(--n-mono);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.ai-gateway-panel .ai-installed-row[data-default="true"],
+.ai-gateway-panel .ai-installed-row[data-image="true"] {
+  background: color-mix(in srgb, var(--loom-theme-accent) 4%, transparent);
+}
+
+.ai-gateway-panel .ai-installed-row[data-default="true"]:hover,
+.ai-gateway-panel .ai-installed-row[data-image="true"]:hover {
+  background: color-mix(in srgb, var(--loom-theme-accent) 8%, var(--loom-theme-hover));
+}
+
+@container gateway (max-width: 600px) {
+  .ai-gateway-form .settings-network-row,
+  .ai-gateway-panel .ai-installed-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding-block: 9px;
+  }
+
+  .ai-gateway-form .n-multi-select {
+    gap: 6px;
+  }
+
+  .ai-gateway-panel .ai-installed-row__actions {
+    gap: 4px;
+  }
+
+  .ai-gateway-form .ai-channel-bar__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .ai-gateway-form .ai-channel-pill .n-button-label {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}

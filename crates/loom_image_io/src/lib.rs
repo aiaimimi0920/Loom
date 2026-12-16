@@ -5,7 +5,10 @@ use std::path::Path;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
-use image::{codecs::png::PngEncoder, DynamicImage, ExtendedColorType, ImageEncoder, ImageFormat};
+use image::{
+    codecs::png::PngEncoder, DynamicImage, ExtendedColorType, ImageEncoder, ImageFormat,
+    ImageReader, Limits,
+};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -56,14 +59,26 @@ pub fn decode_image_base64_to_rgba8(data_url_or_base64: &str) -> ImageIoResult<R
     to_rgba8(load_image(&bytes)?)
 }
 
+const MAX_DECODE_BYTES: u64 = 128 * 1024 * 1024;
+
 fn load_image(bytes: &[u8]) -> ImageIoResult<DynamicImage> {
-    image::load_from_memory(bytes).map_err(|error| ImageIoError::Image(error.to_string()))
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|error| ImageIoError::Image(error.to_string()))?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    reader.limits(limits);
+    reader
+        .decode()
+        .map_err(|error| ImageIoError::Image(error.to_string()))
 }
 
 fn to_rgba8(image: DynamicImage) -> ImageIoResult<RgbaImageData> {
+    let (width, height) = (image.width(), image.height());
+    let size = decoded_rgba_size(width, height)?;
     let rgba = image.into_rgba8();
-    let (width, height) = rgba.dimensions();
-    let size = rgba8_size(width, height)?;
     Ok(RgbaImageData {
         width,
         height,
@@ -127,8 +142,7 @@ pub fn read_image_path_as_web_data_url(path: impl AsRef<Path>) -> ImageIoResult<
     if let Some(image) = web_renderable_image_bytes_as_data_url(&bytes) {
         return Ok(image);
     }
-    let image =
-        image::load_from_memory(&bytes).map_err(|error| ImageIoError::Image(error.to_string()))?;
+    let image = load_image(&bytes)?;
     Ok(ImageDataUrl {
         data_url: dynamic_image_to_png_data_url(image)?,
         mime_type: "image/png",
@@ -238,10 +252,17 @@ fn dynamic_image_to_png_data_url(image: DynamicImage) -> ImageIoResult<String> {
     image
         .write_to(&mut png, ImageFormat::Png)
         .map_err(|error| ImageIoError::Encode(error.to_string()))?;
-    Ok(format!(
-        "data:image/png;base64,{}",
-        BASE64.encode(png.into_inner())
-    ))
+    let mut url = String::from("data:image/png;base64,");
+    BASE64.encode_string(png.into_inner(), &mut url);
+    Ok(url)
+}
+
+fn decoded_rgba_size(width: u32, height: u32) -> ImageIoResult<usize> {
+    let size = rgba8_size(width, height)?;
+    if size as u64 > MAX_DECODE_BYTES {
+        return Err(ImageIoError::InvalidDimensions { width, height });
+    }
+    Ok(size)
 }
 
 fn rgba8_size(width: u32, height: u32) -> ImageIoResult<usize> {
@@ -264,6 +285,12 @@ mod tests {
     use super::*;
 
     const TEST_PNG_DATA_URL: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAANSURBVBhXY+ASkfsPAAGkATy8Tqj3AAAAAElFTkSuQmCC";
+
+    #[test]
+    fn rgba_expansion_respects_decoded_budget() {
+        assert_eq!(decoded_rgba_size(8192, 4096).unwrap(), 128 * 1024 * 1024);
+        assert!(decoded_rgba_size(8192, 4097).is_err());
+    }
 
     #[test]
     fn image_base64_data_url_decodes_to_rgba8() {

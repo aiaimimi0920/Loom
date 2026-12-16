@@ -1,7 +1,7 @@
 //! Real daemon listener and HTTP admission against a synthetic, per-test Gateway.
 //! Never inherit a daemon token, discovery manifest, provider secret or persistent profile.
 use super::*;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::net::{SocketAddr, TcpStream};
 use std::thread;
 
@@ -90,28 +90,28 @@ impl Daemon {
             self.get("/v1/otter/identity")["protocolVersion"],
             "loom.connection.v1"
         );
-        assert_eq!(self.get(CAPS)["operations"], json!([]));
+        assert!(self.get(CAPS).get("operations").is_none());
         let config = self.get(CONFIG);
         let update = json!({"expectedConfigId":config["configId"],"enabled":true,"allowLocalAdmin":true,
-            "allowedDeviceIds":[],"operations":["edit"],"channel":"gateway1","model":"fixture","timeoutSeconds":10});
+            "allowedDeviceIds":[],"channel":"gateway1","model":"fixture","timeoutSeconds":10});
         let saved = self.call(reqwest::Method::PUT, CONFIG, Some(&update), 200);
         assert_eq!(saved["enabled"], true);
         let caps = self.get(CAPS);
         assert_eq!(caps["authorized"], true);
-        assert_eq!(caps["operations"], json!(["edit"]));
+        assert_eq!(caps["polishModel"], "");
         assert_eq!(caps["verification"], "unverified");
         assert_eq!(caps["trialOnly"], true);
-        assert_eq!(caps["verifiedOperations"], json!([]));
+        assert!(caps.get("verifiedOperations").is_none());
         caps
     }
 
     // A client waiting to upload must receive a denial without disclosing any body bytes.
-    fn refused_before_body(&self, header: &str, len: usize, status: u16) {
+    fn refused_before_body(&self, path: &str, header: &str, len: usize, status: u16) {
         let mut stream = TcpStream::connect_timeout(&self.address, Duration::from_secs(3)).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
-        write!(stream,"POST {SUBMIT} HTTP/1.1\r\nHost: {}\r\n{header}\r\nContent-Type: application/json\r\nContent-Length: {len}\r\n\r\n",self.address).unwrap();
+        write!(stream,"POST {path} HTTP/1.1\r\nHost: {}\r\n{header}\r\nContent-Type: application/json\r\nContent-Length: {len}\r\n\r\n",self.address).unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         assert!(response.starts_with(&format!("HTTP/1.1 {status} ")));
@@ -143,14 +143,56 @@ pub(super) fn gateway_request(listener: &TcpListener, path: &str, deadline: Inst
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();
-    let crate::HttpReadOutcome::Request(raw) = crate::read_http_request(&mut stream).unwrap()
-    else {
-        panic!("expected request")
+    let req = if path == "/v1/images/edits" {
+        read_multipart_edit(&mut stream)
+    } else {
+        let crate::HttpReadOutcome::Request(raw) = crate::read_http_request(&mut stream).unwrap()
+        else {
+            panic!("expected request")
+        };
+        ParsedHttpRequest::from_raw(raw)
     };
-    let req = ParsedHttpRequest::from_raw(raw);
     assert_eq!(req.path, path);
     assert!(req.has_bearer("fixture-bearer"));
     stream
+}
+
+// The daemon's own HTTP reader requires a UTF-8 body. Only the mock upstream
+// accepts raw PNG bytes, and these tiny fixtures never need a large buffer.
+fn read_multipart_edit(stream: &mut TcpStream) -> ParsedHttpRequest {
+    let mut reader = BufReader::new(stream.take(64 * 1024));
+    let mut headers = Vec::new();
+    while !headers.ends_with(b"\r\n\r\n") {
+        assert_ne!(reader.read_until(b'\n', &mut headers).unwrap(), 0);
+    }
+    let req = ParsedHttpRequest::from_raw(headers);
+    assert_eq!(req.method, "POST");
+    let boundary = req
+        .header("content-type")
+        .unwrap()
+        .strip_prefix("multipart/form-data; boundary=")
+        .unwrap();
+    let len: usize = req.header("content-length").unwrap().parse().unwrap();
+    assert!(len <= 64 * 1024);
+    let mut body = vec![0; len];
+    reader.read_exact(&mut body).unwrap();
+    assert!(body.starts_with(format!("--{boundary}\r\n").as_bytes()));
+    let mut file =
+        b"name=\"image\"; filename=\"image-0.png\"\r\nContent-Type: image/png\r\n\r\n".to_vec();
+    file.extend(STANDARD.decode(png(1)).unwrap());
+    write!(file, "\r\n--{boundary}--\r\n").unwrap();
+    assert!(body.ends_with(&file));
+    req
+}
+
+pub(super) fn jpeg_response() -> Value {
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+        .encode(&[240, 10, 20, 220, 30, 40], 2, 1, ExtendedColorType::Rgb8)
+        .unwrap();
+    json!({"created":1713833628, "output_format":"jpeg", "data":[{
+        "b64_json":STANDARD.encode(jpeg), "revised_prompt":"ok"
+    }]})
 }
 
 pub(super) fn reply(mut stream: TcpStream, body: Value) {
@@ -191,11 +233,14 @@ fn http_rejects_bodies_before_grant_and_cancels_an_admitted_large_upload_before_
     gateway.set_nonblocking(true).unwrap();
     let daemon = Daemon::start(&gateway);
     let auth = format!("Authorization: Bearer {}", daemon.token);
-    daemon.refused_before_body(&auth, MAX_BODY, 403);
-    daemon.refused_before_body(&auth, MAX_BODY + 1, 413);
+    for (path, limit) in [(SUBMIT, MAX_BODY), (POLISH, MAX_POLISH_BODY)] {
+        daemon.refused_before_body(path, &auth, limit, 403);
+        daemon.refused_before_body(path, &auth, limit + 1, 413);
+    }
     let caps = daemon.enable();
     let cookie = format!("Cookie: {}={}", crate::ADMIN_AUTH_COOKIE_NAME, daemon.token);
-    daemon.refused_before_body(&cookie, MAX_BODY, 401);
+    daemon.refused_before_body(SUBMIT, &cookie, MAX_BODY, 401);
+    daemon.refused_before_body(POLISH, &cookie, MAX_POLISH_BODY, 401);
     assert_eq!(
         gateway.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock

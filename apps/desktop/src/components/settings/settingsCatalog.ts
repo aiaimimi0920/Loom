@@ -62,7 +62,6 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsCatalogEntry[] = [
   { id: "otter-watermark", app: "hook", category: "general", titleKey: "settings.watermark.title", keywords: ["watermark", "export", "template"] },
   { id: "otter-shortcuts", app: "hook", category: "shortcuts", titleKey: "settings.sections.shortcuts", keywords: ["otter", "shortcut", "hotkey", "capture"] },
   { id: "otter-pin-interaction", app: "hook", category: "interactions", titleKey: "settings.pinInteraction.action", keywords: ["pin", "sticker", "double-click", "gesture"] },
-  { id: "otter-force-redaction", app: "hook", category: "interactions", titleKey: "settings.pinInteraction.forceRedaction", keywords: ["ai", "mcp"], keywordKey: "settings.pinInteraction.redactionSearch" },
   { id: "otter-cache", app: "hook", category: "cache", titleKey: "settings.cache.temporaryLabel", keywords: ["otter", "cache", "recycle", "temp"] },
   { id: "otter-proxy", app: "hook", category: "network", titleKey: "settings.network.proxyModeTitle", keywords: ["otter", "proxy", "network"] },
   { id: "otter-about", app: "hook", category: "about", titleKey: "settings.about.version", keywords: ["otter", "version", "log", "about"] },

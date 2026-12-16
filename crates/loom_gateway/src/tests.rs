@@ -19,6 +19,11 @@ fn request(model: &str) -> GatewayChatRequest {
 }
 
 pub(super) fn read_request(socket: &mut std::net::TcpStream) -> String {
+    let (headers, body) = read_binary_request(socket);
+    headers + std::str::from_utf8(&body).expect("request is UTF-8")
+}
+
+pub(super) fn read_binary_request(socket: &mut std::net::TcpStream) -> (String, Vec<u8>) {
     socket
         .set_read_timeout(Some(Duration::from_secs(2)))
         .expect("set mock read timeout");
@@ -48,7 +53,9 @@ pub(super) fn read_request(socket: &mut std::net::TcpStream) -> String {
         assert!(bytes > 0, "mock request ended before body");
         buffer.extend_from_slice(&chunk[..bytes]);
     }
-    String::from_utf8(buffer).expect("request is UTF-8")
+    let body = buffer.split_off(header_end);
+    assert_eq!(body.len(), content_length);
+    (String::from_utf8(buffer).unwrap(), body)
 }
 
 pub(super) fn write_response(mut socket: std::net::TcpStream, status: &str, body: &str) {
@@ -122,13 +129,62 @@ fn gateway_classifies_loopback_private_lan_and_remote_tls_origins() {
 }
 
 #[test]
+fn gateway_base_paths_are_validated_before_url_normalization() {
+    for (suffix, prefix) in [
+        ("", ""),
+        ("/", ""),
+        ("/v1", ""),
+        ("/v1/", ""),
+        ("/newapi", "/newapi"),
+        ("/newapi/v1/", "/newapi"),
+        ("/a/v10/v1", "/a/v10"),
+        ("/a/b/", "/a/b"),
+    ] {
+        let base = format!("https://api.newapi.pro{suffix}");
+        let client = GatewayClient::new(GatewayClientConfig::new(base).without_proxy()).unwrap();
+        assert_eq!(client.models_url.path(), format!("{prefix}/v1/models"));
+        assert_eq!(
+            client.chat_url.path(),
+            format!("{prefix}/v1/chat/completions")
+        );
+        assert_eq!(
+            client.image_edits_url.path(),
+            format!("{prefix}/v1/images/edits")
+        );
+    }
+    for suffix in [
+        "?query", "/a#hash", "//", "/a//b", "/a/.", "/../x", "/a/../v1", "/a%2fb", "/%2F",
+        "/a%5Cb", "/%5c", "/%2e.", "/a%2Eb", "/a\\b", "/a@b", "/a b", "/a\tb", "/a\n",
+    ] {
+        assert!(
+            classify_gateway_origin(&format!("https://gateway.example{suffix}")).is_err(),
+            "{suffix:?}"
+        );
+    }
+    for raw in [
+        "http://example.org/v1",
+        "http://8.8.8.8/v1",
+        "http://localhost/v1",
+        "http://127.1/v1",
+        "http://2130706433/v1",
+        "https:///newapi",
+        "https://@gateway.example",
+        "https://user:pass@gateway.example/a",
+        " https://gateway.example",
+        "ftp://gateway.example",
+    ] {
+        assert!(classify_gateway_origin(raw).is_err(), "{raw:?}");
+    }
+}
+
+#[test]
 fn gateway_client_lists_models_and_forwards_raw_chat_completion() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock gateway");
     let address = listener.local_addr().expect("mock address");
     let server = thread::spawn(move || {
         let (mut s1, _) = listener.accept().expect("accept models");
         let r1 = read_request(&mut s1);
-        assert!(r1.starts_with("GET /v1/models HTTP/1.1"));
+        assert!(r1.starts_with("GET /newapi/v1/models HTTP/1.1"));
         write_response(
             s1,
             "200 OK",
@@ -137,7 +193,7 @@ fn gateway_client_lists_models_and_forwards_raw_chat_completion() {
 
         let (mut s2, _) = listener.accept().expect("accept chat");
         let r2 = read_request(&mut s2);
-        assert!(r2.starts_with("POST /v1/chat/completions HTTP/1.1"));
+        assert!(r2.starts_with("POST /newapi/v1/chat/completions HTTP/1.1"));
         assert!(r2.contains("\"stream\":false"));
         write_response(
             s2,
@@ -146,8 +202,10 @@ fn gateway_client_lists_models_and_forwards_raw_chat_completion() {
         );
     });
 
-    let client =
-        GatewayClient::new(GatewayClientConfig::new(format!("http://{address}"))).expect("client");
+    let client = GatewayClient::new(GatewayClientConfig::new(format!(
+        "http://{address}/newapi/v1"
+    )))
+    .expect("client");
     let models = client.list_models().expect("list models");
     assert_eq!(models["data"][0]["id"], "qwen-lan");
 
@@ -167,6 +225,8 @@ fn gateway_client_lists_models_and_forwards_raw_chat_completion() {
 fn loopback_config_requires_a_bare_http_origin_with_loopback_ip() {
     assert!(GatewayClientConfig::new_loopback("http://127.0.0.1:4200").is_ok());
     assert!(GatewayClientConfig::new_loopback("http://[::1]:4200").is_ok());
+    assert!(GatewayClientConfig::new_loopback("http://127.0.0.1:4200/v1/").is_ok());
+    assert!(GatewayClientConfig::new_loopback("https://127.1:4200").is_err());
     assert!(GatewayClientConfig::new_loopback("http://10.0.0.2:4200").is_err());
     assert!(GatewayClientConfig::new_loopback("https://10.0.0.2:4200").is_err());
     assert!(GatewayClientConfig::new_loopback("http://127.0.0.1:4200/api").is_err());

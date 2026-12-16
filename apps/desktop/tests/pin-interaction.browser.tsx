@@ -38,6 +38,7 @@ window.fetch = async (input, init) => {
   requireThat(route[2] === view.receiverGeneration, "write used the wrong receiver generation");
   const body = JSON.parse(String(init.body));
   requireThat(body.expectedRevision === view.revision && !view.pendingRequestId, "write was stale or overlapped");
+  requireThat(body.policy.forceRedaction === view.policy.forceRedaction, "write changed the device privacy policy");
   writes.push(body);
   view.pendingRequestId = `pin-${writes.length}`;
   return Response.json(view, { status: 202 });
@@ -52,8 +53,12 @@ async function until(check: () => boolean, message: string) {
 }
 const card = () => document.querySelector<HTMLElement>('[data-setting-id="otter-pin-interaction"]');
 const select = () => card()?.querySelector<HTMLSelectElement>("select");
-const privacy = () => document.querySelector<HTMLElement>('[data-setting-id="otter-force-redaction"]');
-const toggle = () => privacy()?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+function checkSingleRow() {
+  requireThat(!document.querySelector('[data-setting-id="otter-force-redaction"]')
+    && document.querySelectorAll(".settings-network-row").length === 1
+    && card()?.querySelectorAll("select").length === 1 && !card()?.querySelector("input, .n-badge, header"),
+    "the interaction was not reduced to one dropdown row");
+}
 const disabled = () => select()?.matches(":disabled") === true;
 const hint = () => document.getElementById(select()?.getAttribute("aria-describedby") ?? "");
 
@@ -73,8 +78,6 @@ function checkLayout(width: number) {
     && row.scrollWidth <= row.clientWidth + 1, `interaction row overflowed at ${width}px`);
   requireThat(getComputedStyle(row).display === "grid" && select()!.classList.contains("n-input"),
     "interaction did not reuse the standard settings row and selector");
-  requireThat(privacy()!.scrollWidth <= privacy()!.clientWidth + 1,
-    `privacy row overflowed at ${width}px`);
 }
 
 async function run() {
@@ -86,17 +89,14 @@ async function run() {
   </LoomUiProvider>);
   target("offline");
   await until(() => reads === 1 && disabled(), "offline receiver allowed changes");
-  requireThat(toggle()?.disabled === true, "offline receiver allowed privacy changes");
+  checkSingleRow();
   legacyRead = true;
   target("online");
-  await until(() => !!card()?.querySelector('[role="alert"]') && disabled() && toggle()?.disabled === true,
+  await until(() => !!card()?.querySelector('[role="alert"]') && disabled(),
     "a missing privacy choice was accepted as an editable policy");
   legacyRead = false;
   await until(() => select()?.value === "minify" && !disabled(), "online Otter did not expose the applied action");
-  requireThat(toggle()?.checked === false && !toggle()?.disabled && privacy()?.textContent?.includes("Require redaction") === true,
-    "online Otter did not expose applied privacy");
-  requireThat(card()?.querySelectorAll("select").length === 1 && !card()?.querySelector("input, .n-badge, header"),
-    "the interaction was not reduced to one dropdown row");
+  checkSingleRow();
   requireThat([...select()!.options].map(option => option.value).join(",") === actions.join(","),
     "wrong action set");
   requireThat(select()!.labels?.[0]?.textContent === "Double-click a pin"
@@ -115,8 +115,7 @@ async function run() {
   choose("copy-and-close");
   await until(() => writes.length === 1 && disabled(), "action did not enter pending state");
   requireThat(select()?.value === "minify" && hint()?.getAttribute("role") === "status"
-    && writes[0].policy.doubleClickAction === "copy-and-close" && !writes[0].policy.forceRedaction
-    && toggle()?.disabled === true,
+    && writes[0].policy.doubleClickAction === "copy-and-close" && writes[0].policy.forceRedaction === false,
     "pending write was shown as applied, or submitted the wrong action");
   const requestId = view.pendingRequestId!;
   failReads = true;
@@ -135,37 +134,45 @@ async function run() {
   requireThat(reads === hiddenReads + 1, "restoration replayed missed pin reads");
   requireThat(hint()?.textContent?.includes("annotated image") === true && !card()?.querySelector('[role="status"]'),
     "applied action did not restore its concise effect hint");
-  toggle()!.click();
-  await until(() => writes.length === 2 && disabled(), "privacy request did not use the refreshed revision");
-  requireThat(toggle()?.disabled === true && !toggle()?.checked && writes[1].policy.forceRedaction
-    && writes[1].policy.doubleClickAction === "copy-and-close" && writes[1].expectedRevision === 4,
-    "privacy request was shown as applied or lost the double-click setting");
+  choose("close");
+  await until(() => writes.length === 2 && disabled(), "second action did not use the refreshed revision");
+  requireThat(select()?.value === "copy-and-close" && writes[1].policy.forceRedaction === false
+    && writes[1].policy.doubleClickAction === "close" && writes[1].expectedRevision === 4,
+    "pending action was shown as applied or changed privacy");
   view.lastReceipt = { requestId: view.pendingRequestId!, status: "applied", code: "ok", appliedRevision: 5 };
   view.pendingRequestId = null;
   view.revision = 5;
   view.policy = writes[1].policy;
-  await until(() => toggle()?.checked === true && !disabled(), "applied privacy did not appear");
+  await until(() => select()?.value === "close" && !disabled(), "second action did not apply");
+  // The paired device changes both fields independently of the Loom control.
+  view.policy = { doubleClickAction: "copy-and-close", forceRedaction: true };
+  view.revision = 6;
+  view.lastReceipt = null;
+  await until(() => select()?.value === "copy-and-close" && !disabled(), "device update never appeared");
+  checkSingleRow();
   choose("none");
   await until(() => writes.length === 3 && disabled(), "third request did not use the refreshed revision");
-  requireThat(writes[2].policy.forceRedaction && writes[2].expectedRevision === 5,
+  requireThat(writes[2].policy.forceRedaction === true && writes[2].expectedRevision === 6
+    && writes[2].policy.doubleClickAction === "none",
     "changing double-click would silently disable privacy");
   view.lastReceipt = { requestId: view.pendingRequestId!, status: "expired", code: "request_expired", appliedRevision: 0 };
   view.pendingRequestId = null;
   await until(() => !!card()?.querySelector('[role="alert"]') && !disabled(), "expiry never settled");
   requireThat(select()?.value === "copy-and-close", "expired action replaced the applied value");
-  requireThat(toggle()?.checked === true && !toggle()?.disabled, "expired action reset privacy");
-  toggle()!.click();
-  await until(() => writes.length === 4 && disabled(), "privacy off did not enter pending state");
-  requireThat(toggle()?.checked === true && !writes[3].policy.forceRedaction, "pending off disabled privacy early");
-  view.lastReceipt = { requestId: view.pendingRequestId!, status: "applied", code: "ok", appliedRevision: 6 };
+  choose("toggle-actual-size");
+  await until(() => writes.length === 4 && disabled(), "action after expiry did not enter pending state");
+  requireThat(writes[3].policy.forceRedaction === true && writes[3].expectedRevision === 6
+    && writes[3].policy.doubleClickAction === "toggle-actual-size", "expiry reset the device privacy policy");
+  view.lastReceipt = { requestId: view.pendingRequestId!, status: "applied", code: "ok", appliedRevision: 7 };
   view.pendingRequestId = null;
-  view.revision = 6;
+  view.revision = 7;
   view.policy = writes[3].policy;
-  await until(() => toggle()?.checked === false && !disabled(), "privacy off was not reflected");
+  await until(() => select()?.value === "toggle-actual-size" && !disabled(), "final action was not reflected");
   target(null);
   await until(disabled, "All enabled a device-only action");
   requireThat(card()?.textContent?.includes("device selector above") === true, "All did not explain how to choose a device");
-  requireThat(toggle()?.disabled === true && writes.length === 4, "All unexpectedly permitted a privacy change");
+  checkSingleRow();
+  requireThat(writes.length === 4, "All unexpectedly sent a change");
   root.unmount();
 }
 

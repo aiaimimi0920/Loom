@@ -237,7 +237,10 @@ fn dual_gateway_channels_fail_over_in_order_and_error_when_both_fail() {
         external::normalize_gateway_origin("localhost:11434").unwrap(),
         "http://127.0.0.1:11434"
     );
-    assert!(external::normalize_gateway_origin("https://gateway.invalid/v1").is_err());
+    assert_eq!(
+        external::normalize_gateway_origin("https://gateway.invalid/v1").unwrap(),
+        "https://gateway.invalid"
+    );
 
     let root = tempfile::tempdir().unwrap();
     let gateway = build_ai_gateway(AiGatewayConfig::Unconfigured, Some(root.path())).unwrap();

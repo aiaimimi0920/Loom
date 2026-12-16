@@ -1,8 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { checkCapabilityReads } from "./capability-reads";
-import { checkImageAccess, imageResponse } from "./ai-images";
+import { checkImageAccess, imageResponse, syncImageGateway } from "./ai-images";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
-import { SettingsNavigationProvider, SettingsSubheaderBar } from "../src/components/settings/SettingsNavigation";
+import { SettingsNavigationProvider, SettingsSearch, SettingsSubheaderBar } from "../src/components/settings/SettingsNavigation";
 import { SettingsPanel } from "../src/components/settings/SettingsPanel";
 import { setLanguage } from "../src/i18n/index";
 import { setNativeDisplayVisible } from "../src/services/displayPolling";
@@ -117,10 +117,11 @@ window.fetch = async (input, init) => {
     case "/v1/ai/config":
       Object.assign(gateway, {
         configured: true,
-        has_token: !body.clearAuthToken,
+        has_token: !body.clearAuthToken && Boolean(body.authToken || gateway.has_token),
         model: body.defaultModel,
         base_url: body.baseUrl,
       });
+      syncImageGateway("gateway1", gateway, body);
       return Response.json(gateway);
     case "/v1/ai/secondary-config":
       inventory.secondaryGateway = {
@@ -129,8 +130,9 @@ window.fetch = async (input, init) => {
           ? false
           : Boolean(body.authToken || inventory.secondaryGateway?.has_token),
         base_url: String(body.baseUrl ?? ""),
-        model: String(body.defaultModel ?? "qwen-4200"),
+        model: body.enabled ? String(body.defaultModel ?? "qwen-4200") : undefined,
       };
+      syncImageGateway("gateway2", inventory.secondaryGateway, body);
       return Response.json(inventory);
     case "/v1/ai/secondary-models":
       inventory.secondaryGateway = {
@@ -140,6 +142,7 @@ window.fetch = async (input, init) => {
         model: "qwen-4200",
       };
       inventory.settings.secondaryGatewayModels = ["qwen-4200", "deepseek-4200"];
+      syncImageGateway("gateway2", inventory.secondaryGateway, body);
       return Response.json({ models: ["qwen-4200", "deepseek-4200"], inventory });
     case "/v1/ai/test":
       return Response.json({ ok: true, model: body.model ?? gateway.model, source: body.mode });
@@ -215,6 +218,7 @@ async function run() {
   root.render(
     <LoomUiProvider>
       <SettingsNavigationProvider>
+        <SettingsSearch />
         <SettingsSubheaderBar />
         <SettingsPanel snapshot={snapshot} />
       </SettingsNavigationProvider>
@@ -284,8 +288,9 @@ async function run() {
     const list = document.querySelectorAll('#ai [role="tab"]');
     return list.length > 0 ? list : null;
   }, "AI tabs missing");
-  if (aiTabs.length !== 3) {
-    throw Error(`expected exactly 3 unified AI tabs, got ${aiTabs.length}`);
+  if (aiTabs.length !== 2 || !aiTabs[0].textContent?.startsWith("Local Models") ||
+      aiTabs[1].textContent !== "API Gateway" || byText('#ai [role="tab"]', "Otter Images")) {
+    throw Error("expected only the Local Models and API Gateway tabs");
   }
 
   const routeSelects = await until(() => {
@@ -349,12 +354,13 @@ async function run() {
   );
   const form = password.form!;
   const inputs = form.querySelectorAll<HTMLInputElement>("input");
-  setValue(inputs[0], "https://gateway.invalid/v1");
+  setValue(inputs[0], "https://gateway.invalid/v1?key=invalid");
   setValue(password, "fixture-secret");
   setValue(inputs[2], "fixture-model");
-  await until(() => panelButton("Save")?.disabled, "gateway path with /v1 was accepted");
+  await until(() => inputs[0].getAttribute("aria-invalid") === "true" && panelButton("Save")?.disabled,
+    "gateway URL with a query was accepted");
 
-  setValue(inputs[0], "https://gateway.invalid");
+  setValue(inputs[0], "https://gateway.invalid/v1");
   const submit = await until(
     () => form.querySelector<HTMLButtonElement>('button[type="submit"]:enabled'),
     "valid gateway origin was rejected",
@@ -378,7 +384,7 @@ async function run() {
   const channel2Btn = await until(
     () =>
       [...document.querySelectorAll<HTMLButtonElement>("#ai .ai-channel-pill")].find((btn) =>
-        btn.textContent?.includes("Gateway 2"),
+        btn.textContent?.includes("Gateway 2") && !btn.disabled,
       ),
     "Gateway 2 pill button missing",
   );
@@ -399,7 +405,7 @@ async function run() {
   );
   await until(() => enabledPanelButton("Fetch Models"), "Gateway 2 fetch did not settle");
 
-  await checkImageAccess(until, panelButton, calls);
+  await checkImageAccess(until, panelButton, calls, setValue);
 
   // Switch back to Local Models tab and verify polling does NOT snap back.
   const localTab = await until(

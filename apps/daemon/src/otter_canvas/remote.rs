@@ -2,7 +2,7 @@
 //! hands out Arc handles; parsing and normalization never hold the map lock.
 
 use super::{
-    canonical_preview_roots, canvas_node_id, canvas_nodes, node_preview_sources,
+    canonical_remote_preview_roots, canvas_node_id, canvas_nodes, node_preview_sources,
     otter_canvas_source, preview_data_url_is_within_limit, sticker_manual_image_data_url,
     OtterCanvasDocument,
 };
@@ -33,7 +33,7 @@ struct CachedTarget {
 impl RemoteCanvasSnapshot {
     pub(crate) fn new(
         root: &Path,
-        device_id: &str,
+        _device_id: &str,
         body: &str,
         validated: &Value,
         updated_at_ms: u64,
@@ -47,7 +47,7 @@ impl RemoteCanvasSnapshot {
             .len();
         Self {
             body: body.into(),
-            path: root.join("otter-sync").join(format!("{device_id}.json")),
+            path: root.join("otter-sync").join("remote-canvas.json"),
             updated_at_ms,
             node_count,
             cached: Mutex::new(Vec::new()),
@@ -64,15 +64,9 @@ impl RemoteCanvasSnapshot {
             .lock()
             .map_err(|_| anyhow::anyhow!("Otter remote canvas cache unavailable"))?;
         if let Some(i) = slot.iter().position(|item| item.target.as_ref() == target) {
-            let hit = &slot[i];
-            if hit.document.preview_roots()
-                == canonical_preview_roots(self.path.parent().unwrap_or_else(|| Path::new(".")))
-            {
-                let document = Arc::clone(&hit.document);
-                slot[i..].rotate_left(1);
-                return Ok(document);
-            }
-            slot.clear();
+            let document = Arc::clone(&slot[i].document);
+            slot[i..].rotate_left(1);
+            return Ok(document);
         }
         #[cfg(test)]
         self.normalizations
@@ -81,12 +75,18 @@ impl RemoteCanvasSnapshot {
         // potentially much larger serde tree. Exact bytes contribute to revision.
         let root: Value = serde_json::from_str(&self.body)?;
         let reusable = has_only_inline_previews(&root);
+        let roots = if reusable {
+            Vec::new()
+        } else {
+            canonical_remote_preview_roots(self.path.parent().unwrap_or_else(|| Path::new(".")))
+        };
         let document = Arc::new(
-            OtterCanvasDocument::from_serialized_root(
+            OtterCanvasDocument::from_serialized_root_with_roots(
                 &self.path,
                 self.body.as_bytes(),
                 root,
                 Some(self.updated_at_ms.to_string()),
+                roots,
             )
             .with_target_preview_urls(Some(target)),
         );

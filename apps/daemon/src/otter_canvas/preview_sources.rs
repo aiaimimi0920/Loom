@@ -158,6 +158,28 @@ fn canonical_preview_roots(session_dir: &Path) -> Vec<PathBuf> {
     roots
 }
 
+fn canonical_remote_preview_roots(session_dir: &Path) -> Vec<PathBuf> {
+    fs::canonicalize(session_dir.join("images"))
+        .ok()
+        .filter(|path| path.is_dir())
+        .into_iter()
+        .collect()
+}
+
+fn has_network_or_device_prefix(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    if matches!(
+        path.components().next(),
+        Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+    ) {
+        return false;
+    }
+    let raw = path.as_os_str().to_string_lossy();
+    raw.starts_with("\\\\")
+        || raw.starts_with("//")
+        || matches!(path.components().next(), Some(Component::Prefix(_)))
+}
 // Candidate `clipboard_cache` and image locations across OtterNative and legacy Hook installs.
 fn otter_clipboard_cache_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
@@ -207,6 +229,9 @@ fn resolve_preview_source(
         return None;
     }
     let source_path = Path::new(trimmed);
+    if has_network_or_device_prefix(source_path) {
+        return None;
+    }
     let candidate = if source_path.is_absolute() {
         source_path.to_path_buf()
     } else {

@@ -26,7 +26,10 @@ pub(super) struct Grant {
     pub channel: Channel,
     pub model: String,
     pub timeout_seconds: u64,
-    pub operations: Vec<Operation>,
+    #[serde(default)]
+    pub polish_model: String,
+    #[serde(default, rename = "operations", skip_serializing)]
+    _legacy_operations: Vec<String>,
     origin: Option<String>,
     allow_local_admin: bool,
     devices: BTreeMap<String, String>,
@@ -40,7 +43,10 @@ pub(super) struct Update {
     channel: Channel,
     model: String,
     timeout_seconds: u64,
-    operations: Vec<Operation>,
+    #[serde(default)]
+    pub polish_model: String,
+    #[serde(default, rename = "operations")]
+    _legacy_operations: Vec<String>,
     allow_local_admin: bool,
     allowed_device_ids: Vec<String>,
 }
@@ -135,7 +141,8 @@ impl Grant {
                     model: String::new(),
                     timeout_seconds: 180,
                     origin: None,
-                    operations: Vec::new(),
+                    polish_model: String::new(),
+                    _legacy_operations: Vec::new(),
                     allow_local_admin: false,
                     devices: BTreeMap::new(),
                 });
@@ -159,13 +166,11 @@ impl Grant {
             || Uuid::parse_str(&self.nonce).is_err()
             || !(1..=300).contains(&self.timeout_seconds)
             || self.devices.len() > 128
-            || self
-                .operations
-                .iter()
-                .enumerate()
-                .any(|(i, op)| self.operations[..i].contains(op))
+            || !self.polish_model.is_empty()
+                && (self.polish_model != self.polish_model.trim()
+                    || super::super::settings::validate_model_id(&self.polish_model).is_err())
             || self.enabled
-                && (self.operations.is_empty()
+                && (self.model.is_empty()
                     || !self.allow_local_admin && self.devices.is_empty()
                     || self
                         .origin
@@ -252,10 +257,9 @@ impl Grant {
             "version":1,"configId":self.id(endpoints,boot),"channel":self.channel,
             "configured":endpoints.origins[index].is_some(),"baseUrl":endpoints.origins[index],
             "model":self.model,"authorized":authorized,"reason":reason,
-            "operations":if caller.is_none() || authorized { self.operations.as_slice() } else { &[] },
-            // Operations are opt-ins to manual trials, not proof of provider behavior.
+            "polishModel":self.polish_model,
             "timeoutSeconds":self.timeout_seconds,"verification":"unverified",
-            "verifiedOperations":[],"trialOnly":true,"limits":wire::limits()
+            "trialOnly":true,"limits":wire::limits()
         });
         if caller.is_none() {
             let registry = devices.lock().map_err(|_| UNAVAILABLE)?;
@@ -320,11 +324,8 @@ impl Grant {
             channel: update.channel,
             model: update.model,
             timeout_seconds: update.timeout_seconds,
-            operations: if update.enabled {
-                update.operations
-            } else {
-                vec![]
-            },
+            polish_model: update.polish_model,
+            _legacy_operations: Vec::new(),
             origin: endpoints.origins[update.channel as usize].clone(),
             allow_local_admin: update.enabled && update.allow_local_admin,
             devices: bindings,
@@ -366,20 +367,23 @@ impl ModelCenter {
         &self,
         previous: Option<&str>,
         next: Option<&str>,
+        token_changed: bool,
     ) -> Result<impl Drop + '_, ModelError> {
-        self.lock_image_origin(Channel::Gateway1, previous != next)
+        self.lock_image_origin(Channel::Gateway1, previous != next, token_changed)
     }
 
     pub(in crate::ai_models) fn changing_secondary_image_origin(
         &self,
         enabled: bool,
         url: &str,
+        token_changed: bool,
     ) -> Result<impl Drop + '_, ModelError> {
         // The secondary writer mutex already excludes other modifications here.
         let previous = external::secondary_status(&self.root, false);
         self.lock_image_origin(
             Channel::Gateway2,
             previous["base_url"].as_str() != enabled.then_some(url),
+            token_changed,
         )
     }
 
@@ -387,6 +391,7 @@ impl ModelCenter {
         &self,
         channel: Channel,
         changed: bool,
+        token_changed: bool,
     ) -> Result<impl Drop + '_, ModelError> {
         // Same lock order as image management: grant before configuration / primary endpoint.
         // Keep this guard until the caller has published both disk and in-memory changes.
@@ -399,10 +404,17 @@ impl ModelCenter {
                 grant.suspend(&self.root)?;
             } else {
                 // Management IDs cover both URLs, even when the changed slot isn't selected.
-                // The boot ID already invalidates these IDs on restart.
                 grant.nonce = Uuid::new_v4().to_string();
             }
             self.images.jobs.revoke();
+        } else if token_changed {
+            if let Ok(grant) = locked.as_mut() {
+                if grant.channel == channel {
+                    // A submit still decoding is not in the queue yet. Invalidate its snapshot too.
+                    grant.nonce = Uuid::new_v4().to_string();
+                    self.images.jobs.revoke();
+                }
+            }
         }
         Ok(locked)
     }

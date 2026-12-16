@@ -198,7 +198,9 @@ fn read_connection(job: ConnectionReadJob, draining: &AtomicBool, runtime: &Daem
                 "image_loopback_required",
             ));
         }
-        http_body_admission::admit(head, large, runtime)
+        // Both submit and polish require a grant even before a small body is read.
+        let upload = ai_models::images::upload_limit(&head.method, &head.path).is_some();
+        http_body_admission::admit(head, large || upload, runtime)
     }) {
         Ok(HttpReadOutcome::RejectedBeforeBody {
             status,

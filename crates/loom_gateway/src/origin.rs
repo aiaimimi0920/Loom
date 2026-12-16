@@ -72,33 +72,37 @@ fn is_private_lan_ip(ip: IpAddr) -> bool {
 }
 
 pub(crate) fn parse_validated_origin(raw: &str) -> GatewayResult<(Url, GatewayOriginKind)> {
-    let raw = raw.trim();
-    let base_url =
-        Url::parse(raw).map_err(|error| GatewayError::InvalidBaseUrl(error.to_string()))?;
-    if !matches!(base_url.scheme(), "http" | "https") {
+    // URL parsing itself would erase dot segments, tabs and some extra slashes.
+    let (scheme, tail) = raw
+        .split_once("://")
+        .ok_or(GatewayError::UnsupportedScheme)?;
+    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
         return Err(GatewayError::UnsupportedScheme);
     }
-    if !base_url.username().is_empty() || base_url.password().is_some() {
-        return Err(GatewayError::CredentialsInUrl);
-    }
-    let raw_authority = raw.split_once("://").map_or("", |(_, tail)| tail);
-    if raw_authority.is_empty()
-        || raw_authority.contains(['\\', '@', '\t', '\n', '\r'])
-        || raw_authority
-            .strip_suffix('/')
-            .unwrap_or(raw_authority)
-            .contains('/')
-        || base_url.path() != "/"
+    let authority = tail.split('/').next().unwrap_or_default();
+    let path = &tail[authority.len()..];
+    if authority.is_empty()
+        || raw.contains(['\\', '?', '#'])
+        || raw.chars().any(|c| c.is_control() || c.is_whitespace())
+        || path.contains("//")
+        || path.split('/').any(|part| matches!(part, "." | ".."))
+        || path.as_bytes().windows(3).any(|s| {
+            s.eq_ignore_ascii_case(b"%2f")
+                || s.eq_ignore_ascii_case(b"%5c")
+                || s.eq_ignore_ascii_case(b"%2e")
+        })
     {
         return Err(GatewayError::InvalidBaseUrl(
-            "base URL must be an origin without a path".to_owned(),
+            "invalid authority or base path".into(),
         ));
     }
-    if base_url.query().is_some() || base_url.fragment().is_some() {
-        return Err(GatewayError::InvalidBaseUrl(
-            "base URL must not contain a query or fragment".to_owned(),
-        ));
+    let mut base_url =
+        Url::parse(raw).map_err(|error| GatewayError::InvalidBaseUrl(error.to_string()))?;
+    if raw.contains('@') || !base_url.username().is_empty() || base_url.password().is_some() {
+        return Err(GatewayError::CredentialsInUrl);
     }
+    let prefix = path.trim_end_matches('/');
+    base_url.set_path(prefix.strip_suffix("/v1").unwrap_or(prefix));
     let parsed_ip = base_url
         .host_str()
         .and_then(|host| host.trim_matches(['[', ']']).parse::<IpAddr>().ok())
@@ -110,6 +114,21 @@ pub(crate) fn parse_validated_origin(raw: &str) -> GatewayResult<(Url, GatewayOr
     // never public Internet IPs or DNS names that could rebind outside the home LAN.
     if base_url.scheme() == "http" && !is_loopback && !is_lan {
         return Err(GatewayError::InsecureTransport);
+    }
+    if is_loopback || is_lan {
+        // Do not let URL's legacy numeric host syntax turn a shorthand into a local IP.
+        let host = authority
+            .strip_prefix('[')
+            .and_then(|s| s.split_once(']'))
+            .map_or_else(
+                || authority.split(':').next().unwrap_or_default(),
+                |(ip, _)| ip,
+            );
+        if host.parse::<IpAddr>().is_err() {
+            return Err(GatewayError::InvalidBaseUrl(
+                "local host must be an IP literal".into(),
+            ));
+        }
     }
     let kind = if is_loopback {
         GatewayOriginKind::Loopback

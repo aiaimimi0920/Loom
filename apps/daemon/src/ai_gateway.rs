@@ -256,7 +256,7 @@ impl ManagedAiGateway {
         let origin_kind = client.origin_kind();
         Ok(ActiveGatewayEndpoint {
             client,
-            base_url: config.base_url,
+            base_url: config.base_url.trim_end_matches('/').to_owned(),
             origin_kind,
             default_model: config.default_model,
             timeout: config.timeout,
@@ -445,6 +445,11 @@ impl AiGatewayService for ManagedAiGateway {
             String::new()
         };
 
+        let next_token = update
+            .auth_token
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
         let _images = self
             .models
             .as_ref()
@@ -452,6 +457,7 @@ impl AiGatewayService for ManagedAiGateway {
                 center.changing_primary_image_origin(
                     self.status().base_url.as_deref(),
                     update.enabled.then_some(base_url.as_str()),
+                    update.clear_auth_token || next_token.is_some(),
                 )
             })
             .transpose()?;
@@ -461,12 +467,7 @@ impl AiGatewayService for ManagedAiGateway {
             credential_store
                 .delete(AI_GATEWAY_TOKEN_CREDENTIAL_KEY, &credential_scope)
                 .map_err(|error| AiGatewayRelayError::Storage(error.to_string()))?;
-        } else if let Some(token) = update
-            .auth_token
-            .as_ref()
-            .map(|value| value.trim())
-            .filter(|value| !value.is_empty())
-        {
+        } else if let Some(token) = next_token {
             credential_store
                 .upsert(CredentialInput {
                     name: AI_GATEWAY_TOKEN_CREDENTIAL_KEY.to_owned(),

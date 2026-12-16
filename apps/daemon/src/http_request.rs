@@ -378,8 +378,8 @@ fn request_body_size_limit(headers: &str) -> usize {
     if method == "POST" && path == otter_visual_wire::ROUTE {
         return otter_visual_wire::MAX_BODY;
     }
-    if method == "POST" && path == ai_models::images::SUBMIT {
-        return ai_models::images::MAX_BODY;
+    if let Some(limit) = ai_models::images::upload_limit(method, path) {
+        return limit;
     }
     let is_package_install = matches!(
         path,

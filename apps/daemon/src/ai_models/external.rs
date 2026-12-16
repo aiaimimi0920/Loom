@@ -35,69 +35,9 @@ fn legacy_local_scope() -> CredentialScope {
     }
 }
 
-/// Normalizes shorthand gateway origins (`4200`, `:4200`, `127.0.0.1:4200`, `localhost:4200`,
-/// `192.168.1.10:4200`, `https://api.openai.com`) while still rejecting non-root paths such as `/v1`.
-pub(crate) fn normalize_gateway_origin(raw: &str) -> Result<String, String> {
-    let text = raw.trim();
-    if text.is_empty() || text.len() > 512 {
-        return Err("gateway base URL is required".into());
-    }
-    let port_only = text.strip_prefix(':').unwrap_or(text);
-    let candidate = if !port_only.is_empty() && port_only.bytes().all(|b| b.is_ascii_digit()) {
-        let port: u16 = port_only
-            .parse()
-            .map_err(|_| "gateway port is out of range".to_owned())?;
-        if port == 0 {
-            return Err("gateway port is out of range".into());
-        }
-        format!("http://127.0.0.1:{port}")
-    } else if let Some(rest) = text.strip_prefix("http://localhost") {
-        if rest.is_empty() || rest.starts_with(':') || rest == "/" {
-            format!("http://127.0.0.1{}", rest.trim_end_matches('/'))
-        } else {
-            text.to_owned()
-        }
-    } else if let Some(rest) = text.strip_prefix("https://localhost") {
-        if rest.is_empty() || rest.starts_with(':') || rest == "/" {
-            format!("https://127.0.0.1{}", rest.trim_end_matches('/'))
-        } else {
-            text.to_owned()
-        }
-    } else if !text.contains("://") {
-        if let Some(rest) = text.strip_prefix("localhost") {
-            format!("http://127.0.0.1{}", rest.trim_end_matches('/'))
-        } else {
-            let host_part = text.split(':').next().unwrap_or(text);
-            let is_local_or_lan = host_part.starts_with("127.")
-                || host_part.starts_with("10.")
-                || host_part.starts_with("192.168.")
-                || host_part.starts_with("172.")
-                || host_part.starts_with('[');
-            if is_local_or_lan {
-                format!("http://{}", text.trim_end_matches('/'))
-            } else {
-                format!("https://{}", text.trim_end_matches('/'))
-            }
-        }
-    } else {
-        text.trim_end_matches('/').to_owned()
-    };
-
-    classify_gateway_origin(&candidate).map_err(|err| err.to_string())?;
-    Ok(candidate)
-}
-
-pub(crate) fn normalize_loopback_origin(raw: &str) -> Result<String, ModelError> {
-    let mut cleaned = raw.trim().trim_end_matches('/');
-    if let Some(stripped) = cleaned.strip_suffix("/v1") {
-        cleaned = stripped.trim_end_matches('/');
-    }
-    let candidate = normalize_gateway_origin(cleaned)
-        .map_err(|_| ModelError::Invalid("external origin must be an IP loopback origin"))?;
-    GatewayClientConfig::new_loopback(&candidate)
-        .map_err(|_| ModelError::Invalid("external origin must be an IP loopback origin"))?;
-    Ok(candidate)
-}
+#[path = "origin.rs"]
+mod origin;
+pub(crate) use origin::{normalize_gateway_origin, normalize_loopback_origin};
 
 pub(super) fn load_legacy_local_token(root: &Path) -> Result<Option<String>, ModelError> {
     let store = CredentialStore::new(root);
@@ -165,9 +105,10 @@ fn commit_secondary(
     previous: Option<&str>,
 ) -> Result<(), ModelError> {
     // Chat and management read under this same lock. Do not hold it across the probe.
-    let _images = center.changing_secondary_image_origin(config.enabled, &config.base_url)?;
-    let _snapshot = center.configuration.write()?;
     let token_changed = clear || replacement.is_some();
+    let _images =
+        center.changing_secondary_image_origin(config.enabled, &config.base_url, token_changed)?;
+    let _snapshot = center.configuration.write()?;
     if token_changed {
         update_secondary_token(&center.root, replacement, clear)?;
     }

@@ -2,6 +2,8 @@
 
 mod input;
 mod png;
+mod polish;
+pub use polish::{GatewayPolishRequest, GatewayPolishResponse};
 mod response;
 #[cfg(test)]
 mod tests;
@@ -10,7 +12,7 @@ use std::io::{Cursor, Read};
 use std::time::{Duration, Instant};
 
 use reqwest::blocking::Body;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::{GatewayClient, GatewayError, GatewayResult};
@@ -22,32 +24,9 @@ const MAX_OUTPUT_BYTES: usize = 32 * MIB;
 const MAX_PNG_BYTES: usize = 12 * MIB;
 const MAX_WIRE_BYTES: usize = MAX_OUTPUT_BYTES.div_ceil(3) * 4 + MIB;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GatewayImageOperation {
-    Edit,
-    #[serde(rename = "mask")]
-    MaskedEdit,
-    Reference,
-    Extract,
-    #[serde(rename = "layers")]
-    Split,
-    ExtractAndFill,
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GatewayImageRole {
-    Edited,
-    Object,
-    Background,
-    Foreground,
-}
-
 /// Optional explicit inventory declaration, not a claim of tested model behavior.
 #[derive(Default, Deserialize)]
 pub struct GatewayImageCapabilities {
-    pub operations: Vec<GatewayImageOperation>,
     pub max_references: usize,
 }
 
@@ -55,11 +34,20 @@ impl GatewayImageCapabilities {
     /// Missing metadata is unknown. A duplicate model or malformed declaration is
     /// explicitly unusable, never treated as permission to try a legacy route.
     pub fn from_models(models: &Value, model: &str) -> Option<Self> {
-        let mut matches = models
-            .get("data")?
-            .as_array()?
-            .iter()
-            .filter(|item| item.get("id").and_then(Value::as_str) == Some(model));
+        let target = model.trim();
+        let items = models
+            .get("data")
+            .and_then(Value::as_array)
+            .or_else(|| models.get("models").and_then(Value::as_array))
+            .or_else(|| models.as_array())?;
+        let mut matches = items.iter().filter(|item| {
+            item.as_str()
+                .or_else(|| item.get("id").and_then(Value::as_str))
+                .or_else(|| item.get("name").and_then(Value::as_str))
+                .or_else(|| item.get("model").and_then(Value::as_str))
+                .map(str::trim)
+                == Some(target)
+        });
         let entry = matches.next()?;
         if matches.next().is_some() {
             return Some(Self::default());
@@ -74,19 +62,22 @@ impl GatewayImageCapabilities {
 // Keep Debug off payloads: prompts and pixels must not end up in diagnostics.
 pub struct GatewayImageRequest {
     pub model: String,
-    pub operation: GatewayImageOperation,
     pub prompt: String,
     pub image: Vec<u8>,
     pub references: Vec<Vec<u8>>,
     /// Same canvas as the main image. Alpha 0 edits; alpha 255 preserves.
     pub mask: Option<Vec<u8>>,
+    pub background: Option<String>,
+    pub image_size: Option<String>,
+    pub aspect_ratio: Option<String>,
 }
 
 pub struct GatewayImageOutput {
     pub png: Vec<u8>,
     pub width: u32,
     pub height: u32,
-    pub role: GatewayImageRole,
+    pub has_alpha: bool,
+    pub opaque: bool,
     pub order: u32,
 }
 
@@ -118,16 +109,54 @@ impl GatewayClient {
             return Err(GatewayError::InvalidImageRequest("invalid image timeout"));
         }
         let deadline = Instant::now() + timeout;
-        let (payload, expected) = input::prepare(request)?;
+        let (payload, content_type, expected) = input::prepare(request)?;
+        let (body, request_id) = self.post_guarded_with_content_type(
+            self.image_edits_url.clone(),
+            payload,
+            &content_type,
+            deadline,
+            MAX_WIRE_BYTES,
+            keep_authorized,
+        )?;
+        let result = response::parse(&body, expected, request_id)?;
+        remaining(deadline)?;
+        Ok(result)
+    }
+
+    fn post_guarded(
+        &self,
+        url: reqwest::Url,
+        payload: Vec<u8>,
+        deadline: Instant,
+        limit: usize,
+        keep_authorized: impl FnOnce() -> bool,
+    ) -> GatewayResult<(Vec<u8>, Option<String>)> {
+        self.post_guarded_with_content_type(
+            url,
+            payload,
+            "application/json",
+            deadline,
+            limit,
+            keep_authorized,
+        )
+    }
+
+    fn post_guarded_with_content_type(
+        &self,
+        url: reqwest::Url,
+        payload: Vec<u8>,
+        content_type: &str,
+        deadline: Instant,
+        limit: usize,
+        keep_authorized: impl FnOnce() -> bool,
+    ) -> GatewayResult<(Vec<u8>, Option<String>)> {
         let len = payload.len() as u64;
-        let mut url = self.models_url.clone();
-        url.set_path("/v1/images/edits");
         // A streamed (non-cloneable) body prevents transport-level replays.
         // Reuse the validated client's no-redirect and origin-specific proxy policy.
         let mut builder = self
             .http
             .post(url)
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header(reqwest::header::CONTENT_TYPE, content_type)
             .body(Body::sized(Cursor::new(payload), len));
         if let Some(token) = self.auth_token.as_deref() {
             builder = builder.bearer_auth(token);
@@ -155,12 +184,12 @@ impl GatewayClient {
             .map(str::to_owned);
         if response
             .content_length()
-            .is_some_and(|len| len > MAX_WIRE_BYTES as u64)
+            .is_some_and(|len| len > limit as u64)
         {
-            return Err(GatewayError::ResponseTooLarge(MAX_WIRE_BYTES));
+            return Err(GatewayError::ResponseTooLarge(limit));
         }
         let mut body = Vec::new();
-        let mut reader = response.take((MAX_WIRE_BYTES + 1) as u64);
+        let mut reader = response.take((limit + 1) as u64);
         let mut chunk = [0; 32 * 1024];
         loop {
             remaining(deadline)?;
@@ -168,14 +197,12 @@ impl GatewayClient {
             if count == 0 {
                 break;
             }
-            if body.len() + count > MAX_WIRE_BYTES {
-                return Err(GatewayError::ResponseTooLarge(MAX_WIRE_BYTES));
+            if body.len() + count > limit {
+                return Err(GatewayError::ResponseTooLarge(limit));
             }
             body.extend_from_slice(&chunk[..count]);
         }
-        let result = response::parse(&body, expected, request_id)?;
-        remaining(deadline)?;
-        Ok(result)
+        Ok((body, request_id))
     }
 }
 

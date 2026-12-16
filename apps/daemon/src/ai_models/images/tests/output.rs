@@ -1,9 +1,8 @@
 //! Image result envelopes are replayed byte-for-byte, including PNG padding and field order.
 use super::*;
-use loom_gateway::{GatewayImageOutput, GatewayImageResponse, GatewayImageRole};
+use loom_gateway::{GatewayImageOutput, GatewayImageResponse};
 
 fn response(planes: Vec<Vec<u8>>) -> GatewayImageResponse {
-    let single = planes.len() == 1;
     GatewayImageResponse {
         model: "fixture-中文".into(),
         request_id: None,
@@ -14,13 +13,8 @@ fn response(planes: Vec<Vec<u8>>) -> GatewayImageResponse {
                 png,
                 width: 2048,
                 height: 1536,
-                role: if single {
-                    GatewayImageRole::Edited
-                } else if i == 0 {
-                    GatewayImageRole::Background
-                } else {
-                    GatewayImageRole::Foreground
-                },
+                has_alpha: i != 0,
+                opaque: i == 0,
                 order: i as u32,
             })
             .collect(),
@@ -35,16 +29,15 @@ fn result_envelope_preserves_base64_boundaries_hashes_and_layer_order() {
             .map(|i| (0..1023 + i).map(|j| (j + i) as u8).collect())
             .collect();
         let expected = response(planes.clone()).images.into_iter().map(|item| format!(
-            r#"{{"png":"{}","width":2048,"height":1536,"role":{},"order":{},"sha256":"{}","x":0,"y":0}}"#,
-            STANDARD.encode(&item.png), serde_json::to_string(&item.role).unwrap(),
+            r#"{{"png":"{}","width":2048,"height":1536,"hasAlpha":{},"opaque":{},"order":{},"sha256":"{}"}}"#,
+            STANDARD.encode(&item.png),item.has_alpha,item.opaque,
             item.order, crate::sha256_bytes(&item.png)
         )).collect::<Vec<_>>().join(",");
-        let kind = if count == 1 { "single" } else { "layers" };
         let actual = wire::success("test-id", response(planes)).unwrap();
         assert_eq!(
             actual,
             format!(
-                r#"{{"version":1,"requestId":"test-id","state":"succeeded","result":{{"model":"fixture-中文","kind":"{kind}","images":[{expected}]}}}}"#
+                r#"{{"version":1,"requestId":"test-id","state":"succeeded","result":{{"model":"fixture-中文","images":[{expected}]}}}}"#
             )
         );
     }

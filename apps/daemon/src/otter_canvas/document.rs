@@ -26,7 +26,23 @@ impl OtterCanvasDocument {
         updated_at: Option<String>,
     ) -> Self {
         let session_dir = source_path.parent().unwrap_or_else(|| Path::new("."));
-        let preview_roots = canonical_preview_roots(session_dir);
+        Self::from_serialized_root_with_roots(
+            source_path,
+            bytes,
+            root,
+            updated_at,
+            canonical_preview_roots(session_dir),
+        )
+    }
+
+    pub(super) fn from_serialized_root_with_roots(
+        source_path: &Path,
+        bytes: impl AsRef<[u8]>,
+        root: Value,
+        updated_at: Option<String>,
+        preview_roots: Vec<PathBuf>,
+    ) -> Self {
+        let session_dir = source_path.parent().unwrap_or_else(|| Path::new("."));
         let mut warnings = Vec::new();
         let mut preview_sources = HashMap::new();
         let mut preview_versions = Vec::new();

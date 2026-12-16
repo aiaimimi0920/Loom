@@ -193,10 +193,10 @@ export const testAiChannel = (
     ...(model ? { model } : {}),
   });
 
-/** Normalizes shorthand local/LAN/HTTPS gateway inputs while rejecting non-root paths like `/v1`. */
+/** Normalizes shorthand local/LAN/HTTPS gateway inputs, accepting optional `/v1` suffix and clean reverse-proxy subpaths. */
 export function normalizeGatewayOriginInput(raw: string): string | null {
   const text = raw.trim();
-  if (!text || text.length > 512) return null;
+  if (!text || text.length > 512 || /[\s\\@#?\0-\x1f\x7f]/.test(text)) return null;
   const barePort = text.startsWith(":") ? text.slice(1) : text;
   if (/^\d+$/.test(barePort)) {
     const port = Number(barePort);
@@ -204,29 +204,62 @@ export function normalizeGatewayOriginInput(raw: string): string | null {
   }
   let candidate = text;
   if (!candidate.includes("://")) {
-    if (/^localhost(?::\d+)?\/?$/i.test(candidate)) {
-      candidate = `http://127.0.0.1${candidate.slice("localhost".length).replace(/\/$/, "")}`;
-    } else if (/^(?:127\.|10\.|192\.168\.|172\.|\[::1\])/i.test(candidate)) {
-      candidate = `http://${candidate.replace(/\/$/, "")}`;
+    if (/^localhost(?::\d+)?(?:\/.*)?$/i.test(candidate)) {
+      candidate = `http://127.0.0.1${candidate.slice("localhost".length)}`;
+    } else if (
+      /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|\[(?:fd|fc|::1\b))/i.test(candidate)
+    ) {
+      candidate = `http://${candidate}`;
     } else {
-      candidate = `https://${candidate.replace(/\/$/, "")}`;
+      candidate = `https://${candidate}`;
     }
-  } else if (/^https?:\/\/localhost(?::\d+)?\/?$/i.test(candidate)) {
-    candidate = candidate.replace(/^(https?:\/\/)localhost/i, "$1127.0.0.1").replace(/\/$/, "");
+  } else if (/^https?:\/\/localhost(?::\d+)?(?:\/.*)?$/i.test(candidate)) {
+    candidate = candidate.replace(/^(https?:\/\/)localhost/i, "$1127.0.0.1");
+  }
+  const schemeSep = candidate.indexOf("://");
+  if (schemeSep <= 0) return null;
+  const afterScheme = candidate.slice(schemeSep + 3);
+  if (!afterScheme) return null;
+  const slashIdx = afterScheme.indexOf("/");
+  if (slashIdx >= 0) {
+    const trimmedTail = afterScheme.slice(slashIdx + 1).replace(/\/$/, "");
+    if (
+      afterScheme.slice(slashIdx).startsWith("//") ||
+      (trimmedTail.length > 0 &&
+        trimmedTail.split("/").some((seg) => !seg || seg === "." || seg === ".."))
+    ) {
+      return null;
+    }
   }
   try {
     const url = new URL(candidate);
     if (
-      !/^https?:\/\/[^/?#\\]+\/?$/i.test(candidate) ||
+      (url.protocol !== "http:" && url.protocol !== "https:") ||
       url.username ||
       url.password ||
       url.search ||
       url.hash ||
-      url.pathname !== "/"
+      /%2[ef]|%5c/i.test(url.pathname)
     ) {
       return null;
     }
-    return candidate.replace(/\/$/, "");
+    if (url.protocol === "http:") {
+      const host = url.hostname;
+      const localOrLan =
+        /^127(?:\.\d{1,3}){3}$/.test(host) ||
+        /^10(?:\.\d{1,3}){3}$/.test(host) ||
+        /^192\.168(?:\.\d{1,3}){2}$/.test(host) ||
+        /^172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}$/.test(host) ||
+        host === "[::1]" ||
+        /^\[f[cd][0-9a-f:]*\]$/i.test(host);
+      if (!localOrLan) return null;
+    }
+    const segs = url.pathname.replace(/\/$/, "").split("/").filter(Boolean);
+    if (segs.length > 0 && segs[segs.length - 1] === "v1") {
+      segs.pop();
+    }
+    const prefix = segs.length > 0 ? `/${segs.join("/")}` : "";
+    return `${url.protocol}//${url.host}${prefix}`;
   } catch {
     return null;
   }
@@ -319,7 +352,9 @@ export function displayModelName(file: string, recommendations: RecommendedModel
 export function shortGatewayHost(url?: string): string {
   if (!url) return "";
   try {
-    return new URL(url).host;
+    const parsed = new URL(url);
+    const suffix = parsed.pathname === "/" ? "" : parsed.pathname.replace(/\/$/, "");
+    return `${parsed.host}${suffix}`;
   } catch {
     return url;
   }

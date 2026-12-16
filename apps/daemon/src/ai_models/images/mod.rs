@@ -1,6 +1,7 @@
-//! Built-in, loopback-only Otter images. Neither a chat session nor installing an Art is a grant.
+//! Explicit loopback-only image access. Neither a chat session nor installing an Art is a grant.
 mod config;
 mod jobs;
+mod polish;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -15,9 +16,18 @@ use std::path::Path;
 use std::sync::{atomic::Ordering, Arc, Mutex};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-use wire::Operation;
 
 pub(crate) const SUBMIT: &str = "/v1/ai/images/submit";
+pub(crate) const POLISH: &str = "/v1/ai/images/polish";
+const MAX_POLISH_BODY: usize = 16 * 1024 * 1024 + 65536;
+
+pub(crate) fn upload_limit(method: &str, path: &str) -> Option<usize> {
+    match (method, path) {
+        ("POST", SUBMIT) => Some(MAX_BODY),
+        ("POST", POLISH) => Some(MAX_POLISH_BODY),
+        _ => None,
+    }
+}
 const POLL: &str = "/v1/ai/images/poll";
 const CANCEL: &str = "/v1/ai/images/cancel";
 const CAPS: &str = "/v1/ai/images/capabilities";
@@ -36,7 +46,7 @@ const TIMEOUT: Failure = (504, "image_timeout");
 pub(crate) fn device_route(method: &str, path: &str) -> bool {
     matches!(
         (method, path),
-        ("GET", CAPS) | ("POST", SUBMIT | POLL | CANCEL)
+        ("GET", CAPS) | ("POST", SUBMIT | POLISH | POLL | CANCEL)
     )
 }
 
@@ -44,6 +54,7 @@ pub(super) struct Service {
     boot: String,
     grant: Mutex<Checked<Grant>>,
     jobs: jobs::Jobs,
+    polishing: std::sync::atomic::AtomicBool,
 }
 
 impl Service {
@@ -52,6 +63,7 @@ impl Service {
             boot: Uuid::new_v4().to_string(),
             grant: Mutex::new(Grant::read(root)),
             jobs: Default::default(),
+            polishing: Default::default(),
         }
     }
 
@@ -121,11 +133,21 @@ impl Access {
     ) -> Checked<Self> {
         if let Some(id) = actor {
             let token = request.authorization_credential("Device").ok_or(DENIED)?;
+            let hash = crate::sha256_bytes(token.as_bytes());
             let guard = devices.lock().map_err(|_| UNAVAILABLE)?;
-            let caller = Caller::device(guard.devices.get(id).ok_or(DENIED)?)?;
+            let device = guard.devices.get(id).ok_or(DENIED)?;
+            let session = guard.sessions.get(&hash).ok_or(DENIED)?;
+            if session.device_id != id
+                || session.session_epoch != device.session_epoch
+                || session.expires_at_ms <= crate::unix_time_millis()
+                || session.revoked.load(Ordering::Acquire)
+            {
+                return Err(DENIED);
+            }
+            let caller = Caller::device(device)?;
             Ok(Self {
                 caller,
-                session_hash: Some(crate::sha256_bytes(token.as_bytes())),
+                session_hash: Some(hash),
             })
         } else if admin && request.authorization_credential("Bearer").is_some() {
             Ok(Self {
@@ -135,6 +157,31 @@ impl Access {
         } else {
             Err(DENIED)
         }
+    }
+
+    fn recheck(
+        &self,
+        gateway: &SharedAiGateway,
+        center: &ModelCenter,
+        devices: &SharedDeviceRegistryStore,
+        reviewed: bool,
+        config_id: &str,
+    ) -> Checked<(Snapshot, Channel)> {
+        if center.shutting_down.load(Ordering::Acquire) {
+            return Err(UNAVAILABLE);
+        }
+        self.review(devices, reviewed)?;
+        // Read the nonce and origin as one snapshot; never hold either lock during HTTP.
+        let locked = center.images.grant.lock().map_err(|_| UNAVAILABLE)?;
+        let grant = locked.as_ref().map_err(|_| UNAVAILABLE)?;
+        let endpoints = Snapshot::read(gateway, center, false)?;
+        if !grant.allows_upload(&self.caller)
+            || grant.reason(&endpoints).is_some()
+            || grant.id(&endpoints, &center.images.boot) != config_id
+        {
+            return Err(CHANGED);
+        }
+        Ok((endpoints, grant.channel))
     }
 
     fn review(&self, devices: &SharedDeviceRegistryStore, reviewed: bool) -> Checked<()> {
@@ -200,7 +247,7 @@ fn handle(
 ) -> Checked<Arc<String>> {
     let path = request.path.as_str();
     let method = request.method.as_str();
-    if request.body.len() > if path == SUBMIT { MAX_BODY } else { 64 * 1024 } {
+    if request.body.len() > upload_limit(method, path).unwrap_or(64 * 1024) {
         return Err((413, "image_input_too_large"));
     }
     let center = gateway.model_center().ok_or(UNAVAILABLE)?;
@@ -212,7 +259,10 @@ fn handle(
         if !admin {
             return Err(DENIED);
         }
-        if path == MODELS && method == "POST" {
+        if !matches!((method, path), ("POST", MODELS) | ("GET" | "PUT", CONFIG)) {
+            return Err(INVALID);
+        }
+        if path == MODELS {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
             struct Probe {
@@ -269,9 +319,21 @@ fn handle(
         return Err((403, reason));
     }
     let config_id = grant.id(&endpoints, &service.boot);
+    if path == POLISH {
+        return polish::execute(
+            &request.body,
+            &access,
+            &grant,
+            &config_id,
+            gateway,
+            center,
+            devices,
+        );
+    }
     if path == SUBMIT {
-        let input = wire::decode(&request.body, &grant, &config_id)?;
-        access.review(devices, input.reviewed)?;
+        let input = wire::decode(&request.body, &grant, &config_id, |reviewed| {
+            access.review(devices, reviewed)
+        })?;
         return service
             .jobs
             .submit(input, access, config_id, gateway, devices);

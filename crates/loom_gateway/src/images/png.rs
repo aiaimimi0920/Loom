@@ -1,10 +1,12 @@
-//! PNG trust boundary in both directions. Never forward the source container,
+//! Raster trust boundary in both directions. Never forward the source container,
 //! even when every pixel is opaque: it can carry previews and private metadata.
 
 use std::io::{Cursor, Write};
 
 use image::codecs::png::{PngDecoder, PngEncoder};
-use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, Limits};
+use image::{
+    DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Limits,
+};
 use sha2::{Digest, Sha256};
 
 use super::{MAX_PNG_BYTES, MIB};
@@ -14,6 +16,14 @@ const MAX_DECODED_BYTES: usize = 256 * MIB;
 const IEND: &[u8] = b"\0\0\0\0IEND\xaeB\x60\x82";
 
 type Check<T> = Result<T, &'static str>;
+
+fn limits() -> Limits {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(EDGE);
+    limits.max_image_height = Some(EDGE);
+    limits.max_alloc = Some(64 * MIB as u64);
+    limits
+}
 
 pub(super) struct Raster {
     pub png: Vec<u8>,
@@ -45,17 +55,45 @@ impl Budget {
             return Err("PNG size or trailer is invalid");
         }
         self.raw -= data.len();
-        let mut limits = Limits::default();
-        limits.max_image_width = Some(EDGE);
-        limits.max_image_height = Some(EDGE);
-        limits.max_alloc = Some(64 * MIB as u64);
-        let decoder = PngDecoder::with_limits(Cursor::new(data), limits)
+        let decoder = PngDecoder::with_limits(Cursor::new(data), limits())
             .map_err(|_| "invalid or oversized PNG")?;
         if decoder.is_apng().map_err(|_| "invalid PNG animation")?
             || decoder.color_type().bytes_per_pixel() > decoder.color_type().channel_count()
         {
             return Err("expected a static PNG with at most eight bits per channel");
         }
+        self.normalize_pixels(decoder, mask)
+    }
+
+    pub fn normalize_output(&mut self, data: &[u8], mime_type: Option<&str>) -> Check<Raster> {
+        if data.starts_with(b"\x89PNG\r\n\x1a\n") || mime_type == Some("image/png") {
+            return self.normalize(data, false);
+        }
+        if data.len() > self.raw.min(MAX_PNG_BYTES) {
+            return Err("image size exceeds the decoding budget");
+        }
+        self.raw -= data.len();
+        let format = match image::guess_format(data) {
+            Ok(ImageFormat::Jpeg) => ImageFormat::Jpeg,
+            Ok(ImageFormat::WebP) => {
+                // In extended WebP the VP8X flags byte advertises animation (bit 1).
+                if data.get(12..16) == Some(b"VP8X") && data.get(20).is_some_and(|b| b & 2 != 0) {
+                    return Err("animated WebP is not supported");
+                }
+                ImageFormat::WebP
+            }
+            _ => return Err("unsupported image format"),
+        };
+        // Only codecs compiled into this binary can produce a decoder.
+        let mut reader = ImageReader::with_format(Cursor::new(data), format);
+        reader.limits(limits());
+        let decoder = reader
+            .into_decoder()
+            .map_err(|_| "invalid, unsupported or oversized image")?;
+        self.normalize_pixels(decoder, false)
+    }
+
+    fn normalize_pixels(&mut self, decoder: impl ImageDecoder, mask: bool) -> Check<Raster> {
         let dimensions @ (width, height) = decoder.dimensions();
         let cost = width as usize * height as usize * 4;
         self.rgba = self
@@ -63,7 +101,7 @@ impl Budget {
             .checked_sub(cost)
             .ok_or("decoded image budget exceeded")?;
         let mut pixels = DynamicImage::from_decoder(decoder)
-            .map_err(|_| "invalid PNG pixels")?
+            .map_err(|_| "invalid image pixels")?
             .into_rgba8();
         let (mut has_clear, mut visible, mut opaque) = (false, false, true);
         for pixel in pixels.pixels_mut() {

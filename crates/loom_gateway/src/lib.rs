@@ -15,8 +15,8 @@ use serde_json::{json, Value};
 use thiserror::Error;
 
 pub use images::{
-    GatewayImageCapabilities, GatewayImageOperation, GatewayImageOutput, GatewayImageRequest,
-    GatewayImageResponse, GatewayImageRole,
+    GatewayImageCapabilities, GatewayImageOutput, GatewayImageRequest, GatewayImageResponse,
+    GatewayPolishRequest, GatewayPolishResponse,
 };
 pub use origin::{classify_gateway_origin, configure_runtime_proxy, GatewayOriginKind};
 use origin::{parse_validated_origin, runtime_proxy_store, RuntimeProxy};
@@ -85,10 +85,10 @@ impl GatewayClientConfig {
     /// Create a client configuration restricted to an IP loopback origin.
     pub fn new_loopback(base_url: impl Into<String>) -> GatewayResult<Self> {
         let raw = base_url.into();
-        let (_, kind) = parse_validated_origin(&raw)?;
-        if kind != GatewayOriginKind::Loopback {
+        let (url, kind) = parse_validated_origin(&raw)?;
+        if kind != GatewayOriginKind::Loopback || url.path() != "/" {
             return Err(GatewayError::InvalidBaseUrl(
-                "base URL host must be an IP loopback address".to_owned(),
+                "base URL must be an IP loopback root".to_owned(),
             ));
         }
         Ok(Self::new(raw))
@@ -165,6 +165,7 @@ pub struct GatewayClient {
     http: Client,
     chat_url: Url,
     models_url: Url,
+    image_edits_url: Url,
     origin_kind: GatewayOriginKind,
     auth_token: Option<String>,
 }
@@ -173,10 +174,12 @@ impl GatewayClient {
     /// Build a validated client from an origin URL.
     pub fn new(config: GatewayClientConfig) -> GatewayResult<Self> {
         let (base_url, origin_kind) = parse_validated_origin(&config.base_url)?;
-        let mut chat_url = base_url.clone();
-        chat_url.set_path("/v1/chat/completions");
-        let mut models_url = base_url;
-        models_url.set_path("/v1/models");
+        let prefix = base_url.path().trim_end_matches('/');
+        let endpoint = |route: &str| {
+            let mut url = base_url.clone();
+            url.set_path(&format!("{prefix}/v1/{route}"));
+            url
+        };
 
         // Loopback and private LAN traffic must bypass system/custom Internet proxies.
         let bypass_proxy = config.disable_proxy
@@ -203,8 +206,9 @@ impl GatewayClient {
         let http = builder.build()?;
         Ok(Self {
             http,
-            chat_url,
-            models_url,
+            chat_url: endpoint("chat/completions"),
+            models_url: endpoint("models"),
+            image_edits_url: endpoint("images/edits"),
             origin_kind,
             auth_token: config.auth_token,
         })

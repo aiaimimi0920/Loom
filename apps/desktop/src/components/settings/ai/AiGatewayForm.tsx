@@ -1,482 +1,278 @@
-import { Badge, Button, Input } from "@neuro/ui";
+import { Badge, Button, Input, MultiSelect, Notice, Select } from "@neuro/ui";
 import { useEffect, useMemo, useState } from "react";
 import { useUiText } from "../../../i18n/index.ts";
+import type { ImageChannel } from "../../../services/loomApi/aiImages";
 import {
-  type AiModelInventory,
-  type AiSettings,
-  type AiStatus,
-  fetchGatewayRemoteModels,
-  normalizeGatewayOriginInput,
-  type RouteTarget,
-  saveAiGateway,
-  saveSecondaryGateway,
-  shortGatewayHost,
-  syncSecondaryGatewayModels,
+  type AiModelInventory, type AiSettings, type AiStatus, type RouteTarget,
+  fetchGatewayRemoteModels, normalizeGatewayOriginInput, saveAiGateway, saveSecondaryGateway,
+  shortGatewayHost, syncSecondaryGatewayModels,
 } from "../../../services/loomApi/aiModels";
 import { pushAppToast } from "../../feedback/AppFeedback";
+import { AiGatewayModelList } from "./AiGatewayModelList";
 import type { RunAiAction } from "./AiModelSettingsPanel";
+import type { useGatewayImageGrant } from "./useGatewayImageGrant";
+import "./aiGateway.css";
 
-type ChannelSlot = "gateway1" | "gateway2";
-
-export function AiGatewayForm({
-  baseUrl,
-  slot,
-  setSlot,
-  gateway1,
-  inventory,
-  disabled,
-  run,
-  saveSettings,
-  setInventory,
-  testChannel,
-}: {
+interface Props {
   baseUrl: string;
-  slot: ChannelSlot;
-  setSlot: (channel: ChannelSlot) => void;
+  slot: ImageChannel;
+  setSlot: (channel: ImageChannel) => void;
   gateway1: AiStatus;
   inventory: AiModelInventory;
+  image: ReturnType<typeof useGatewayImageGrant>;
   disabled: boolean;
   run: RunAiAction;
   saveSettings: (settings: AiSettings) => Promise<void>;
   setInventory: (next: AiModelInventory) => void;
   testChannel: (channel: RouteTarget, model?: string) => Promise<void>;
-}) {
+}
+
+export function AiGatewayForm({
+  baseUrl, slot, setSlot, gateway1, inventory, image, disabled: busy, run, saveSettings, setInventory, testChannel,
+}: Props) {
   const { t, tf } = useUiText();
-
-  const gateway2: AiStatus = inventory.secondaryGateway ?? {
-    configured: false,
-    has_token: false,
-  };
-  const activeStatus = slot === "gateway1" ? gateway1 : gateway2;
-
-  const [origin, setOrigin] = useState(activeStatus.base_url ?? "");
-  const [model, setModel] = useState(activeStatus.model ?? "");
+  const gateway2: AiStatus = inventory.secondaryGateway ?? { configured: false, has_token: false };
+  const channels = { gateway1, gateway2 };
+  const active = channels[slot];
+  const [origin, setOrigin] = useState(active.base_url ?? "");
+  const [model, setModel] = useState(active.model ?? "");
   const [token, setToken] = useState("");
-  const [newModel, setNewModel] = useState("");
-  const [modelFilter, setModelFilter] = useState("");
-
   useEffect(() => {
-    setOrigin(activeStatus.base_url ?? "");
-    setModel(activeStatus.model ?? "");
+    setOrigin(active.base_url ?? "");
+    setModel(active.model ?? "");
     setToken("");
-    setNewModel("");
-    setModelFilter("");
-  }, [slot, activeStatus.base_url, activeStatus.model]);
+  }, [slot, active.base_url, active.model]);
 
-  const normalizedOrigin = normalizeGatewayOriginInput(origin);
-  const valid = normalizedOrigin !== null;
+  const normalized = normalizeGatewayOriginInput(origin);
+  const disabled = busy || image.loading;
+  const { config, draft, validPolish, owns, synchronize } = image;
+  const otherSlot = slot === "gateway1" ? "gateway2" : "gateway1";
+  const otherOwns = config?.granted && config.channel === otherSlot;
+  const devices = config?.devices ?? [];
+  const stored = slot === "gateway1" ? inventory.settings.gatewayModels : inventory.settings.secondaryGatewayModels;
+  const registered = useMemo(() => [...new Set([active.model, ...(stored ?? [])]
+    .map((id) => id?.trim() ?? "").filter(Boolean))], [active.model, stored]);
+  const saveList = (list: string[]) => saveSettings({
+    ...inventory.settings,
+    [slot === "gateway1" ? "gatewayModels" : "secondaryGatewayModels"]: list,
+  });
 
-  const storedModels =
-    slot === "gateway1"
-      ? (inventory.settings.gatewayModels ?? [])
-      : (inventory.settings.secondaryGatewayModels ?? []);
-
-  const registeredModels = useMemo(() => {
-    const set = new Set<string>();
-    if (activeStatus.model?.trim()) set.add(activeStatus.model.trim());
-    for (const entry of storedModels) {
-      if (entry.trim()) set.add(entry.trim());
+  async function writeChannel(nextModel: string, clearKey = false, fetched?: string[]) {
+    if (!normalized) return;
+    let chosen = nextModel.trim();
+    const authToken = clearKey ? undefined : token.trim() || undefined;
+    // Primary supports an optional default. Discovery is best effort only for an empty default.
+    if (slot === "gateway1" && !chosen && !clearKey && fetched === undefined) {
+      const discovered = await fetchGatewayRemoteModels(baseUrl, { gatewayOrigin: normalized, authToken }).catch(() => []);
+      chosen = discovered[0] ?? "";
     }
-    return [...set];
-  }, [activeStatus.model, storedModels]);
-
-  const filteredModels = useMemo(() => {
-    const query = modelFilter.trim().toLowerCase();
-    const matched = query
-      ? registeredModels.filter((item) => item.toLowerCase().includes(query))
-      : registeredModels;
-    return matched.slice(0, 200);
-  }, [modelFilter, registeredModels]);
-
-  const saveModelList = (list: string[]) =>
-    saveSettings(
-      slot === "gateway1"
-        ? { ...inventory.settings, gatewayModels: list }
-        : { ...inventory.settings, secondaryGatewayModels: list },
-    );
-
-  const persistChannel = (nextDefault: string, clearKey = false) =>
-    run(async () => {
-      if (!normalizedOrigin) return;
-      const trimmedModel = nextDefault.trim();
-      if (slot === "gateway1") {
-        let chosenModel = trimmedModel;
-        let discovered: string[] = [];
-        if (!chosenModel) {
-          discovered = await fetchGatewayRemoteModels(baseUrl, {
-            gatewayOrigin: normalizedOrigin,
-            authToken: token.trim() || undefined,
-          }).catch(() => []);
-          chosenModel = discovered[0] ?? "";
-        }
-        await saveAiGateway(baseUrl, {
-          enabled: true,
-          baseUrl: normalizedOrigin,
-          ...(chosenModel ? { defaultModel: chosenModel } : {}),
-          ...(token.trim() && !clearKey ? { authToken: token.trim() } : {}),
-          ...(clearKey ? { clearAuthToken: true } : {}),
-          timeoutSeconds: activeStatus.timeout_seconds,
-        });
-        const merged = [
-          ...new Set([
-            ...storedModels,
-            ...(chosenModel ? [chosenModel] : []),
-            ...discovered,
-          ]),
-        ].slice(0, 1024);
-        if (merged.length !== storedModels.length) {
-          await saveModelList(merged);
-        }
-        if (chosenModel) setModel(chosenModel);
-      } else {
-        const updated = await saveSecondaryGateway(baseUrl, {
-          enabled: true,
-          baseUrl: normalizedOrigin,
-          ...(trimmedModel ? { defaultModel: trimmedModel } : {}),
-          ...(token.trim() && !clearKey ? { authToken: token.trim() } : {}),
-          ...(clearKey ? { clearAuthToken: true } : {}),
-          timeoutSeconds: activeStatus.timeout_seconds,
-        });
-        setInventory(updated);
+    const update = {
+      enabled: true, baseUrl: normalized, defaultModel: chosen || undefined, authToken,
+      clearAuthToken: clearKey || undefined, timeoutSeconds: active.timeout_seconds,
+    };
+    if (slot === "gateway1") {
+      await saveAiGateway(baseUrl, update);
+      const models = fetched !== undefined ? [...fetched, chosen, draft.model] : [...(stored ?? []), chosen];
+      const merged = [...new Set(models.filter(Boolean))].slice(0, 1024);
+      if (merged.length !== (stored?.length ?? 0) || merged.some((id, idx) => id !== stored?.[idx])) {
+        await saveList(merged);
       }
-      setOrigin(normalizedOrigin);
-      setToken("");
-    }, t(clearKey ? "settings.ai.keyCleared" : "settings.ai.saved"));
+    } else {
+      // The secondary writer persists its discovered/default models along with the channel.
+      setInventory(await saveSecondaryGateway(baseUrl, update));
+    }
+    setOrigin(normalized);
+    setToken("");
+    if (chosen) setModel(chosen);
+  }
 
-  const handleSyncRemoteModels = () =>
-    run(async () => {
-      if (!normalizedOrigin) return;
-      if (slot === "gateway1") {
-        const remote = await fetchGatewayRemoteModels(baseUrl, {
-          gatewayOrigin: normalizedOrigin,
-          authToken: token.trim() || undefined,
-        });
-        const merged = [...new Set([...registeredModels, ...remote])].slice(0, 1024);
-        const chosenDefault = model.trim() || remote[0] || merged[0] || "";
-        await saveAiGateway(baseUrl, {
-          enabled: true,
-          baseUrl: normalizedOrigin,
-          ...(chosenDefault ? { defaultModel: chosenDefault } : {}),
-          ...(token.trim() ? { authToken: token.trim() } : {}),
-          timeoutSeconds: activeStatus.timeout_seconds,
-        });
-        await saveModelList(merged);
-        setOrigin(normalizedOrigin);
-        if (chosenDefault) setModel(chosenDefault);
-        setToken("");
-        pushAppToast({
-          level: "info",
-          text: tf("settings.ai.syncedCount", { count: remote.length }),
-        });
-      } else {
-        const res = await syncSecondaryGatewayModels(baseUrl, {
-          baseUrl: normalizedOrigin,
-          ...(token.trim() ? { authToken: token.trim() } : {}),
-        });
-        setInventory(res.inventory);
-        setOrigin(normalizedOrigin);
-        setToken("");
-        pushAppToast({
-          level: "info",
-          text: tf("settings.ai.syncedCount", { count: res.models.length }),
-        });
-      }
-    });
-
-  const handleClearSecondary = () =>
-    run(async () => {
-      const updated = await saveSecondaryGateway(baseUrl, {
-        enabled: false,
-        baseUrl: "",
-        clearAuthToken: true,
-      });
-      setInventory(updated);
-      setOrigin("");
-      setModel("");
-      setToken("");
-    }, t("settings.ai.channelCleared"));
-
-  const handleAddModel = () => {
-    const candidate = newModel.trim();
-    if (!candidate) return;
-    const nextList = [...new Set([...registeredModels, candidate])].slice(0, 1024);
-    setNewModel("");
+  const persistChannel = (imageModel: string) => {
+    if (disabled || !normalized || !validPolish) return;
     void run(async () => {
-      await saveModelList(nextList);
-      if (!activeStatus.model && normalizedOrigin) {
-        setModel(candidate);
-        const payload = {
-          enabled: true,
-          baseUrl: normalizedOrigin,
-          defaultModel: candidate,
-          timeoutSeconds: activeStatus.timeout_seconds,
-        };
-        if (slot === "gateway1") {
-          await saveAiGateway(baseUrl, payload);
-        } else {
-          setInventory(await saveSecondaryGateway(baseUrl, payload));
-        }
+      await writeChannel(model);
+      if (imageModel || owns || config?.origins[slot] !== normalized) {
+        await synchronize("save", normalized, imageModel);
       }
     }, t("settings.ai.saved"));
   };
 
-  const handleRemoveModel = (target: string) => {
-    const remaining = registeredModels.filter((item) => item !== target);
-    void run(async () => {
-      await saveModelList(remaining);
-      if (activeStatus.model === target && activeStatus.configured && activeStatus.base_url) {
-        const fallback = remaining[0] ?? "";
-        setModel(fallback);
-        const saveFn = slot === "gateway1" ? saveAiGateway : saveSecondaryGateway;
-        await saveFn(baseUrl, {
-          enabled: true,
-          baseUrl: activeStatus.base_url,
-          ...(fallback ? { defaultModel: fallback } : {}),
-          timeoutSeconds: activeStatus.timeout_seconds,
-        });
-      }
-    });
-  };
+  const fetchModels = () => run(async () => {
+    if (!normalized) return;
+    const authToken = token.trim() || undefined;
+    let count: number;
+    if (slot === "gateway1") {
+      const remote = await fetchGatewayRemoteModels(baseUrl, { gatewayOrigin: normalized, authToken });
+      await writeChannel(model.trim() || remote[0] || registered[0] || "", false, remote);
+      count = remote.length;
+    } else {
+      const result = await syncSecondaryGatewayModels(baseUrl, { baseUrl: normalized, authToken });
+      setInventory(result.inventory);
+      setOrigin(normalized);
+      setToken("");
+      count = result.models.length;
+    }
+    await synchronize("refresh");
+    pushAppToast({ level: "info", text: tf("settings.ai.syncedCount", { count }) });
+  });
 
-  const channelSummary = (st: AiStatus) =>
-    st.configured && st.base_url
-      ? shortGatewayHost(st.base_url)
-      : t("settings.ai.channelUnconfigured");
+  const clearSecondary = () => run(async () => {
+    setInventory(await saveSecondaryGateway(baseUrl, { enabled: false, baseUrl: "", clearAuthToken: true }));
+    setOrigin("");
+    setModel("");
+    setToken("");
+    image.selectModel("");
+    await synchronize("revoke");
+  }, t("settings.ai.channelCleared"));
+
+  const addModel = (item: string) => run(async () => {
+    await saveList([...registered, item]);
+    if (!active.model && normalized) {
+      const update = { enabled: true, baseUrl: normalized, defaultModel: item, timeoutSeconds: active.timeout_seconds };
+      if (slot === "gateway1") await saveAiGateway(baseUrl, update);
+      else setInventory(await saveSecondaryGateway(baseUrl, update));
+      await synchronize("refresh");
+    }
+  }, t("settings.ai.saved"));
+
+  const removeModel = (item: string) => run(async () => {
+    const remaining = registered.filter((id) => id !== item);
+    await saveList(remaining);
+    if (item === active.model && active.configured && active.base_url) {
+      const update = { enabled: true, baseUrl: active.base_url, defaultModel: remaining[0], timeoutSeconds: active.timeout_seconds };
+      if (slot === "gateway1") await saveAiGateway(baseUrl, update);
+      else setInventory(await saveSecondaryGateway(baseUrl, update));
+    }
+    if (draft.model === item) image.selectModel("");
+    if (owns && config?.model === item) await synchronize("revoke");
+  });
 
   return (
     <div className="ai-gateway-panel">
-      <div className="ai-channel-bar" role="group" aria-label={t("settings.ai.tabGateway")}>
-        <div className="ai-channel-bar__pills">
-          <Button
-            compact
-            variant={slot === "gateway1" ? "secondary" : "quiet"}
-            className="ai-channel-pill"
-            data-active={slot === "gateway1"}
-            onClick={() => setSlot("gateway1")}
-          >
-            <span
-              className="ai-status-dot"
-              data-state={gateway1.configured ? "running" : "stopped"}
-              aria-hidden="true"
-            />
-            <span>{t("settings.ai.channel1Title")}</span>
-            <small>{channelSummary(gateway1)}</small>
-          </Button>
-          <Button
-            compact
-            variant={slot === "gateway2" ? "secondary" : "quiet"}
-            className="ai-channel-pill"
-            data-active={slot === "gateway2"}
-            onClick={() => setSlot("gateway2")}
-          >
-            <span
-              className="ai-status-dot"
-              data-state={gateway2.configured ? "running" : "stopped"}
-              aria-hidden="true"
-            />
-            <span>{t("settings.ai.channel2Title")}</span>
-            <small>{channelSummary(gateway2)}</small>
-          </Button>
-        </div>
-        {slot === "gateway2" && (gateway2.configured || gateway2.has_token) ? (
-          <Button
-            compact
-            variant="quiet"
-            className="ai-danger-quiet"
-            disabled={disabled}
-            onClick={() => void handleClearSecondary()}
-          >
-            {t("settings.ai.disableChannel")}
-          </Button>
-        ) : null}
-      </div>
-
-      <form
-        className="ai-gateway-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!valid || disabled) return;
-          void persistChannel(model, false);
-        }}
-      >
-        <div className="settings-network-row">
-          <div className="settings-network-row__label">
-            <strong>{t("settings.ai.gatewayOrigin")}</strong>
-            <span>{t("settings.ai.originHint")}</span>
+      <form className="ai-gateway-form" onSubmit={(event) => {
+        event.preventDefault();
+        persistChannel(draft.model);
+      }}>
+        <div className="ai-channel-bar" role="group" aria-label={t("settings.ai.tabGateway")}>
+          <div className="ai-channel-bar__pills">
+            {(["gateway1", "gateway2"] as const).map((channel) => {
+              const status = channels[channel];
+              const selected = channel === slot;
+              return (
+                <Button key={channel} compact type="button" className="ai-channel-pill"
+                  variant={selected ? "secondary" : "quiet"} data-channel={channel} data-active={selected}
+                  aria-pressed={selected} disabled={disabled} onClick={() => setSlot(channel)}>
+                  <span className="ai-status-dot" data-state={status.configured ? "running" : "stopped"} aria-hidden="true" />
+                  <span>{t(`settings.ai.target.${channel}`)}</span>
+                  <small>{status.configured && status.base_url ? shortGatewayHost(status.base_url)
+                    : t("settings.ai.channelUnconfigured")}</small>
+                  {(selected ? draft.model : otherOwns) ? <Badge tone="info">{t("settings.images.badge")}</Badge> : null}
+                </Button>
+              );
+            })}
           </div>
-          <Input
-            className="settings-network-row__control"
-            aria-label={t("settings.ai.gatewayOrigin")}
-            value={origin}
-            required
-            maxLength={512}
-            placeholder="http://127.0.0.1:4200 / https://api.openai.com"
-            aria-invalid={Boolean(origin.trim() && !valid)}
-            onChange={(event) => setOrigin(event.currentTarget.value)}
-          />
-        </div>
-
-        <div className="settings-network-row">
-          <div className="settings-network-row__label">
-            <strong>{t("settings.ai.apiKey")}</strong>
-            <span>{t("settings.images.bearerHint")}</span>
-          </div>
-          <div className="ai-inline-field-actions">
-            <Input
-              className="ai-gateway-input"
-              aria-label={t("settings.ai.apiKey")}
-              type="password"
-              autoComplete="new-password"
-              value={token}
-              maxLength={4096}
-              placeholder={t(activeStatus.has_token ? "settings.ai.keySaved" : "settings.ai.optional")}
-              onChange={(event) => setToken(event.currentTarget.value)}
-            />
-            {activeStatus.has_token ? (
-              <Button
-                compact
-                variant="quiet"
-                type="button"
-                className="ai-danger-quiet"
-                disabled={disabled || !valid}
-                onClick={() => void persistChannel(model, true)}
-              >
-                {t("settings.ai.keyClear")}
-              </Button>
+          <div className="ai-channel-bar__actions">
+            {slot === "gateway2" && (gateway2.configured || gateway2.has_token) ? (
+              <Button compact type="button" variant="quiet" className="ai-danger-quiet" disabled={disabled}
+                onClick={clearSecondary}>{t("settings.ai.disableChannel")}</Button>
             ) : null}
-          </div>
-        </div>
-
-        <div className="settings-network-row">
-          <div className="settings-network-row__label">
-            <strong>{t("settings.ai.modelName")}</strong>
-          </div>
-          <div className="ai-inline-field-actions">
-            <Input
-              className="ai-gateway-input"
-              aria-label={t("settings.ai.modelName")}
-              value={model}
-              maxLength={256}
-              placeholder={t("settings.ai.modelOptionalPlaceholder")}
-              onChange={(event) => setModel(event.currentTarget.value)}
-            />
-            <Button compact variant="primary" type="submit" disabled={disabled || !valid}>
+            <Button compact type="button" variant="secondary" disabled={disabled || !normalized}
+              onClick={fetchModels}>{t("settings.ai.syncGatewayModels")}</Button>
+            <Button compact type="button" variant="quiet" disabled={disabled || !active.configured || !active.model}
+              onClick={() => testChannel(slot)}>{t("settings.ai.test")}</Button>
+            <Button compact type="submit" variant="primary" disabled={disabled || !normalized || !validPolish}>
               {t("settings.ai.save")}
             </Button>
-            <Button
-              compact
-              variant="quiet"
-              type="button"
-              disabled={disabled || !valid}
-              onClick={() => void handleSyncRemoteModels()}
-            >
-              {t("settings.ai.syncGatewayModels")}
-            </Button>
-            <Button
-              compact
-              variant="quiet"
-              type="button"
-              disabled={disabled || !activeStatus.configured || !activeStatus.model}
-              onClick={() => void testChannel(slot)}
-            >
-              {t("settings.ai.test")}
-            </Button>
           </div>
         </div>
-      </form>
-
-      <div className="ai-section">
-        <div className="ai-catalog__header">
-          <h4>
-            {t("settings.ai.gatewayModelsTitle")} ({registeredModels.length})
-          </h4>
+        {image.error ? (
+          <Notice role="alert" tone="danger">
+            {t(image.error)}
+            {!config ? <Button compact type="button" variant="quiet" disabled={disabled}
+              onClick={image.reload}>{t("settings.images.reload")}</Button> : null}
+          </Notice>
+        )
+          : owns && config?.reason ? <Notice tone="warning">{t(`settings.images.${config.reason}`)}</Notice> : null}
+        <div className="settings-network-row">
+          <strong>{t("settings.ai.gatewayOrigin")}</strong>
+          <Input aria-label={t("settings.ai.gatewayOrigin")} value={origin} required maxLength={512}
+            placeholder="http://127.0.0.1:4200 / https://..." disabled={disabled}
+            aria-invalid={Boolean(origin.trim() && !normalized)} onChange={(event) => setOrigin(event.currentTarget.value)} />
+        </div>
+        <div className="settings-network-row">
+          <strong>{t("settings.ai.apiKey")}</strong>
           <div className="ai-inline-field-actions">
-            {registeredModels.length > 8 ? (
-              <Input
-                className="ai-catalog__search"
-                value={modelFilter}
-                maxLength={128}
-                placeholder={t("settings.ai.searchPlaceholder")}
-                aria-label={t("settings.ai.searchPlaceholder")}
-                onChange={(event) => setModelFilter(event.currentTarget.value)}
-              />
+            <Input aria-label={t("settings.ai.apiKey")} type="password" autoComplete="new-password" value={token}
+              disabled={disabled} maxLength={4096} placeholder={t(active.has_token ? "settings.ai.keySaved" : "settings.ai.optional")}
+              onChange={(event) => setToken(event.currentTarget.value)} />
+            {active.has_token ? (
+              <Button compact type="button" variant="quiet" className="ai-danger-quiet" disabled={disabled || !normalized}
+                onClick={() => run(async () => {
+                  await writeChannel(model, true);
+                  await synchronize("refresh");
+                }, t("settings.ai.keyCleared"))}>{t("settings.ai.keyClear")}</Button>
             ) : null}
-            <Input
-              className="ai-catalog__search"
-              value={newModel}
-              maxLength={256}
-              placeholder={t("settings.ai.addModelPlaceholder")}
-              aria-label={t("settings.ai.addModelPlaceholder")}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  handleAddModel();
-                }
-              }}
-              onChange={(event) => setNewModel(event.currentTarget.value)}
-            />
-            <Button compact disabled={disabled || !newModel.trim()} onClick={handleAddModel}>
-              {t("settings.ai.addModelAction")}
-            </Button>
           </div>
         </div>
-
-        {registeredModels.length > 0 ? (
-          filteredModels.length > 0 ? (
-            <div className="ai-installed-list ai-installed-list--scroll">
-              {filteredModels.map((item) => {
-              const isDefault = activeStatus.model === item;
-              return (
-                <div className="ai-installed-row" key={item} data-default={isDefault}>
-                  <div className="ai-installed-row__main">
-                    <strong>{item}</strong>
-                    {isDefault ? <Badge tone="success">{t("settings.ai.defaultBadge")}</Badge> : null}
-                  </div>
-                  <div className="ai-installed-row__actions">
-                    {!isDefault && activeStatus.configured ? (
-                      <Button
-                        compact
-                        variant="quiet"
-                        disabled={disabled || !valid}
-                        onClick={() => {
-                          setModel(item);
-                          void persistChannel(item, false);
-                        }}
-                      >
-                        {t("settings.ai.setDefault")}
-                      </Button>
-                    ) : null}
-                    {activeStatus.configured ? (
-                      <Button
-                        compact
-                        variant="quiet"
-                        disabled={disabled}
-                        onClick={() => void testChannel(slot, item)}
-                      >
-                        {t("settings.ai.test")}
-                      </Button>
-                    ) : null}
-                    <Button
-                      compact
-                      variant="quiet"
-                      className="ai-danger-quiet"
-                      disabled={disabled || (isDefault && registeredModels.length === 1)}
-                      onClick={() => handleRemoveModel(item)}
-                    >
-                      {t("settings.ai.removeAction")}
-                    </Button>
-                  </div>
-                </div>
-              );
-              })}
+        <div className="settings-network-row">
+          <strong>{t("settings.ai.modelName")}</strong>
+          <Input aria-label={t("settings.ai.modelName")} value={model} maxLength={256} disabled={disabled}
+            placeholder={t("settings.ai.modelOptionalPlaceholder")} onChange={(event) => setModel(event.currentTarget.value)} />
+        </div>
+        <div className="settings-network-row">
+          <div className="settings-network-row__label">
+            <strong>{t("settings.images.model")}</strong>
+            {otherOwns ? <small className="ai-muted-note">{tf("settings.images.activeOnOtherSlot", {
+              channel: t(`settings.ai.target.${otherSlot}`),
+            })}</small> : null}
+          </div>
+          <div className="ai-inline-field-actions">
+            <Select aria-label={t("settings.images.model")} disabled={disabled || !config} value={draft.model}
+              onChange={(event) => image.selectModel(event.currentTarget.value)}>
+              <option value="">{t(registered.length ? "settings.images.disabledSelectToEnable"
+                : "settings.images.disabledFetchFirst")}</option>
+              {[...new Set([draft.model, ...registered])].filter(Boolean).map((id) => <option key={id} value={id}>{id}</option>)}
+            </Select>
+            {draft.model || owns ? (
+              <Button compact type="button" variant="quiet" className="ai-danger-quiet" disabled={disabled}
+                onClick={() => {
+                  image.selectModel("");
+                  if (owns) void run(() => synchronize("revoke"));
+                }}>{t("settings.images.disableAction")}</Button>
+            ) : null}
+          </div>
+        </div>
+        {draft.model ? (
+          <div className="settings-network-row">
+            <strong>{t("settings.images.polishModel")}</strong>
+            <div>
+              <Input aria-label={t("settings.images.polishModel")} value={draft.polishModel} maxLength={256}
+                disabled={disabled} placeholder={t("settings.images.polishPlaceholder")} aria-invalid={!validPolish}
+                onChange={(event) => image.setPolish(event.currentTarget.value)} />
+              {!validPolish ? <small className="n-field-error">{t("settings.images.invalidPolishModel")}</small> : null}
             </div>
-          ) : (
-            <p className="ai-section__empty-inline">{t("settings.ai.noCatalogMatch")}</p>
-          )
-        ) : (
-          <p className="ai-section__empty-inline">{t("settings.ai.gatewayModelsEmpty")}</p>
-        )}
-      </div>
+          </div>
+        ) : null}
+        {draft.model && devices.length ? (
+          <div className="settings-network-row">
+            <MultiSelect compact label={t("settings.images.devices")} values={image.devicesFor(normalized)}
+              disabled={disabled || !normalized} formatSummary={(count) => tf("settings.images.deviceCount", { count })}
+              options={devices.map(({ name, deviceId }) => ({ value: deviceId, label: name ? `${name} · ${deviceId}` : deviceId }))}
+              onValuesChange={(ids) => { if (normalized) image.selectDevices(normalized, ids); }} />
+          </div>
+        ) : null}
+      </form>
+      <AiGatewayModelList key={slot} models={registered} defaultModel={active.model} imageModel={draft.model}
+        configured={active.configured} disabled={disabled} canSetImage={Boolean(config && validPolish)}
+        canSetDefault={Boolean(normalized)} onAdd={addModel} onDelete={removeModel}
+        onTest={(item) => testChannel(slot, item)}
+        onDefault={(item) => run(async () => {
+          await writeChannel(item);
+          await synchronize("refresh");
+        }, t("settings.ai.saved"))}
+        onImage={(item) => {
+          image.selectModel(item);
+          persistChannel(item);
+        }} />
     </div>
   );
 }

@@ -427,7 +427,6 @@ export function LocalModelsForm({
               onChange={(event) => setCustomSha(event.currentTarget.value)}
             />
           </Field>
-          <small className="ai-muted-note">{t("settings.ai.shaHint")}</small>
           <footer className="n-dialog-actions capability-settings-dialog__footer">
             <span />
             <div className="capability-settings-dialog__actions-right">

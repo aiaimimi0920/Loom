@@ -61,7 +61,7 @@ LEAF_CRATE_CLAUSES = {
     "apps/plugin-cli/": ["package(loom-plugin-cli)", "package(loom_tool_registry)"],
     "crates/loom_durable/": ["package(loom_durable)", "package(loom-daemon) & test(/run|durable/)"],
     "crates/loom_embedded_ui/": ["package(loom_embedded_ui)", "package(loom-daemon) & test(/management_ui/)"],
-    "crates/loom_gateway/": ["package(loom_gateway)", "package(loom-daemon) & test(/ai_gateway|gateway/)"],
+    "crates/loom_gateway/": ["package(loom_gateway)", "package(loom-daemon) & test(/ai_gateway|gateway|ai_models::images/)"],
     "crates/loom_local_data/": ["package(loom_local_data)", "package(loom-daemon) & test(/connection_profile|local_data/)"],
     "crates/loom_configuration/": ["package(loom_configuration)", "package(loom-daemon) & test(/companion|configuration/)"],
     "crates/loom_mcp/": ["package(loom_mcp)", "package(loom_tool_registry)", "package(loom-daemon) & test(/mcp/)"],
@@ -160,7 +160,7 @@ DAEMON_DOMAIN_PATTERNS = (
             "apps/daemon/src/ai_gateway",
             "apps/daemon/src/runtime/ai_gateway_",
         ),
-        "ai_gateway|gateway",
+        "ai_gateway|gateway|ai_models::images",
     ),
     (
         (

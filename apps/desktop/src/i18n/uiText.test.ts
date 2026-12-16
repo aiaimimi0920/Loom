@@ -65,19 +65,30 @@ test("bundled interface catalogs are complete and valid", () => {
   assert.equal(uiTextFor("zh-Hans", "common.save"), "\u4fdd\u5b58");
 });
 
-test("settings search finds Otter privacy and image permissions in either locale", () => {
+test("settings search finds pin gestures and image permissions in either locale", () => {
   const find = (id: string, query: string) => {
     const entry = SETTINGS_SEARCH_CATALOG.find((item) => item.id === id);
     assert.ok(entry && matchesSettingsEntry(entry, query.toLocaleLowerCase()), id + ": " + query);
   };
   for (const lang of DISPLAY_LANGUAGES) {
-    for (const term of uiTextFor(lang, "settings.pinInteraction.redactionSearch").split(" ")) {
-      find("otter-force-redaction", term);
-    }
+    find("otter-pin-interaction", uiTextFor(lang, "settings.pinInteraction.action"));
     find("loom-ai-images", uiTextFor(lang, "settings.images.tab"));
     find("loom-ai-images", uiTextFor(lang, "settings.images.access"));
   }
-  for (const term of ["AI", "MCP", "privacy", "redaction"]) find("otter-force-redaction", term);
+  find("otter-pin-interaction", "double-click");
+  assert.ok(!SETTINGS_SEARCH_CATALOG.some(({ id }) => id === "otter-force-redaction"));
+});
+
+test("merged gateway controls and the other channel's image owner render in both languages", () => {
+  for (const lang of DISPLAY_LANGUAGES) {
+    const channel = uiTextFor(lang, "settings.ai.target.gateway2");
+    assert.ok(uiFormatFor(lang, "settings.images.activeOnOtherSlot", { channel }).includes(channel));
+    const labels = ["model", "polishModel", "badge", "setImage", "disableAction", "devices",
+      "disabledSelectToEnable", "disabledFetchFirst"].map((key) => uiTextFor(lang, `settings.images.${key}`));
+    assert.equal(new Set(labels).size, labels.length);
+    assert.ok(labels.every((label) => label.trim().length > 0));
+    assert.ok(uiFormatFor(lang, "settings.images.deviceCount", { count: 12 }).includes("12"));
+  }
 });
 
 test("missing translation falls back to English and translations may omit English arguments", () => {
