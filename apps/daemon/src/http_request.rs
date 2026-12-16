@@ -4,6 +4,7 @@ use super::*;
 
 pub(super) enum HttpReadOutcome {
     Empty,
+    ShutdownBeforeRead,
     Request(Vec<u8>),
     Rejected {
         status: u16,
@@ -191,10 +192,10 @@ pub(super) fn read_http_request_admitted(
         // A request that has already begun arriving is worth a bounded grace period at shutdown:
         // dropping the socket with its bytes still unread makes Windows answer the client with an
         // RST, so a request that was about to be answerable becomes a reset instead of a 503. One
-        // that has sent nothing has nothing to salvage and goes immediately.
+        // not yet read may still have bytes in the socket; let its owner drain it before the 503.
         if abort.load(Ordering::SeqCst) {
             if request.is_empty() {
-                return Ok(HttpReadOutcome::Empty);
+                return Ok(HttpReadOutcome::ShutdownBeforeRead);
             }
             if !shutdown_grace_applied {
                 shutdown_grace_applied = true;

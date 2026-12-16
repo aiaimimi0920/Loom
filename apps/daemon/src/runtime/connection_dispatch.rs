@@ -175,19 +175,6 @@ fn read_connection(job: ConnectionReadJob, draining: &AtomicBool, runtime: &Daem
         ready,
         _peer_permit,
     } = job;
-    if draining.load(Ordering::SeqCst) {
-        // This job was accepted before shutdown but did not get a reader until after shutdown had
-        // started. Its bytes may already be waiting in the socket. Writing a response without first
-        // consuming them makes Windows reset the connection and destroys the 503 on the wire. Bound
-        // this late drain independently so an idle peer still cannot delay shutdown indefinitely.
-        let grace = Duration::from_millis(SHUTDOWN_READ_GRACE_MILLIS);
-        let _ = stream.set_read_timeout(Some(grace));
-        let _ =
-            read_http_request_until(&mut stream, Instant::now() + grace, &AtomicBool::new(false));
-        let (status, body) = daemon_shutting_down_response();
-        write_response_safely(stream, status, &body);
-        return;
-    }
     let deadline = Instant::now() + Duration::from_millis(MAX_REQUEST_READ_MILLIS);
     let loopback = stream.peer_addr().is_ok_and(|peer| peer.ip().is_loopback());
     match read_http_request_admitted(&mut stream, deadline, draining, |head, large| {
@@ -202,6 +189,9 @@ fn read_connection(job: ConnectionReadJob, draining: &AtomicBool, runtime: &Daem
         let upload = ai_models::images::upload_limit(&head.method, &head.path).is_some();
         http_body_admission::admit(head, large || upload, runtime)
     }) {
+        // Only the reader can tell whether shutdown won the race to the first read.
+        // Drain here, not serially on the accept thread after all readers have joined.
+        Ok(HttpReadOutcome::ShutdownBeforeRead) => drain_shutdown_connection(stream),
         Ok(HttpReadOutcome::RejectedBeforeBody {
             status,
             body,
@@ -216,6 +206,14 @@ fn read_connection(job: ConnectionReadJob, draining: &AtomicBool, runtime: &Daem
         }
         Err(error) => eprintln!("loom request read failed: {error:#}"),
     }
+}
+
+fn drain_shutdown_connection(mut stream: TcpStream) {
+    let grace = Duration::from_millis(SHUTDOWN_READ_GRACE_MILLIS);
+    let _ = stream.set_read_timeout(Some(grace));
+    let _ = read_http_request_until(&mut stream, Instant::now() + grace, &AtomicBool::new(false));
+    let (status, body) = daemon_shutting_down_response();
+    write_response_safely(stream, status, &body);
 }
 
 fn drain_and_write_refusal(mut stream: TcpStream, status: u16, body: &str) {
@@ -259,6 +257,7 @@ fn dispatch_connection(
     let ReadyConnection { stream, outcome } = ready;
     match outcome {
         HttpReadOutcome::Empty => {}
+        HttpReadOutcome::ShutdownBeforeRead => drain_shutdown_connection(stream),
         HttpReadOutcome::Rejected { status, body } => {
             write_response_safely(stream, status, &body);
         }
