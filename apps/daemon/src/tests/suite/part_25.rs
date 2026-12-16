@@ -1,11 +1,10 @@
 // Loom daemon tests fragment 25; included into the shared crate test module.
 #[test]
 fn daemon_requires_tls_and_bearer_auth_for_non_loopback_routes() {
-    let plaintext_error = LoomDaemon::bind(
-        DaemonConfig::bind_host("0.0.0.0", 0).with_bearer_token("local-token"),
-    )
-        .err()
-        .expect("non-loopback daemon binds require an authenticated TLS terminator");
+    let plaintext_error =
+        LoomDaemon::bind(DaemonConfig::bind_host("0.0.0.0", 0).with_bearer_token("local-token"))
+            .err()
+            .expect("non-loopback daemon binds require an authenticated TLS terminator");
     assert!(plaintext_error
         .to_string()
         .contains("plaintext non-loopback"));
@@ -372,9 +371,29 @@ fn an_already_draining_daemon_does_not_read_from_the_client() {
     let outcome = read_http_request_until(&mut Unreadable, deadline, &AtomicBool::new(true))
         .expect("read the request");
     assert!(
-        matches!(outcome, HttpReadOutcome::Empty),
-        "a draining read should hand back nothing to dispatch"
+        matches!(outcome, HttpReadOutcome::ShutdownBeforeRead),
+        "the socket owner must drain a cancelled read rather than treating it as EOF"
     );
+}
+
+#[test]
+fn shutdown_between_read_attempts_preserves_the_unread_socket() {
+    struct InterruptedReader(AtomicBool);
+    impl Read for &InterruptedReader {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            assert!(!self.0.swap(true, Ordering::SeqCst));
+            Err(ErrorKind::Interrupted.into())
+        }
+    }
+
+    let reader = InterruptedReader(AtomicBool::new(false));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let outcome = read_http_request_until(&mut &reader, deadline, &reader.0).unwrap();
+    assert!(matches!(outcome, HttpReadOutcome::ShutdownBeforeRead));
+
+    let eof =
+        read_http_request_until(&mut std::io::empty(), deadline, &AtomicBool::new(false)).unwrap();
+    assert!(matches!(eof, HttpReadOutcome::Empty));
 }
 
 fn http_get(port: u16, path: &str) -> String {
