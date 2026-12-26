@@ -1,4 +1,8 @@
 // Otter canvas preview routing and session lock and revision state.
+mod inline_preview {
+    include!("otter_inline_preview.rs");
+}
+
 fn otter_canvas_preview_node_id(method: &str, path: &str) -> Option<String> {
     if method != "GET" {
         return None;
@@ -78,20 +82,14 @@ fn otter_canvas_preview_from_document_result(
     };
     match source {
         otter_canvas::OtterCanvasPreviewSource::DataUrl(data_url) => {
-            let body = match loom_image_io::decode_data_url_bytes(data_url) {
-                Ok(body) => body,
-                Err(_) => {
-                    return structured_error(
-                        415,
-                        json!({
-                            "code": "unsupported_preview_type",
-                            "message": "Otter canvas preview is not a supported image",
-                        }),
-                    )
-                    .map(|(status, body)| RouteResponse::Text { status, body });
-                }
-            };
-            return otter_canvas_preview_binary_response(body);
+            match inline_preview::CACHE.resolve(data_url) {
+                Ok((content_type, body)) => Ok(RouteResponse::SharedBinary {
+                    status: 200,
+                    content_type,
+                    body,
+                }),
+                Err(error) => error.response(),
+            }
         }
         otter_canvas::OtterCanvasPreviewSource::File(path) => {
             let preview_roots = document.preview_roots();
@@ -147,14 +145,7 @@ fn otter_canvas_preview_from_document_result(
                 Err(error) => return Err(error).context("read Otter canvas preview metadata"),
             };
             if metadata.len() > otter_canvas::MAX_PREVIEW_BYTES {
-                return structured_error(
-                    413,
-                    json!({
-                        "code": "preview_too_large",
-                        "message": "Otter canvas preview exceeds the size limit",
-                    }),
-                )
-                .map(|(status, body)| RouteResponse::Text { status, body });
+                return PreviewImageError::TooLarge.response();
             }
             let body = match fs::read(&canonical_path) {
                 Ok(body) => body,
@@ -176,31 +167,47 @@ fn otter_canvas_preview_from_document_result(
 }
 
 fn otter_canvas_preview_binary_response(body: Vec<u8>) -> Result<RouteResponse> {
-    if body.len() as u64 > otter_canvas::MAX_PREVIEW_BYTES {
-        return structured_error(
-            413,
-            json!({
-                "code": "preview_too_large",
-                "message": "Otter canvas preview exceeds the size limit",
-            }),
-        )
-        .map(|(status, body)| RouteResponse::Text { status, body });
-    }
-    let Some(content_type) = otter_canvas_preview_content_type(&body) else {
-        return structured_error(
-            415,
-            json!({
-                "code": "unsupported_preview_type",
-                "message": "Otter canvas preview is not a supported image",
-            }),
-        )
-        .map(|(status, body)| RouteResponse::Text { status, body });
+    let content_type = match preview_image_type(&body) {
+        Ok(mime) => mime,
+        Err(error) => return error.response(),
     };
     Ok(RouteResponse::Binary {
         status: 200,
         content_type: content_type.to_owned(),
         body,
     })
+}
+
+#[derive(Clone, Copy, Debug)]
+enum PreviewImageError {
+    TooLarge,
+    Unsupported,
+}
+
+impl PreviewImageError {
+    fn response(self) -> Result<RouteResponse> {
+        let (status, code, message) = match self {
+            Self::TooLarge => (
+                413,
+                "preview_too_large",
+                "Otter canvas preview exceeds the size limit",
+            ),
+            Self::Unsupported => (
+                415,
+                "unsupported_preview_type",
+                "Otter canvas preview is not a supported image",
+            ),
+        };
+        structured_error(status, json!({"code":code, "message":message}))
+            .map(|(status, body)| RouteResponse::Text { status, body })
+    }
+}
+
+fn preview_image_type(body: &[u8]) -> std::result::Result<&'static str, PreviewImageError> {
+    if body.len() as u64 > otter_canvas::MAX_PREVIEW_BYTES {
+        return Err(PreviewImageError::TooLarge);
+    }
+    otter_canvas_preview_content_type(body).ok_or(PreviewImageError::Unsupported)
 }
 
 fn otter_canvas_preview_content_type(body: &[u8]) -> Option<&'static str> {

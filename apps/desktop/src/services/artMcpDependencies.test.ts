@@ -43,6 +43,16 @@ test("resolves a package-qualified Art dependency to the independent MCP server"
   assert.equal(state.status, "credentials_required");
 });
 
+test("keeps the first server across alias collisions and reports dependencies in declaration order", () => {
+  const first = imageSearchServer({ serverId: "alias", enabled: false });
+  const second = imageSearchServer({ id: "alias", credentialBound: true });
+  const ids = ["alias", " missing ", first.id, "alias", "neuro.official/neuro-image-search"];
+  const tool = { ...imageSearchArt, metadata: { dependencies: { mcpServers: ids.map((id) => ({ id })) } } };
+  const result = resolveArtMcpDependencies(tool, [first, second]);
+  assert.deepEqual(result.map(({ server }) => server), [first, null, first, first]);
+  assert.deepEqual(result.map(({ status }) => status), ["disabled", "missing", "disabled", "disabled"]);
+});
+
 test("reports the independent MCP dependency lifecycle without Art credential fallbacks", () => {
   assert.equal(resolveArtMcpDependencies(imageSearchArt, [
     imageSearchServer({ credentialBound: true }),

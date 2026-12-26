@@ -1,5 +1,6 @@
 // Owns pipeline selection, highlighting, and world-space fallback edge geometry.
 
+import { nodeEdgeEndpoints } from "./edgeGeometry.ts";
 import type {
   OtterCanvasEdge,
   OtterCanvasEdgeEndpoints,
@@ -50,23 +51,12 @@ export function connectedNodeIds(
 export function edgeWorldEndpoints(
   snapshot: OtterCanvasSnapshot,
   edge: OtterCanvasEdge,
+  lookup = (id: string) => snapshot.nodes.find(node => node.id === id),
 ): OtterCanvasEdgeEndpoints | null {
   if (edge.sourcePoint && edge.targetPoint) {
     return { source: edge.sourcePoint, target: edge.targetPoint };
   }
-  const source = snapshot.nodes.find((node) => node.id === edge.sourceNodeId);
-  const target = snapshot.nodes.find((node) => node.id === edge.targetNodeId);
-  if (!source || !target) return null;
-  return {
-    source: {
-      x: source.x + source.width + (source.minified ? 4 : 6),
-      y: source.y + source.height / 2,
-    },
-    target: {
-      x: target.x - (target.minified ? 4 : 6),
-      y: target.y + target.height / 2,
-    },
-  };
+  return nodeEdgeEndpoints(edge, lookup);
 }
 
 export function isEdgeHighlighted(edge: OtterCanvasEdge, highlighted: Set<string>): boolean {

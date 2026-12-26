@@ -107,7 +107,7 @@ pub(crate) struct LiveDesktopWindowObservation {
     pub width: u32,
     pub height: u32,
     pub pixel_digest: Option<String>,
-    pub preview_data_url: Option<String>,
+    pub preview_data_url: Option<std::sync::Arc<str>>,
     pub input_port_count: Option<usize>,
     pub output_port_count: Option<usize>,
 }
@@ -241,7 +241,7 @@ impl OtterCanvasDocument {
         let preview_roots = base
             .map(|doc| doc.preview_roots.clone())
             .unwrap_or_default();
-        // Both the daemon and the desktop reuse the entire document on equal revisions.
+        // The desktop reuses the entire document on equal revisions.
         // An unchanged set of windows does not imply unchanged Art params, groups or preview roots.
         let mut rev_hasher = DefaultHasher::new();
         "live-reconciled-v3".hash(&mut rev_hasher);
@@ -310,7 +310,7 @@ impl OtterCanvasDocument {
                     preview_sources.insert(node.id.clone(), existing.clone());
                 } else if let Some(data_url) = win
                     .preview_data_url
-                    .as_deref()
+                    .as_ref()
                     .filter(|url| preview_data_url_is_within_limit(url))
                 {
                     let token = win.pixel_digest.as_deref().unwrap_or("live");
@@ -322,7 +322,7 @@ impl OtterCanvasDocument {
                     ));
                     preview_sources.insert(
                         node.id.clone(),
-                        OtterCanvasPreviewSource::DataUrl(data_url.to_owned()),
+                        OtterCanvasPreviewSource::DataUrl(data_url.clone()),
                     );
                 }
                 nodes.push(node);
@@ -341,14 +341,14 @@ impl OtterCanvasDocument {
                 };
                 let (preview_available, preview_url) = if let Some(data_url) = win
                     .preview_data_url
-                    .as_deref()
+                    .as_ref()
                     .filter(|url| preview_data_url_is_within_limit(url))
                 {
                     let token = win.pixel_digest.as_deref().unwrap_or("live");
                     let short = &token[..token.len().min(16)];
                     preview_sources.insert(
                         id.clone(),
-                        OtterCanvasPreviewSource::DataUrl(data_url.to_owned()),
+                        OtterCanvasPreviewSource::DataUrl(data_url.clone()),
                     );
                     (
                         true,

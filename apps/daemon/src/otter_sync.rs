@@ -123,6 +123,18 @@ pub(crate) fn device_canvas_snapshot(
     Ok(map.get(&key).cloned())
 }
 
+// Discovery takes one bounded metadata snapshot, not an Arc to each image body.
+pub(crate) fn device_canvas_counts(root: &Path) -> Result<BTreeMap<String, usize>> {
+    let map = live_canvas_map()
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Otter remote canvas map unavailable"))?;
+    Ok(map
+        .iter()
+        .filter(|((scope, _), _)| scope == root)
+        .map(|((_, id), snapshot)| (id.clone(), snapshot.node_count))
+        .collect())
+}
+
 fn history_lock() -> &'static Mutex<Option<history::Cached>> {
     static LOCK: OnceLock<Mutex<Option<history::Cached>>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(None))

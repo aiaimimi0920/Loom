@@ -36,8 +36,8 @@ impl Drop for Reservation {
     }
 }
 
-// Charge allocated capacities, not wire size: a shared input image can
-// expand into many private preview strings. This estimates retained payload,
+// Charge each preview in full even when shared, including both Arc counters.
+// Other buffers are charged by capacity. This estimates retained payload,
 // not allocator metadata or memory held by in-flight request readers.
 fn estimated_bytes(document: &OtterCanvasDocument) -> u64 {
     let snapshot = &document.snapshot;
@@ -65,7 +65,9 @@ fn estimated_bytes(document: &OtterCanvasDocument) -> u64 {
         total += text(id)
             + match source {
                 OtterCanvasPreviewSource::File(path) => path.capacity() as u64,
-                OtterCanvasPreviewSource::DataUrl(data) => text(data),
+                OtterCanvasPreviewSource::DataUrl(data) => {
+                    data.len() as u64 + 2 * size_of::<usize>() as u64
+                }
             };
     }
     total
@@ -124,11 +126,11 @@ fn json_bytes(value: &Value) -> u64 {
 }
 
 #[test]
-fn remote_canvas_budget_charges_private_previews_and_releases_each_reservation() {
+fn remote_canvas_budget_charges_shared_previews_and_releases_each_reservation() {
     static USED: AtomicUsize = AtomicUsize::new(0);
     let mut document = OtterCanvasDocument::missing();
     let before = estimated_bytes(&document);
-    let payload = "A".repeat(4096);
+    let payload: std::sync::Arc<str> = "A".repeat(4096).into();
     for id in ["a", "b"] {
         document.preview_sources.insert(
             id.to_owned(),

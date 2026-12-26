@@ -75,10 +75,18 @@ export async function listOtterCanvasSources(baseUrl: string): Promise<OtterCanv
     baseUrl,
     "/v1/hook-bridge/canvas/sources",
   );
-  return {
-    devices: Array.isArray(response.devices) ? response.devices : [],
-    desktops: Array.isArray(response.desktops) ? response.desktops : [],
-  };
+  // Missing desktops are valid on older daemons. A broken list must not be
+  // treated as an empty one: that would silently switch the user's target.
+  const { devices, desktops = [] } = response ?? {};
+  if (!Array.isArray(devices) || !Array.isArray(desktops) ||
+    !devices.every(device => device && typeof device.id === "string" && typeof device.deviceId === "string" &&
+      typeof device.name === "string" && typeof device.isLocal === "boolean" && typeof device.online === "boolean" &&
+      Number.isSafeInteger(device.nodeCount) && device.nodeCount >= 0) ||
+    !desktops.every(desktop => desktop && typeof desktop.id === "string" && typeof desktop.name === "string" &&
+      (desktop.kind === "wall" || desktop.kind === "display" || desktop.kind === "group"))) {
+    throw new Error(uiText("otter.canvas.readFailed"));
+  }
+  return { devices, desktops };
 }
 
 export async function listCanvasWorkflows(baseUrl: string): Promise<CanvasWorkflowSummary[]> {

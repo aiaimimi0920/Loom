@@ -162,7 +162,9 @@ fn device_pairing_issues_short_lived_session_rejects_replay_and_revokes_on_disab
             assert_eq!(content_type, "application/octet-stream");
             assert_eq!(body, resource_payload);
         }
-        RouteResponse::SharedText { .. } => panic!("expected Surface bytes, not shared text"),
+        RouteResponse::SharedText { .. } | RouteResponse::SharedBinary { .. } => {
+            panic!("expected owned Surface bytes")
+        }
         RouteResponse::Text { status, body }
         | RouteResponse::TextWithHeaders { status, body, .. } => {
             panic!("expected device-authenticated Surface resource, got {status}: {body}")

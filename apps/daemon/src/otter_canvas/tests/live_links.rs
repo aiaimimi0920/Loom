@@ -33,7 +33,7 @@ fn reconcile_synthesizes_live_chrome_links_for_uncheckpointed_desktop_stickers()
                 width: 600,
                 height: 520,
                 pixel_digest: Some("aaaa1111".to_owned()),
-                preview_data_url: Some(TINY_PNG_DATA_URL.to_owned()),
+                preview_data_url: Some(TINY_PNG_DATA_URL.into()),
                 input_port_count: Some(1),
                 output_port_count: Some(1),
             },
@@ -45,7 +45,7 @@ fn reconcile_synthesizes_live_chrome_links_for_uncheckpointed_desktop_stickers()
                 width: 600,
                 height: 520,
                 pixel_digest: Some("bbbb2222".to_owned()),
-                preview_data_url: Some(TINY_PNG_DATA_URL.to_owned()),
+                preview_data_url: Some(TINY_PNG_DATA_URL.into()),
                 input_port_count: Some(1),
                 output_port_count: Some(1),
             },
@@ -137,15 +137,19 @@ fn reconcile_clears_stale_persisted_edges_when_live_chrome_layer_reports_no_link
     let reconciled = OtterCanvasDocument::reconcile_with_live_windows(Some(&base), &probe).unwrap();
     assert_eq!(base.snapshot.edges[0].id, "stale-link");
     assert!(reconciled.snapshot.edges.is_empty());
-    let mut ids: Vec<_> = reconciled.snapshot.nodes.iter().map(|node| node.id.as_str()).collect();
-    ids.sort_unstable();
-    assert_eq!(ids, ["pin-a", "pin-b"]);
-    assert!(reconciled
+    let mut ids: Vec<_> = reconciled
         .snapshot
         .nodes
         .iter()
-        .all(|node| node.input_ports.iter().all(|p| !p.connected)
-            && node.output_ports.iter().all(|p| !p.connected)));
+        .map(|node| node.id.as_str())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["pin-a", "pin-b"]);
+    assert!(reconciled.snapshot.nodes.iter().all(|node| node
+        .input_ports
+        .iter()
+        .all(|p| !p.connected)
+        && node.output_ports.iter().all(|p| !p.connected)));
 }
 
 #[test]
@@ -202,6 +206,12 @@ fn reconcile_supports_multi_port_live_strip_counts_and_secondary_port_links() {
     assert_eq!(dst.input_ports.len(), 2);
     assert!(dst.input_ports[1].connected);
     assert_eq!(reconciled.snapshot.edges.len(), 1);
-    assert_eq!(reconciled.snapshot.edges[0].source_point, src.output_ports[1].point);
-    assert_eq!(reconciled.snapshot.edges[0].target_point, dst.input_ports[1].point);
+    assert_eq!(
+        reconciled.snapshot.edges[0].source_point,
+        src.output_ports[1].point
+    );
+    assert_eq!(
+        reconciled.snapshot.edges[0].target_point,
+        dst.input_ports[1].point
+    );
 }

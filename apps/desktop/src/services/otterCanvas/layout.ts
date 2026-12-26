@@ -1,5 +1,6 @@
 // Projects Otter world geometry into fitted and explicitly controlled desktop viewports.
 
+import { nodeEdgeEndpoints } from "./edgeGeometry.ts";
 import type {
   OtterCanvasEdge,
   OtterCanvasEdgeEndpoints,
@@ -68,6 +69,7 @@ export function fitOtterCanvas(
 export function edgeEndpoints(
   layout: OtterCanvasLayout,
   edge: OtterCanvasEdge,
+  lookup = (id: string) => layout.nodes.find(node => node.id === id),
 ): OtterCanvasEdgeEndpoints | null {
   if (edge.sourcePoint && edge.targetPoint) {
     return {
@@ -75,19 +77,16 @@ export function edgeEndpoints(
       target: projectPointToLayout(layout, edge.targetPoint),
     };
   }
-  const source = layout.nodes.find((node) => node.id === edge.sourceNodeId);
-  const target = layout.nodes.find((node) => node.id === edge.targetNodeId);
-  if (!source || !target) return null;
-  return {
-    source: {
-      x: source.x + source.width + (source.minified ? 4 : 6),
-      y: source.y + source.height / 2,
-    },
-    target: {
-      x: target.x - (target.minified ? 4 : 6),
-      y: target.y + target.height / 2,
-    },
-  };
+  return nodeEdgeEndpoints(edge, lookup);
+}
+
+// Shared by full layout projection and buttons positioned directly in world space.
+export function viewportOffset(value: number, origin: number) {
+  return finite(value, 0) - finite(origin, 0);
+}
+
+export function viewportExtent(value: number) {
+  return positiveFinite(value, 1);
 }
 
 export function viewportLayout(
@@ -105,10 +104,10 @@ export function viewportLayout(
     screenOriginY: 0,
     nodes: snapshot.nodes.map((node) => ({
       ...node,
-      x: (finite(node.x, 0) - finite(viewport.offsetX, 0)) * scale,
-      y: (finite(node.y, 0) - finite(viewport.offsetY, 0)) * scale,
-      width: positiveFinite(node.width, 1) * scale,
-      height: positiveFinite(node.height, 1) * scale,
+      x: viewportOffset(node.x, viewport.offsetX) * scale,
+      y: viewportOffset(node.y, viewport.offsetY) * scale,
+      width: viewportExtent(node.width) * scale,
+      height: viewportExtent(node.height) * scale,
     })),
   };
 }

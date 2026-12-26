@@ -33,6 +33,15 @@ fn expect_binary_route_response(
             assert_eq!(content_type, expected_content_type);
             body
         }
+        RouteResponse::SharedBinary {
+            status,
+            content_type,
+            body,
+        } => {
+            assert_eq!(status, expected_status);
+            assert_eq!(content_type, expected_content_type);
+            Arc::unwrap_or_clone(body)
+        }
         _ => panic!("expected binary response with status {expected_status}"),
     }
 }
@@ -225,7 +234,7 @@ fn expect_text_route_response(response: RouteResponse, expected_status: u16) -> 
             assert_eq!(status, expected_status, "route response body: {body}");
             body
         }
-        RouteResponse::Binary { .. } => {
+        RouteResponse::Binary { .. } | RouteResponse::SharedBinary { .. } => {
             panic!("expected text response with status {expected_status}")
         }
     }

@@ -106,6 +106,7 @@ fn collect_logical_canvas_devices(
         local_alias_ids: Vec::new(),
     };
     let mut remote_groups: Vec<LogicalCanvasDevice> = Vec::new();
+    let activity = device_activity_snapshot(&store, now);
 
     for device in store.devices.values() {
         if device.is_local || device.approval != "approved" || !device.enabled {
@@ -115,7 +116,10 @@ fn collect_logical_canvas_devices(
             local_group.local_alias_ids.push(device.id.clone());
             continue;
         }
-        let (online, _) = managed_device_online_state(&store, device, now);
+        let latest = activity
+            .get(&(device.id.as_str(), device.session_epoch))
+            .copied();
+        let online = managed_device_is_online(device, latest, now);
         remote_groups.push(LogicalCanvasDevice {
             id: device.id.clone(),
             name: device.name.trim().to_owned(),
@@ -125,6 +129,7 @@ fn collect_logical_canvas_devices(
         });
     }
 
+    drop(store);
     remote_groups.sort_by(|left, right| {
         right
             .online
@@ -363,6 +368,38 @@ fn load_targeted_otter_canvas_document(
     load_active_otter_canvas_document()
 }
 
+// from_projected_items emits one node per linked record, even for repeated unit
+// IDs. Count both ends once without copying image data or constructing previews.
+fn projected_canvas_counts<'a>(
+    devices: &'a [LogicalCanvasDevice],
+    synced: &BTreeMap<String, usize>,
+    device_registry: &SharedDeviceRegistryStore,
+) -> Result<HashMap<&'a str, usize>> {
+    let mut counts: HashMap<_, _> = devices
+        .iter()
+        .filter(|device| !device.is_local && !synced.contains_key(&device.id))
+        .map(|device| (device.id.as_str(), 0))
+        .collect();
+    if counts.is_empty() {
+        return Ok(counts);
+    }
+    let store = device_registry
+        .lock()
+        .map_err(|_| anyhow::anyhow!("device registry is unavailable"))?;
+    for record in store.projections.records.values().filter(|r| !r.unlinked) {
+        let source = record.envelope.source.device_id.as_str();
+        if let Some(count) = counts.get_mut(source) {
+            *count += 1;
+        }
+        if let Some(receiver) = record.receiver.as_deref().filter(|id| *id != source) {
+            if let Some(count) = counts.get_mut(receiver) {
+                *count += 1;
+            }
+        }
+    }
+    Ok(counts)
+}
+
 fn list_otter_canvas_sources(
     device_registry: &SharedDeviceRegistryStore,
     walls: &SharedWallStore,
@@ -371,23 +408,21 @@ fn list_otter_canvas_sources(
     walls.refresh_local_displays_if_due();
     let local_doc = load_active_otter_canvas_document()?;
     let logical_devices = collect_logical_canvas_devices(device_registry)?;
+    let synced = if logical_devices.iter().any(|device| !device.is_local) {
+        otter_sync::device_canvas_counts(control_plane_root)?
+    } else {
+        BTreeMap::new()
+    };
+    let projected = projected_canvas_counts(&logical_devices, &synced, device_registry)?;
     let mut devices_json = Vec::with_capacity(logical_devices.len());
 
     for group in &logical_devices {
         let node_count = if group.is_local {
             local_doc.snapshot.nodes.len()
-        } else if let Some(snapshot) =
-            otter_sync::device_canvas_snapshot(control_plane_root, &group.id)?
-        {
-            snapshot.node_count
+        } else if let Some(count) = synced.get(&group.id) {
+            *count
         } else {
-            load_projected_device_canvas_document(
-                group,
-                &format!("device:{}", group.id),
-                device_registry,
-            )
-            .map(|doc| doc.snapshot.nodes.len())
-            .unwrap_or(0)
+            projected[group.id.as_str()]
         };
         devices_json.push(json!({
             "id": format!("device:{}", group.id),

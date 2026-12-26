@@ -7,6 +7,7 @@ import { appSource, styleSource } from "./artHubUiContractSource.ts";
 
 const artPanelSource = readFileSync(new URL("../components/art/ArtPanel.tsx", import.meta.url), "utf8");
 const registrySource = readFileSync(new URL("../components/art/RegistryPanel.tsx", import.meta.url), "utf8");
+const rowSource = readFileSync(new URL("../components/art/ArtRegistryRow.tsx", import.meta.url), "utf8");
 const editDialogSource = readFileSync(new URL("../components/art/ArtEditDialog.tsx", import.meta.url), "utf8");
 const editParamSource = readFileSync(new URL("../components/art/ArtEditParameter.tsx", import.meta.url), "utf8");
 
@@ -50,17 +51,18 @@ test("removes Overview, Agents, descriptive heroes, and legacy Python compatibil
 
 test("renders installed Arts as single-line rows with inline Publish, exception-only MCP badges, and direct Switches", () => {
   assert.match(registrySource, /<Panel className="art-registry-list">/);
-  assert.match(registrySource, /className="art-registry-row" data-enabled=\{enabled\}/);
-  assert.match(registrySource, /<Switch[\s\S]*?checked=\{enabled\}/);
-  assert.match(registrySource, /localAuthored \? \([\s\S]*?publishToolInline\(tool\)/);
-  assert.doesNotMatch(registrySource, /art\.registry\.mcpStatus\.ready/);
-  assert.match(registrySource, /resolveArtMcpDependencies\(tool, mcpServers\)/);
+  assert.match(registrySource, /<ArtRegistryRow\b[\s\S]*?mcpServers=\{serverIndex\}/);
+  assert.match(rowSource, /className="art-registry-row" data-enabled=\{enabled\}/);
+  assert.match(rowSource, /<Switch[\s\S]*?checked=\{enabled\}/);
+  assert.match(rowSource, /localAuthored \? \([\s\S]*?publishToolInline\(tool\)/);
+  assert.doesNotMatch(registrySource + rowSource, /art\.registry\.mcpStatus\.ready/);
+  assert.match(rowSource, /resolveArtMcpDependencies\(tool, mcpServers\)/);
   for (const key of [
     "art.registry.mcpStatus.credentialsRequired",
     "art.registry.mcpStatus.disabled",
     "art.registry.mcpStatus.missing",
   ]) {
-    assert.ok(registrySource.includes(`t("${key}")`), key);
+    assert.ok(rowSource.includes(`t("${key}")`), key);
     assert.ok(uiTextFor("en", key).length > 0);
     assert.ok(uiTextFor("zh-Hans", key).length > 0);
   }

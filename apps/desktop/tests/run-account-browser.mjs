@@ -13,6 +13,12 @@ const suite = process.argv[2] ?? "account";
 const entry = new Map([
   ["account", "./tests/account-session.browser.tsx"],
   ["canvas", "./tests/canvas-ownership.browser.tsx"],
+  ["canvas-refresh", "./tests/canvas-refresh.browser.tsx"],
+  ["canvas-viewport", "./tests/canvas-viewport.browser.tsx"],
+  ["canvas-overview", "./tests/canvas-overview.browser.tsx"],
+  ["canvas-nodes", "./tests/canvas-nodes.browser.tsx"],
+  ["canvas-previews", "./tests/canvas-previews.browser.tsx"],
+  ["canvas-rasters", "./tests/canvas-rasters.browser.tsx"],
   ["settings", "./tests/settings-persistence.browser.tsx"],
   ["pin-interaction", "./tests/pin-interaction.browser.tsx"],
   ["managed-settings", "./tests/managed-settings.browser.tsx"],
@@ -22,7 +28,7 @@ const entry = new Map([
   ["ai-models", "./tests/ai-models.browser.tsx"],
   ["virtual-screens", "./tests/virtual-screens.browser.tsx"],
 ]).get(suite);
-if (!entry) throw new Error("Expected browser suite: account, canvas, settings, pin-interaction, managed-settings, frameworks, art-marketplace, art-consent, ai-models or virtual-screens");
+if (!entry) throw new Error("Expected browser suite: account, canvas, canvas-refresh, canvas-viewport, canvas-overview, canvas-nodes, canvas-previews, canvas-rasters, settings, pin-interaction, managed-settings, frameworks, art-marketplace, art-consent, ai-models or virtual-screens");
 const candidates = [process.env.CHROME_BIN, process.env.ProgramFiles && join(process.env.ProgramFiles, "Google/Chrome/Application/chrome.exe"),
   process.env["ProgramFiles(x86)"] && join(process.env["ProgramFiles(x86)"], "Microsoft/Edge/Application/msedge.exe")].filter(Boolean);
 let executable;
@@ -65,7 +71,38 @@ try {
   browser.once("error", result.reject);
   browser.once("exit", (code) => result.reject(Error(`Browser exited before reporting: ${code}`)));
   const outcome = await result.promise;
-  if (outcome !== "PASS") throw Error(outcome);
+  if (suite === "canvas-refresh" && /^PASS (?:[0-9]+\.[0-9]{3} ){2}[0-9]+\.[0-9]{3}$/.test(outcome)) {
+    console.log(`256 nodes, minimap on, median ms (clone / status / move): ${outcome.slice(5)}`);
+  } else if (suite === "canvas-viewport" && /^PASS [0-9]+ (?:[0-9]+\.[0-9]{3} ){5}[0-9]+ [0-9]+(?: [0-9]+\.[0-9]{3}){16}$/.test(outcome)) {
+    const values = outcome.slice(5).split(" ");
+    console.log(`1024 nodes: scene elements / zoom median ms / pan median ms / pan p95 ms / move median ms (map off / on): ${values.slice(0, 6).join(" ")}`);
+    console.log(`Minimap only (forced / incremental): projections ${values[6]} / ${values[7]}, median ms ${values[8]} / ${values[9]}`);
+    console.log(`Overview with SVG, median rAF ms (clipped placeholder text / compact): ${values[10]} / ${values[11]}`);
+    console.log(`Overview with all nodes selected, median zoom rAF / median commit / p95 rAF ms: ${values.slice(12, 15).join(" ")}`);
+    console.log(`Switching 32-node components, median click-to-commit ms: ${values[15]}`);
+    console.log(`Detail with SVG, median commit / through layout / rAF / p95 rAF ms: ${values.slice(16, 20).join(" ")}`);
+    console.log(`Zoom across 50%, median commit / through layout / rAF / p95 rAF ms: ${values.slice(20).join(" ")}`);
+  } else if (suite === "canvas-overview" && /^PASS (?:[0-9]+ ){3}(?:[0-9]+\.[0-9]{3} ){2}[0-9]+ [0-9]+\.[0-9]{3} [0-9]+(?: [0-9]+\.[0-9]{3}){3}$/.test(outcome)) {
+    const values = outcome.slice(5).split(" ");
+    console.log(`1024-node SVG zoom: paths / filtered paths / DOM writes / median commit ms / median rAF interval ms: ${values.slice(0, 5).join(" ")}`);
+    console.log(`Cropped SVG zoom: wires at 2x / median commit ms: ${values.slice(5, 7).join(" ")}`);
+    console.log(`Continuous SVG zoom: median path characters / median commit ms (grid / off-grid / selected grid): ${values.slice(7).join(" ")}`);
+  } else if (suite === "canvas-nodes" && /^PASS [0-9]+ [0-9]+ (?:[0-9]+\.[0-9]{3} ){13}[0-9]+(?: [0-9]+\.[0-9]{3}){7}$/.test(outcome)) {
+    const values = outcome.slice(5).split(" ");
+    console.log(`1024 nodes: elements (fit / zoom), median mount ms: ${values.slice(0, 3).join(" ")}`);
+    console.log(`Mount breakdown, median React commit / style and layout ms: ${values.slice(18, 20).join(" ")}`);
+    console.log(`Snapshot refresh, median commit ms (metadata / last label / insert or remove): ${values.slice(20).join(" ")}`);
+    for (const [i, label] of ["Fit (translucent border)", "Detail (eager layout)", "Pan (eager layout)"].entries()) {
+      console.log(`${label}: median layout / rAF ms (forced, normal): ${values.slice(3 + i * 4, 7 + i * 4).join(" ")}`);
+    }
+    console.log(`Switching 32-node components, node layer only: peak highlight checks / median switch ms / median first selection ms: ${values.slice(15, 18).join(" ")}`);
+  } else if (suite === "canvas-previews" && /^PASS (?:[0-9]+ ){3}[0-9]+\.[0-9]{3}$/.test(outcome)) {
+    const [reads, bytes, visits, pan] = outcome.slice(5).split(" ");
+    console.log(`1024 nodes, 8 alternating views of 32 PNGs: native reads / payload bytes: ${reads} ${bytes}`);
+    console.log(`40 pans with unchanged previews: highlight checks / median commit ms: ${visits} ${pan}`);
+  } else if (suite === "canvas-rasters" && /^PASS [0-9]+ [0-9]+ [0-9]+$/.test(outcome)) {
+    console.log(`12 large PNGs: overview pixels / detail pixels / native reads: ${outcome.slice(5)}`);
+  } else if (outcome !== "PASS") throw Error(outcome);
   console.log(`${suite} browser regression passed (${daemon ? "isolated Rust daemon" : "synthetic daemon responses"}).`);
 } finally {
   clearTimeout(timer);

@@ -223,7 +223,7 @@ fn resolve_preview_source(
 ) -> Option<OtterCanvasPreviewSource> {
     let trimmed = source.trim();
     if preview_data_url_is_within_limit(trimmed) {
-        return Some(OtterCanvasPreviewSource::DataUrl(trimmed.to_owned()));
+        return Some(OtterCanvasPreviewSource::DataUrl(trimmed.into()));
     }
     if preview_roots.is_empty() {
         return None;

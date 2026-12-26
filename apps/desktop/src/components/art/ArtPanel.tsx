@@ -141,6 +141,11 @@ export function ArtPanel({
     setSnapshotRefreshError(null);
   }, [loadFrameworks, refresh]);
 
+  const handlePublished = useCallback(async () => {
+    await synchronizeArtState();
+    setStoreCatalogRefreshToken((current) => current + 1);
+  }, [synchronizeArtState]);
+
   const toggleFramework = async (framework: LoomFramework) => {
     if (!framework.installed && !isCatalogFrameworkSlot(framework)) return;
     const identity = frameworkIdentity(framework);
@@ -343,10 +348,7 @@ export function ArtPanel({
           createDialogOpen={createDialogOpen}
           createRequest={createRequest}
           onCloseCreateDialog={closeCreateDialog}
-          onPublished={async () => {
-            await synchronizeArtState();
-            setStoreCatalogRefreshToken((current) => current + 1);
-          }}
+          onPublished={handlePublished}
           reloadFrameworks={loadFrameworks}
           baseUrl={baseUrl}
           refresh={refresh}

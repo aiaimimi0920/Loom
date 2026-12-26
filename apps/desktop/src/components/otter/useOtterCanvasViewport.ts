@@ -54,13 +54,7 @@ interface SurfaceDrag {
   surfaceHeight: number;
 }
 
-export function createMinimapProjection(
-  snapshot: OtterCanvasSnapshot,
-  viewport: OtterCanvasViewport,
-  surfaceWidth = SURFACE_WIDTH,
-  surfaceHeight = SURFACE_HEIGHT,
-): MinimapProjection {
-  const bounds = snapshot.bounds;
+function minimapTransform(bounds: OtterCanvasSnapshot["bounds"]) {
   const nodeWidth = bounds.width > 0 ? bounds.width : 1;
   const nodeHeight = bounds.height > 0 ? bounds.height : 1;
   const worldWidth = nodeWidth * MINIMAP_WORLD_EXPANSION;
@@ -76,19 +70,32 @@ export function createMinimapProjection(
     x: originX + (targetX - worldX) * scale,
     y: originY + (targetY - worldY) * scale,
   });
-  const viewTopLeft = toMap(viewport.offsetX, viewport.offsetY);
+  return { scale, originX, originY, worldX, worldY, toMap };
+}
+
+export function createMinimapProjection(
+  snapshot: OtterCanvasSnapshot,
+  viewport: OtterCanvasViewport,
+  surfaceWidth = SURFACE_WIDTH,
+  surfaceHeight = SURFACE_HEIGHT,
+): MinimapProjection {
+  return withViewRect(minimapTransform(snapshot.bounds), viewport, surfaceWidth, surfaceHeight);
+}
+
+function withViewRect(
+  transform: ReturnType<typeof minimapTransform>,
+  viewport: OtterCanvasViewport,
+  surfaceWidth: number,
+  surfaceHeight: number,
+): MinimapProjection {
+  const viewTopLeft = transform.toMap(viewport.offsetX, viewport.offsetY);
   return {
-    scale,
-    originX,
-    originY,
-    worldX,
-    worldY,
-    toMap,
+    ...transform,
     viewRect: {
       x: viewTopLeft.x,
       y: viewTopLeft.y,
-      w: (surfaceWidth / viewport.scale) * scale,
-      h: (surfaceHeight / viewport.scale) * scale,
+      w: (surfaceWidth / viewport.scale) * transform.scale,
+      h: (surfaceHeight / viewport.scale) * transform.scale,
     },
   };
 }
@@ -150,7 +157,8 @@ export interface OtterCanvasViewportController {
   surfaceWidth: number;
   surfaceHeight: number;
   viewport: OtterCanvasViewport;
-  layout: OtterCanvasLayout;
+  sceneLayout: OtterCanvasLayout;
+  sceneTransform: string;
   minimap: MinimapProjection;
   showMinimap: boolean;
   isPanning: boolean;
@@ -219,13 +227,19 @@ export function useOtterCanvasViewport({
     viewport ?? fitViewport(snapshot, surfaceSize.width, surfaceSize.height);
   const viewportRef = useRef(effectiveViewport);
   viewportRef.current = effectiveViewport;
-  const layout = useMemo(
-    () => viewportLayout(snapshot, effectiveViewport),
-    [snapshot, effectiveViewport],
+  // Anchor geometry near the graph, not the camera. A pan moves one layer, not every node and wire.
+  const { scale, offsetX, offsetY } = effectiveViewport;
+  const sceneLayout = useMemo(
+    () => viewportLayout(snapshot, { scale, offsetX: snapshot.bounds.x, offsetY: snapshot.bounds.y }),
+    [snapshot, scale],
   );
+  const panX = ((sceneLayout.worldOriginX - offsetX) * scale / surfaceSize.width) * 100;
+  const panY = ((sceneLayout.worldOriginY - offsetY) * scale / surfaceSize.height) * 100;
+  const { x, y, width, height } = snapshot.bounds;
+  const transform = useMemo(() => minimapTransform({ x, y, width, height }), [x, y, width, height]);
   const minimap = useMemo(
-    () => createMinimapProjection(snapshot, effectiveViewport, surfaceSize.width, surfaceSize.height),
-    [snapshot.bounds, effectiveViewport, surfaceSize.width, surfaceSize.height],
+    () => withViewRect(transform, effectiveViewport, surfaceSize.width, surfaceSize.height),
+    [transform, effectiveViewport, surfaceSize.width, surfaceSize.height],
   );
   const minimapProjectionRef = useRef(minimap);
   minimapProjectionRef.current = minimap;
@@ -394,7 +408,8 @@ export function useOtterCanvasViewport({
     surfaceWidth: surfaceSize.width,
     surfaceHeight: surfaceSize.height,
     viewport: effectiveViewport,
-    layout,
+    sceneLayout,
+    sceneTransform: `translate(${panX}%, ${panY}%)`,
     minimap,
     showMinimap,
     isPanning,

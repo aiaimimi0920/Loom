@@ -180,7 +180,7 @@ fn sticker_preview_prefers_local_baked_preview_when_annotation_state_exists() {
 
     assert_eq!(
             document.preview_source("target"),
-            Some(&OtterCanvasPreviewSource::DataUrl(local_baked_preview.to_owned())),
+            Some(&OtterCanvasPreviewSource::DataUrl(local_baked_preview.into())),
             "a sticker with persisted annotation state must prefer its own baked preview over the raw upstream image input",
         );
 }
@@ -280,7 +280,7 @@ fn sticker_preview_prefers_local_baked_preview_through_detached_chain() {
 
     assert_eq!(
             document.preview_source("c"),
-            Some(&OtterCanvasPreviewSource::DataUrl(baked_preview_c.to_owned())),
+            Some(&OtterCanvasPreviewSource::DataUrl(baked_preview_c.into())),
             "when a downstream sticker already carries its own baked propagated preview, Loom must not recurse all the way back to ancestor raw inputs",
         );
 }

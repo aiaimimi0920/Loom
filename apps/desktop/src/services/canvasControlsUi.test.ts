@@ -114,8 +114,9 @@ test("workflow deletion restores focus after commit and explicit selection cance
   assert.doesNotMatch(toolbar, /setTimeout|addEventListener/);
 });
 
-test("parent canvas error feedback uses standard notice and preserves its snapshot condition", () => {
-  assert.match(thumbnail, /error && !snapshot \? <Notice tone="danger">\{error\}<\/Notice> : null/);
+test("parent canvas errors only appear on the default live target without a snapshot", () => {
+  assert.match(thumbnail, /showOfflineNotice = isLive && liveTarget\.isDefaultTarget && Boolean\(error && !snapshot\)/);
+  assert.match(thumbnail, /showOfflineNotice \? <Notice tone="danger">\{error\}<\/Notice> : null/);
   assert.doesNotMatch(thumbnail, /error-text/);
   assert.match(css, /\.otter-canvas-thumbnail > \.n-notice\s*\{[^}]*overflow-wrap: anywhere/);
 });
