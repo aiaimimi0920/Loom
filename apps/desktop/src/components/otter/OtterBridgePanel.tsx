@@ -7,12 +7,14 @@ export function OtterBridgePanel({
   baseUrl,
   otterCanvas,
   otterCanvasError,
+  refreshDefaultCanvas,
   tools,
   onCreateWorkflowArt,
 }: {
   baseUrl: string;
   otterCanvas: OtterCanvasSnapshot | null;
   otterCanvasError: string | null;
+  refreshDefaultCanvas: (() => void) | null;
   tools: LoomToolDefinition[];
   onCreateWorkflowArt: (request: WorkflowArtCreationRequest) => void;
 }) {
@@ -21,6 +23,8 @@ export function OtterBridgePanel({
       snapshot={otterCanvas}
       baseUrl={baseUrl}
       error={otterCanvasError}
+      online={refreshDefaultCanvas !== null}
+      refreshDefaultCanvas={refreshDefaultCanvas ?? undefined}
       tools={tools}
       onCreateWorkflowArt={onCreateWorkflowArt}
     />

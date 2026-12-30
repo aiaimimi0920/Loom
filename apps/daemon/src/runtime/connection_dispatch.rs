@@ -178,6 +178,13 @@ fn read_connection(job: ConnectionReadJob, draining: &AtomicBool, runtime: &Daem
     let deadline = Instant::now() + Duration::from_millis(MAX_REQUEST_READ_MILLIS);
     let loopback = stream.peer_addr().is_ok_and(|peer| peer.ip().is_loopback());
     match read_http_request_admitted(&mut stream, deadline, draining, |head, large| {
+        if !loopback && head.path.starts_with("/v1/orch-uplink/") {
+            return Err(request_security_error(
+                403,
+                "orch_loopback_required",
+                "orch_loopback_required",
+            ));
+        }
         if !loopback && head.path.starts_with("/v1/ai/images/") {
             return Err(request_security_error(
                 403,

@@ -8,11 +8,11 @@ import {
   createOtterCanvasReader,
   DEFAULT_LIVE_CANVAS_TARGET,
   listOtterCanvasSources,
+  sameOtterCanvasSources,
   updateOwnedCanvasSnapshot,
   type OwnedCanvasSnapshot,
-  type OtterCanvasDesktopSource,
-  type OtterCanvasDeviceSource,
   type OtterCanvasSnapshot,
+  type OtterCanvasSourcesResponse,
 } from "../../services/otterCanvas.ts";
 
 const SOURCES_POLL_INTERVAL_MS = 4000;
@@ -20,21 +20,26 @@ const SOURCES_POLL_INTERVAL_MS = 4000;
 export function useOtterCanvasLiveTarget({
   baseUrl,
   isLive,
+  online,
+  refreshDefaultCanvas,
   defaultLiveSnapshot,
 }: {
   baseUrl: string;
   isLive: boolean;
+  online: boolean;
+  refreshDefaultCanvas?: () => void;
   defaultLiveSnapshot: OtterCanvasSnapshot | null;
 }) {
-  const [liveDevices, setLiveDevices] = useState<OtterCanvasDeviceSource[]>([]);
-  const [liveDesktops, setLiveDesktops] = useState<OtterCanvasDesktopSource[]>([]);
+  const [sources, setSources] = useState<OtterCanvasSourcesResponse>({ devices: [], desktops: [] });
   const [selectedLiveTarget, setSelectedLiveTarget] = useState(DEFAULT_LIVE_CANVAS_TARGET);
   const [targetedSnapshot, setTargetedSnapshot] = useState<OwnedCanvasSnapshot | null>(null);
 
   const isDefaultTarget = selectedLiveTarget === DEFAULT_LIVE_CANVAS_TARGET;
+  const polling = isLive && online;
   const targetOwner = JSON.stringify([baseUrl, selectedLiveTarget]);
 
   useEffect(() => {
+    if (!polling) return;
     let cancelled = false;
     const flight = createSingleFlightGate();
     const loadSources = () => flight.run(async () => {
@@ -42,8 +47,7 @@ export function useOtterCanvasLiveTarget({
       try {
         const next = await listOtterCanvasSources(baseUrl);
         if (cancelled) return;
-        setLiveDevices(next.devices);
-        setLiveDesktops(next.desktops);
+        setSources(previous => sameOtterCanvasSources(previous, next) ? previous : next);
         setSelectedLiveTarget((current) => {
           if (current === DEFAULT_LIVE_CANVAS_TARGET) return current;
           const stillExists =
@@ -55,21 +59,21 @@ export function useOtterCanvasLiveTarget({
         // Keep last confirmed sources on transient read errors.
       }
     });
-    if (!isLive) {
-      void loadSources();
-      return () => {
-        cancelled = true;
-      };
-    }
     const stop = startDisplayPolling(loadSources, SOURCES_POLL_INTERVAL_MS, loadSources);
     return () => {
       cancelled = true;
       stop();
     };
-  }, [baseUrl, isLive]);
+  }, [baseUrl, polling]);
+
+  // Position and image edits do not always broadcast. Only poll the target on screen.
+  useEffect(() => {
+    if (!polling || !isDefaultTarget || !refreshDefaultCanvas) return;
+    return startDisplayPolling(refreshDefaultCanvas, HOOK_CANVAS_POLL_INTERVAL_MS, refreshDefaultCanvas);
+  }, [polling, isDefaultTarget, refreshDefaultCanvas]);
 
   useEffect(() => {
-    if (!isLive || isDefaultTarget) return;
+    if (!polling || isDefaultTarget) return;
     let cancelled = false;
     const flight = createSingleFlightGate();
     const reader = createOtterCanvasReader(baseUrl, selectedLiveTarget);
@@ -90,14 +94,15 @@ export function useOtterCanvasLiveTarget({
       cancelled = true;
       stop();
     };
-  }, [baseUrl, isDefaultTarget, isLive, selectedLiveTarget, targetOwner]);
+  }, [baseUrl, isDefaultTarget, polling, selectedLiveTarget, targetOwner]);
 
   const effectiveLiveSnapshot = isDefaultTarget ? defaultLiveSnapshot :
     targetedSnapshot?.owner === targetOwner ? targetedSnapshot.snapshot : null;
 
   return {
-    liveDevices,
-    liveDesktops,
+    liveDevices: sources.devices,
+    liveDesktops: sources.desktops,
+    isDefaultTarget,
     selectedLiveTarget,
     setSelectedLiveTarget,
     effectiveLiveSnapshot,

@@ -19,7 +19,7 @@ fn win_obs(
         width,
         height,
         pixel_digest: pixel_digest.map(str::to_owned),
-        preview_data_url: preview_data_url.map(str::to_owned),
+        preview_data_url: preview_data_url.map(Into::into),
         ..Default::default()
     }
 }
@@ -339,13 +339,11 @@ fn reconcile_keeps_upstream_linked_and_art_output_previews_over_stale_capture_or
     let reconciled = OtterCanvasDocument::reconcile_with_live_windows(Some(&base), &probe).unwrap();
     assert_eq!(
         reconciled.preview_source("right-linked"),
-        Some(&OtterCanvasPreviewSource::DataUrl(sky_url.to_owned())),
+        Some(&OtterCanvasPreviewSource::DataUrl(sky_url.into())),
     );
     assert_eq!(
         reconciled.preview_source("art-node"),
-        Some(&OtterCanvasPreviewSource::DataUrl(
-            art_result_url.to_owned()
-        )),
+        Some(&OtterCanvasPreviewSource::DataUrl(art_result_url.into())),
     );
 }
 

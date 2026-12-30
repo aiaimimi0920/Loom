@@ -2,6 +2,53 @@
 
 This document defines Loom's runtime contracts with Otter, declarative/hybrid workflows (`loom.workflow.v1`), and companion desktop applications: global connection control, two-level Host -> App Sessions hierarchy, Live Otter Canvas projection, workflow synchronization and child Art dependencies, multi-device execution/history sync, intra-workflow hybrid terminal relay, Otter display language control, and the Companion App Settings Hub.
 
+## Orch 计算接入
+
+**本机和受管 Otter 分别启用。** 只用 Loom 本机时无需 Otter；只用其他电脑时无需启用 Loom 本机计算。使用同一 NAccount 登录 Loom（需 `loom.bind`）与 Orch。连接本机 daemon 后，在桌面 **设置 → Loom → 网络 → Orch 本机计算**（可搜索 `Orch`）填写已登记的 Orch HTTPS 源，点「接入 Orch」。浏览器与远程连接不提供本机管理。下列管理命令均在 daemon 本机执行，仅限回环管理员调用。
+
+也可运行 `loom orch connect https://orch.example.com`（替换为实际登记的 HTTPS 源），用 `loom orch status` 检查 `wsConnected` 和 `lastConfirmedRevision`。首次连接只发布本机，不下载执行器。`loom orch devices` 列出本机与 Otter 设备。`loom orch share <hostId> ...` 用指定 ID **替换**共享列表，`loom orch unshare-all` 仅保留本机。共享本身不授予计算权限，但移出共享列表会撤销对应的 Loom 侧计算授权。`loom orch disconnect` 停止本机托管执行器、Otter 中继与上行并移除本地登记和相关计算授权，不等同于撤销账号绑定。停用或断开前先核查在途任务和驻留会话。
+
+两种托管方式均要求 Orch 开启 `NACCOUNT_ORCH_BINDING_STATUS=1` 并配置绑定复核凭据。部署方为 Loom daemon 设置 `LOOM_ORCH_PACKAGE_ORIGIN`（可信 HTTPS 源，不带路径）及 `LOOM_ORCH_PACKAGE_KEY`（独立固定的发布者 Ed25519 原始公钥，32 字节，标准带填充 Base64）。`packageConfigured` 仅表示配置通过检查，不代表网络、证书或发布内容已验证。`loom orch prepare windows-x86_64` 仅预缓存签名包，不启动、不配对。
+
+### Loom 本机
+
+控制通道在线后，在设置中填写只含可信项目子目录的父目录，仅编译时不填 Herdr 配置，点「启用本机计算」并确认，或执行 `loom orch enable "C:/OrchProjects"`。通过 `loom orch compute-status` 检查本机平台 `localPlatform` 和状态。Loom 复用下载引擎，验签、验摘要、探测协议后配对，执行器随 daemon 生命周期运行。首次成功后同一账号和绑定下自动恢复。`loom orch disable` 仅停止本机计算并清除本机启动授权，保留包缓存及隔离凭据。
+
+运行中 `compute-status` 返回 `canUpdate: true` 时使用 `loom orch update`。Loom 在旧进程服务期间校验新版本与协议，节点和 Hub 均确认空闲后才切换。检查 `updateStatus`：`busy` 表示任务或驻留会话尚未释放，稍后重新操作；`current` 表示当前版本就绪；`restored` 表示候选未通过接入检查，已恢复仍受信的旧包。用 `version`、`updateError` 和主状态 `status` 核对结果。恢复不会降低新下载的版本门槛。
+
+### 受管 Otter（Windows x64）
+
+1. 在目标机通过独立可信渠道取得同一发布者公钥，设置 `OTTER_ORCH_PACKAGE_KEY` 后以普通用户启动支持此功能的原生 Otter。无需配置包地址或输入 Orch 配对码。先连接目标 Loom，完成正常的 Device 认证与批准。仅已批准、已启用且有设备公钥的远程电脑可接入；不接受本机别名或重复主机。
+2. 在 Otter 托盘选择 **Loom · Orch 计算 → 允许安装签名组件并编译、测试项目…**，核对 Loom 地址，选择本机 `C:` 上与 Otter 配置目录互不包含的可信项目父目录，点「授权此 Loom」。授权只适用于该来源、Loom ID 与 Device ID。连接、投射、共享目录或 Loom 管理员的操作都不能替代这一步。
+3. 在 Loom 本机上述设置的 **Otter 设备计算** 中勾选目标，点「启用计算」并核对设备名和 ID。也可使用下表命令。启用、升级要求当前账号有执行权限、控制通道在线且包源和公钥已配置。一次最多 127 台，共享的远程设备总数也不能超过 127 台。
+
+| 本机命令 | 效果 |
+| --- | --- |
+| `loom orch otter-status` | 查看各设备的 `hostId`、在线状态 `online`、授权 `enabled`、执行器 `status`、`version`、`herdr` 和错误 `code`。 |
+| `loom orch otter-enable <hostId> ...` | 启用计算并将所选设备加入共享列表，不替换其他设备。只有目标机发来有效的授权请求后才开始分发。 |
+| `loom orch otter-update <hostId> ...` | 对已启用设备「检查并升级」。`busy` 等待任务和驻留释放，`restored` 表示仍在使用受信旧版，需检查 `code` 和 `version`。 |
+| `loom orch otter-disable <hostId> ...` | 「停用计算」并取消相应共享。设备离线时也可撤销；不会清除 Otter 端的本地授权。 |
+
+管理端使用 `GET /v1/orch-uplink/otter-compute` 查询，`POST` 到同一路径只提交 `action`（`enable`、`update`、`disable`）和 `deviceIds`。操作回执不是安装成功证明；结果不明确时先刷新核对。`awaiting_consent` 表示尚未收到本代有效的计算请求，先查 Otter 版本、连接和本地授权。`online` 或 `enabled` 不等于 `connected`，后者也不保证项目有空闲槽。
+
+设备端仅通过 Device HTTPS 的 `POST /v1/otter/orch-compute` 收发计算数据。Otter 检查客户端固定的全部地址，只允许私网、链路本地和回环地址；即使只有一个公网地址也会拒绝。Loom 复核设备身份、会话、序号和计算授权。正常续期时 Otter 在两次轮询之间替换凭据，新旧会话须均有效、设备公钥与代次不变且新凭据到期更晚。
+
+仅 Loom 连接发布源和 Hub，保管配对凭据并中继任务、回执和产物。相同摘要复用缓存；Otter 收到签名清单和每片最多 384 KiB 的包数据后独立验签、核对平台、版本、大小和摘要，探测协议后再启动。不会执行残包或回退到公网直连。
+
+在 Loom 停用再启用同一台设备时，签名目录中的计算授权指纹 `computeEpoch` 和执行器 ID 随之更新，主机资源 ID 不变。旧授权下的待批任务不能通过重新启用恢复，新执行器也不接管旧队列。正常重启、凭据续期和执行包升级不会轮换这份授权。
+
+Otter 断开连接或退出时停止受管进程，重连时需重新核验已有授权。在目标机选择「撤销计算权限」可单独清除本地授权，不会替 Loom 取消共享。旧版手工配对仅供已有直连节点兼容，不与受管模式混用。开发版的隔离联测不代表正式发布、真人桌面验收或实体三机联测。
+
+### 本机与受管 Otter 的任务、回传与驻留
+
+目录和控制通道不执行任意命令。等执行器上报项目和可用槽后，在 Orch **计算单元池 → 目标详情 → 新建任务** 固定节点与项目并审批。目录超过 60 秒未更新时停止新派发，不会自动改派到本机。命令以执行器用户权限运行，项目目录不是系统沙箱。详见 Orchestrator 仓库 `docs/LOOM_COMPUTE.md`。
+
+- 默认只运行审批命令。选择目标机上已授权的项目，使用 `rustc`、`cc`、`gcc`、`g++`、`clang` 或 `clang++`，参数以独立的 `-o`、新文件名结尾，可勾选「回传新产物」。只回传成功生成的一个普通文件（≤16 MiB），工作区所有者在 30 分钟内下载并校验。已有同名文件会在编译前被拒绝。
+- 支持 `loom-bundle-v1` 的托管节点可改选「回传新建的 orch-out/」：审批命令成功后只打包本次新目录内的普通文件，ZIP ≤64 MiB，最多 256 个条目。与单文件回传互斥，拒绝复用旧目录、点开头的条目和链接。不会清空项目。
+- 可选 Windows Herdr v1：按 Orchestrator 的 `docs/HERDR_RESIDENT.md` 配好同用户可见的 Core、App 和独立适配器。Loom 本机使用 `loom orch enable "C:/OrchProjects" --herdr-config "C:/OrchPrivate/herdr.toml"`；受管电脑在各自的 Otter 中单独选择「允许 Herdr 会话…」。配置须在目标机的项目和宿主配置目录之外，≤64 KiB，启动时复核摘要。修改前先停用本机计算或在 Otter 中「撤销 Herdr 权限」，再重新授权。撤销 Herdr 不撤销 Otter 编译和测试权限。
+- 驻留默认只读。仅当配置顶层 `writable_projects = ["build"]`、同名项目绑定了 Space，且任务固定到有相应写入标签的节点并选择 `Implementer` 后，才可审批项目写入。普通命令权限不自动转换为 Agent 授权。
+- 发布端使用 Orchestrator 的 `scripts/loom-publish.mjs publish` 和 `check` 落盘与回读签名包，详见该仓库 `docs/LOOM_COMPUTE.md`。Loom 本机仍只使用已固定的源和公钥，不接受任务指定的包地址。
+
 ## 1. Global Otter<->Loom connection control
 
 Each Otter process connects to one global Loom hub at a time, sharing connection state across all pinned stickers/units (`apps/daemon/src/connection_policy.rs` and `apps/daemon/src/runtime/otter_connection_routes.rs`).

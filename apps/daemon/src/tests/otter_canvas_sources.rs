@@ -96,6 +96,13 @@ fn otter_canvas_sources_and_target_scoping_expose_devices_groups_and_walls() {
     assert!(otter_sync::device_canvas_snapshot(&session_dir, &remote_id)
         .unwrap()
         .is_none());
+    assert!(!otter_sync::device_canvas_counts(&session_dir)
+        .unwrap()
+        .contains_key(&remote_id));
+    assert_eq!(
+        otter_sync::device_canvas_counts(&root).unwrap()[&remote_id],
+        1
+    );
 
     let endpoint_id = format!("tile-{}", "a".repeat(64));
     let output_id = format!("monitor-{}", "b".repeat(64));

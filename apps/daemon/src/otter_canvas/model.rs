@@ -183,7 +183,8 @@ pub(crate) struct OtterCanvasEdge {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum OtterCanvasPreviewSource {
     File(PathBuf),
-    DataUrl(String),
+    // Immutable image bytes are shared by the base, live and overlay documents.
+    DataUrl(std::sync::Arc<str>),
 }
 
 // A frozen canvas snapshot scoped to one connected component, plus each member

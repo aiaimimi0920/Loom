@@ -55,6 +55,7 @@ export const SETTINGS_SEARCH_CATALOG: readonly SettingsCatalogEntry[] = [
   { id: "loom-ai-images", app: "loom", category: "ai", titleKey: "settings.images.tab", keywords: ["image", "upload"], keywordKey: "settings.images.access" },
   { id: "loom-cache-policy", app: "loom", category: "cache", titleKey: "settings.cache.loomLocalLabel", keywords: ["cache", "retention", "clean"] },
   { id: "loom-proxy", app: "loom", category: "network", titleKey: "settings.network.proxyModeTitle", keywords: ["proxy", "network", "socks5", "http"] },
+  { id: "loom-orch", app: "loom", category: "network", titleKey: "settings.orch.title", keywords: ["orch", "orchestrator", "compute", "herdr", "otter"], keywordKey: "settings.orch.otter.title" },
   { id: "loom-about", app: "loom", category: "about", titleKey: "settings.about.version", keywords: ["version", "update", "log", "about"] },
   { id: "otter-language", app: "hook", category: "general", titleKey: "settings.general.languageTitle", keywords: ["otter", "language", "device"] },
   { id: "otter-theme", app: "hook", category: "general", titleKey: "settings.general.themeTitle", keywords: ["otter", "theme", "appearance"] },

@@ -3,11 +3,13 @@
 import { zhHansSettingsCapabilities } from "./settingsCapabilities.ts";
 import { zhHansSettingsCloud } from "./settingsCloud.ts";
 import { zhHansSettingsAi } from "./settingsAi.ts";
+import { zhHansSettingsOrch } from "./settingsOrch.ts";
 
 export const zhHansSettings = {
   ...zhHansSettingsCapabilities,
   ...zhHansSettingsCloud,
   ...zhHansSettingsAi,
+  ...zhHansSettingsOrch,
   "settings.builtin.title": "全局快捷键",
   "settings.builtin.action": "要绑定的动作",
   "settings.builtin.suppress": "全屏时释放截图快捷键",

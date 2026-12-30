@@ -1,6 +1,6 @@
 // React hook binding components to Loom's active DisplayLanguage without restarting.
 
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { type MessageArguments } from "./catalog.ts";
 import { type DisplayLanguage } from "./displayLanguage.ts";
 import { currentLanguage, setLanguage, subscribeLanguage, uiFormatFor, uiTextFor } from "./uiText.ts";
@@ -14,10 +14,10 @@ export interface UiTextHandle {
 
 export function useUiText(): UiTextHandle {
   const language = useSyncExternalStore(subscribeLanguage, currentLanguage, currentLanguage);
-  return {
+  return useMemo<UiTextHandle>(() => ({
     language,
     setLanguage,
     t: (id: string) => uiTextFor(language, id),
     tf: (id: string, args: MessageArguments) => uiFormatFor(language, id, args),
-  };
+  }), [language]);
 }

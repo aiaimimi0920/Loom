@@ -163,6 +163,9 @@ fn route_authenticated(
     ) {
         return response;
     }
+    if route_path == crate::orch_uplink::OTTER_COMPUTE {
+        return crate::orch_uplink::route_device(request, authenticated_device_id.as_deref(), device_registry, control_plane_root);
+    }
     if let Some(response) = terminal_relay::route(
         request,
         route_path,
@@ -193,6 +196,14 @@ fn route_authenticated(
         return response;
     }
     if admin_authenticated {
+        if let Some(response) = orch_uplink::route_admin(
+            request,
+            route_path,
+            device_registry,
+            control_plane_root,
+        ) {
+            return response;
+        }
         if request.method == "GET" && route_path == "/v1/devices/hierarchy" {
             return build_devices_hierarchy_response(
                 device_registry,
@@ -322,16 +333,16 @@ fn route_authenticated(
         }
         let result = if let Some(action) = route_path.strip_prefix("/v1/naccount/") {
             if action == "start"
-                && reqwest::Url::parse(settings_base_url)
-                    .ok()
-                    .is_none_or(|url| url.origin().ascii_serialization() != "http://127.0.0.1:8765")
+                && reqwest::Url::parse(settings_base_url).ok().is_none_or(|url| {
+                    url.origin().ascii_serialization() != naccount::expected_callback_origin()
+                })
             {
                 return structured_error(
                     409,
                     json!({"code":"naccount_callback_port_required", "message":"naccount_callback_port_required"}),
                 );
             }
-            naccount::handle(control_plane_root, action)
+            naccount::handle_with_body(control_plane_root, action, request.body.as_bytes())
         } else if let Some(action) = route_path.strip_prefix("/v1/hosted-accounts/") {
             hosted_accounts::handle(control_plane_root, action, &request.body)
         } else {

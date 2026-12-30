@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import { ArtPanel } from "../src/components/art/ArtPanel";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
 import { setLanguage, uiText } from "../src/i18n";
-import { DEFAULT_LOOM_SETTINGS, type LoomFramework } from "../src/services/loomApi";
+import { DEFAULT_LOOM_SETTINGS, type LoomFramework, type LoomMcpServer } from "../src/services/loomApi";
 
 setLanguage("en");
 const network = window.fetch.bind(window);
@@ -16,6 +16,7 @@ window.fetch = async (input, init) => {
   const path = String(input);
   if (!path.includes("/v1/")) return network(input, init);
   if (init?.method === "POST") {
+    if (path.endsWith("/v1/arts/auto-update")) return Response.json({ updated: [] });
     if (path.endsWith("/v1/asset-library/catalog")) return Response.json({ items: [], nextAfter: null });
     if (path.endsWith("/v1/frameworks/workflow/install")) {
       catalogWrites.push(path);
@@ -84,12 +85,62 @@ function select(file: File) {
   input.dispatchEvent(new Event("change", { bubbles: true }));
   if (input.value) throw Error("Same-file retry not possible");
 }
+
+async function searchRegistry(root: ReturnType<typeof createRoot>) {
+  frameworks.push(framework);
+  let reads = 0;
+  const metadata = { dependencies: { framework: "process", mcpServers: [{ id: "sample" }] } };
+  const tools = Array.from({ length: 32 }, (_, index) => ({
+    id: `test-${index}`, name: index === 0 ? "Image" : `Images ${index}`,
+    get metadata() { if (index === 1) ++reads; return metadata; },
+  }));
+  const render = (servers: LoomMcpServer[]) => root.render(<LoomUiProvider>
+    <ArtPanel tools={tools} mcpServers={servers} workflows={[]} baseUrl={location.origin}
+    refresh={async () => {}} pendingCreationRequest={null} onCreationRequestHandled={() => {}} /></LoomUiProvider>);
+  render([]);
+  const count = () => document.querySelectorAll(".art-registry-row").length;
+  const pill = () => document.querySelectorAll<HTMLButtonElement>(".unified-secret-field__pill")[1];
+  await until(() => count() === tools.length && !!pill(), "Installed Art fixture did not load");
+  pill().click();
+  await until(() => pill().getAttribute("aria-pressed") === "true", "Process filter not selected");
+  const search = (value: string) => {
+    const input = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  reads = 0;
+  search("Images");
+  await until(() => count() === tools.length - 1, "Registry search returned incorrect rows");
+  if (reads !== 0) throw Error("Registry search recomputed metadata for an unchanged row");
+  const [installed, store] = document.querySelectorAll<HTMLElement>('[role="tab"]');
+  installed.focus();
+  installed.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+  await until(() => store.getAttribute("aria-selected") === "true", "Store not selected");
+  reads = 0;
+  search("Other");
+  store.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
+  await until(() => installed.getAttribute("aria-selected") === "true", "Registry not restored");
+  if (reads !== 0 || count() !== tools.length - 1) throw Error("Store search invalidated installed Arts");
+
+  const status = () => document.querySelector('.art-registry-row [title="sample"]')?.textContent;
+  if (status() !== uiText("art.registry.mcpStatus.missing")) throw Error("Missing MCP not reported");
+  setLanguage("zh-Hans");
+  await until(() => status() === uiText("art.registry.mcpStatus.missing"), "Stale row language");
+  render([{ id: "sample", name: "Sample", command: "fixture", enabled: false }]);
+  await until(() => status() === uiText("art.registry.mcpStatus.disabled"), "Stale MCP status");
+  setLanguage("en");
+  frameworks.pop();
+}
+
 async function run() {
-  createRoot(document.getElementById("root")!).render(<LoomUiProvider>
+  const root = createRoot(document.getElementById("root")!);
+  await searchRegistry(root);
+  root.render(<LoomUiProvider key="install">
     <ArtPanel tools={[]} mcpServers={[]} workflows={[]} baseUrl={location.origin}
       refresh={async () => { ++refreshes; }} pendingCreationRequest={null} onCreationRequestHandled={() => {}} />
   </LoomUiProvider>);
-  await until(() => !!button(uiText("art.action.manageFrameworks")), "Cannot open framework management");
+  await until(() => !document.querySelector(".art-registry-row") && !!button(uiText("art.action.manageFrameworks")),
+    "Cannot open framework management");
   await checkArtTabKeyboard();
   button(uiText("art.action.manageFrameworks"))!.click();
   await until(() => !!dialog()?.innerText.includes(uiText("art.framework.empty")), "Empty registry not shown");

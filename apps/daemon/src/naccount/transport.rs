@@ -1,4 +1,4 @@
-use super::{error, Result, ISSUER};
+use super::{active_issuer, error, is_loopback_issuer_active, Result};
 use loom_security::network::{secure_client, OutboundPolicy};
 use reqwest::blocking::{Client, Response};
 use serde_json::Value;
@@ -9,7 +9,7 @@ pub(super) fn client() -> Result<Client> {
         "Loom-NAccount/1",
         Duration::from_secs(10),
         OutboundPolicy {
-            allow_http_loopback: false,
+            allow_http_loopback: is_loopback_issuer_active(),
             allow_private_networks: false,
             allowed_domains: vec![],
             max_redirects: 0,
@@ -82,7 +82,7 @@ pub(super) fn vault_request(
         return Err(error(400, "hosted_account_invalid"));
     }
     let http = client()?;
-    let url = format!("{ISSUER}{path}");
+    let url = format!("{}{path}", active_issuer());
     let builder = match method {
         "GET" => http.get(url),
         "POST" => http.post(url),

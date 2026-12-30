@@ -34,7 +34,10 @@ fn parse_canvas_groups(root: &Value) -> Vec<OtterCanvasGroup> {
     groups
 }
 
-fn rewrite_preview_url_with_target(preview_url: Option<&str>, target: Option<&str>) -> Option<String> {
+fn rewrite_preview_url_with_target(
+    preview_url: Option<&str>,
+    target: Option<&str>,
+) -> Option<String> {
     let url = preview_url?;
     let Some(target) = target.map(str::trim).filter(|value| !value.is_empty()) else {
         return Some(url.to_owned());
@@ -99,8 +102,7 @@ fn rebuild_scoped_document(
             .get(node.id.as_str())
             .cloned()
             .unwrap_or_else(|| sanitize_workflow_node_id(&node.id));
-        node.upstream_workflow_node_ids =
-            upstream_ids.remove(node.id.as_str()).unwrap_or_default();
+        node.upstream_workflow_node_ids = upstream_ids.remove(node.id.as_str()).unwrap_or_default();
     }
     let preview_sources = base
         .preview_sources
@@ -212,7 +214,8 @@ impl OtterCanvasDocument {
                     width: node.width,
                     height: node.height,
                 };
-                if !bounds_intersect(node_rect, tile.source_rect) || !seen_nodes.insert(node.id.clone())
+                if !bounds_intersect(node_rect, tile.source_rect)
+                    || !seen_nodes.insert(node.id.clone())
                 {
                     continue;
                 }
@@ -321,7 +324,7 @@ impl OtterCanvasDocument {
             if preview_ok {
                 preview_sources.insert(
                     item.unit_id.clone(),
-                    OtterCanvasPreviewSource::DataUrl(data_url),
+                    OtterCanvasPreviewSource::DataUrl(data_url.into()),
                 );
             }
             nodes.push(OtterCanvasNode {

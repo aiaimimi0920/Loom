@@ -44,6 +44,8 @@ interface OtterCanvasThumbnailProps {
   snapshot: OtterCanvasSnapshot | null;
   baseUrl: string;
   error: string | null;
+  online?: boolean;
+  refreshDefaultCanvas?: () => void;
   tools?: LoomToolDefinition[];
   onCreateWorkflowArt?: (request: WorkflowArtCreationRequest) => void;
 }
@@ -70,6 +72,8 @@ function CanvasWorkspace({
   snapshot,
   baseUrl,
   error,
+  online = true,
+  refreshDefaultCanvas,
   tools = EMPTY_TOOLS,
   onCreateWorkflowArt,
 }: OtterCanvasThumbnailProps) {
@@ -92,6 +96,8 @@ function CanvasWorkspace({
   const liveTarget = useOtterCanvasLiveTarget({
     baseUrl,
     isLive,
+    online,
+    refreshDefaultCanvas,
     defaultLiveSnapshot: snapshot,
   });
   const sourceSnapshot = isLive ? liveTarget.effectiveLiveSnapshot :
@@ -340,7 +346,7 @@ function CanvasWorkspace({
     setValueDraft((previous) => ({ ...previous, [key]: value }));
   };
 
-  const showOfflineNotice = Boolean(error && !snapshot);
+  const showOfflineNotice = isLive && liveTarget.isDefaultTarget && Boolean(error && !snapshot);
 
   return (
     <section
@@ -373,14 +379,15 @@ function CanvasWorkspace({
         onAddToDesktop={() => void addWorkflowToDesktop()}
         onAddAsArt={() => void addWorkflowAsArt()}
       />
-      {error && !snapshot ? <Notice tone="danger">{error}</Notice> : null}
+      {showOfflineNotice ? <Notice tone="danger">{error}</Notice> : null}
       <OtterCanvasSurface
         snapshot={activeSnapshot}
-        layout={canvasViewport.layout}
+        layout={canvasViewport.sceneLayout}
+        sceneTransform={canvasViewport.sceneTransform}
         baseUrl={baseUrl}
         surfaceWidth={canvasViewport.surfaceWidth}
         surfaceHeight={canvasViewport.surfaceHeight}
-        scale={canvasViewport.viewport.scale}
+        viewport={canvasViewport.viewport}
         hasNodes={hasNodes}
         isPanning={canvasViewport.isPanning}
         selectedNodeId={selectedNodeId}

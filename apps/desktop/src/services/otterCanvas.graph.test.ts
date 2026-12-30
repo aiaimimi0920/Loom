@@ -7,9 +7,11 @@ import {
   connectedNodeIds,
   edgeWorldEndpoints,
   isEdgeHighlighted,
+  projectCanvasPortOverlays,
+  viewportLayout,
   type OtterCanvasSnapshot,
 } from "./otterCanvas.ts";
-import { pipeline } from "./otterCanvas.test-fixtures.ts";
+import { ioSnapshot, pipeline } from "./otterCanvas.test-fixtures.ts";
 
 test("connectedNodeIds returns the whole component reachable in either direction", () => {
   assert.deepEqual([...connectedNodeIds(pipeline, "b")].sort(), ["a", "b", "c"]);
@@ -47,8 +49,69 @@ test("edgeWorldEndpoints consumes daemon geometry when present", () => {
   });
 });
 
+test("inferred ports retain first-seen order, disabled inputs and untyped edge state", () => {
+  const layout = viewportLayout(pipeline, { scale: 1, offsetX: 0, offsetY: 0 });
+  layout.nodes[1].params = { image: "__DISABLED__" };
+  layout.nodes[2].kind = "unknown";
+  layout.nodes[3].params = { image: "__DISABLED__" };
+  const edges = [" mask ", "image", "mask", null].map((targetPortId, i) => ({
+    ...pipeline.edges[0], id: `multi-${i}`, targetPortId, sourcePortId: i === 1 ? "other" : "out",
+  }));
+  const { ports, wires } = projectCanvasPortOverlays(layout, [...edges, pipeline.edges[1]], new Set(["a"]), true);
+  assert.deepEqual(ports.map(p => `${p.key}:${p.state}`), [
+    "a:input:image:idle", "a:output:out:active", "a:output:other:active",
+    "b:input:image:connected", "b:input:mask:connected", "b:output:output:connected",
+    "c:input:input:connected", "lonely:output:output:idle",
+  ]);
+  assert.equal(wires.length, 5);
+  assert.equal(wires[2].target, ports[4].wireTip);
+  assert.equal(wires[3].target, ports[3].wireTip);
+  assert.equal(wires[0].active, false);
+});
+
+test("empty port lists use first matching node geometry, complete point pairs and mixed tips", () => {
+  const layout = viewportLayout(pipeline, { scale: 2, offsetX: 10, offsetY: 15 });
+  layout.nodes[0].outputPorts = [];
+  layout.nodes[1].inputPorts = [];
+  layout.nodes[1].minified = true;
+  layout.nodes.push({ ...layout.nodes[0], x: 900 });
+  const edges = [
+    { ...pipeline.edges[0], sourcePoint: { x: 99, y: 99 } },
+    { ...pipeline.edges[0], id: "missing", targetNodeId: "gone" },
+    { ...pipeline.edges[0], id: "points", targetNodeId: "gone", sourcePoint: { x: 20, y: 25 }, targetPoint: { x: 30, y: 35 } },
+    { ...pipeline.edges[0], id: "mixed", targetNodeId: "c" },
+  ];
+  const { ports, wires } = projectCanvasPortOverlays(layout, edges, new Set(), false);
+  assert.deepEqual(wires.map(w => w.id), ["e1", "points", "mixed"]);
+  assert.deepEqual(wires[0].source, { x: 146, y: 50 });
+  assert.deepEqual(wires[0].target, { x: 376, y: 50 });
+  assert.deepEqual(wires[1].source, { x: 20, y: 20 });
+  assert.deepEqual(wires[1].target, { x: 40, y: 40 });
+  assert.deepEqual(wires[2].source, wires[0].source);
+  assert.equal(wires[2].target, ports.find(p => p.key === "c:input:image")!.wireTip);
+});
+
 test("connectedNodeIds isolates a node with no edges", () => {
   assert.deepEqual([...connectedNodeIds(pipeline, "lonely")], ["lonely"]);
+});
+
+test("overlay fallback reads node and edge ids a bounded number of times per item", () => {
+  const ids = Array.from({ length: 256 }, (_, i) => `node-${i}`);
+  const graph = ioSnapshot(ids, ids.slice(1).map((id, i) => [ids[i], id]));
+  const layout = viewportLayout(graph, { scale: 1, offsetX: 0, offsetY: 0 });
+  let nodeReads = 0;
+  let edgeReads = 0;
+  // One inferred side triggers port discovery; the other has no tips and needs node geometry.
+  layout.nodes = layout.nodes.map(node => ({
+    ...node, inputPorts: [], get id() { nodeReads++; return node.id; },
+  }));
+  const edges = graph.edges.map(edge => ({
+    ...edge, get sourceNodeId() { edgeReads++; return edge.sourceNodeId; },
+  }));
+  const { wires } = projectCanvasPortOverlays(layout, edges, new Set(), false);
+  assert.equal(wires.length, edges.length);
+  assert.ok(nodeReads < ids.length * 24, `excessive node scans: ${nodeReads}`);
+  assert.ok(edgeReads < edges.length * 12, `excessive edge scans: ${edgeReads}`);
 });
 
 test("connectedNodeIds returns empty for null or unknown node", () => {

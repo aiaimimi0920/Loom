@@ -5,10 +5,12 @@ use loom_tool_registry::credentials::{
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Account {
     #[serde(default)]
     pub issuer: String,
+    #[serde(default)]
+    pub loom_bind: bool,
     pub client_id: String,
     pub state: String,
     pub verifier: String,
@@ -38,7 +40,7 @@ impl Store {
             })
             .transpose()
             // Pre-cutover records are unbound. Never relabel them or forward their tokens.
-            .map(|account| account.filter(|a| a.issuer == super::ISSUER))
+            .map(|account| account.filter(|a| a.issuer == super::active_issuer()))
     }
     pub fn save(&self, account: &Account) -> Result<()> {
         if !cfg!(windows) {

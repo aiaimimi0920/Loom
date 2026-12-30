@@ -126,7 +126,9 @@ fn installed_javascript_surface_mounts_with_a_verified_entry_resource_and_fallba
             assert_eq!(content_type, "application/javascript");
             assert_eq!(body, source);
         }
-        RouteResponse::SharedText { .. } => panic!("expected JavaScript bytes, not shared text"),
+        RouteResponse::SharedText { .. } | RouteResponse::SharedBinary { .. } => {
+            panic!("expected owned JavaScript bytes")
+        }
         RouteResponse::Text { status, body }
         | RouteResponse::TextWithHeaders { status, body, .. } => {
             panic!("expected JavaScript entry bytes, got {status}: {body}")
@@ -171,7 +173,9 @@ fn installed_javascript_surface_mounts_with_a_verified_entry_resource_and_fallba
             assert_eq!(content_type, "application/javascript");
             assert_eq!(body, source);
         }
-        RouteResponse::SharedText { .. } => panic!("expected remounted bytes, not shared text"),
+        RouteResponse::SharedText { .. } | RouteResponse::SharedBinary { .. } => {
+            panic!("expected owned remounted bytes")
+        }
         RouteResponse::Text { status, body }
         | RouteResponse::TextWithHeaders { status, body, .. } => {
             panic!("expected remounted JavaScript entry bytes, got {status}: {body}")
@@ -214,7 +218,9 @@ fn installed_javascript_surface_mounts_with_a_verified_entry_resource_and_fallba
             assert_eq!(body["error"]["code"], "surface_resource_lease_rejected");
         }
         RouteResponse::SharedText { .. } => panic!("expected a lease rejection, not shared text"),
-        RouteResponse::Binary { .. } => panic!("disposed lease still returned bytes"),
+        RouteResponse::Binary { .. } | RouteResponse::SharedBinary { .. } => {
+            panic!("disposed lease still returned bytes")
+        }
     }
     let _ = fs::remove_dir_all(root);
 }
@@ -297,7 +303,10 @@ fn modular_javascript_surface_sources_are_bounded_and_assembled_in_manifest_orde
     .expect("write repeated-entry descriptor");
     let error = load_surface_javascript_source(&root, &art_dir, &variant)
         .expect_err("reject entry repeated as a source file");
-    assert!(error.to_string().contains("must not repeat entry"), "{error:#}");
+    assert!(
+        error.to_string().contains("must not repeat entry"),
+        "{error:#}"
+    );
     fs::write(root.join("arts/escape.js"), b"const escaped = true;")
         .expect("write out-of-package source");
     fs::write(
@@ -311,7 +320,10 @@ fn modular_javascript_surface_sources_are_bounded_and_assembled_in_manifest_orde
     .expect("write escaping descriptor");
     let error = load_surface_javascript_source(&root, &art_dir, &variant)
         .expect_err("reject source outside the immutable package");
-    assert!(error.to_string().contains("escapes its immutable package"), "{error:#}");
+    assert!(
+        error.to_string().contains("escapes its immutable package"),
+        "{error:#}"
+    );
     fs::write(
         &descriptor_path,
         serde_json::to_vec(&descriptor).expect("restore source descriptor JSON"),

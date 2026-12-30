@@ -1,7 +1,6 @@
 import {
   DEFAULT_OTTER_BRIDGE_URL,
   fallbackSnapshot,
-  HOOK_CANVAS_POLL_INTERVAL_MS,
   navigationItems,
   RuntimeConfig,
   SectionId,
@@ -35,7 +34,6 @@ import {
 } from "./services/otterCanvas";
 import { createLatestRequestGate, createSingleFlightGate } from "./services/latestRequest";
 import { refreshSharedSnapshot } from "./services/snapshotRefresh";
-import { startDisplayPolling } from "./services/displayPolling";
 import {
   DEFAULT_LOOM_DAEMON_URL,
   getLoomSettings,
@@ -145,7 +143,9 @@ export default function App() {
         }
       } catch (error) {
         if (otterCanvasRequestGate.current.isCurrent(requestToken)) {
-          setCanvasFailure({ baseUrl, message: error instanceof Error ? error.message : uiText("otter.canvas.readFailed") });
+          const message = error instanceof Error ? error.message : uiText("otter.canvas.readFailed");
+          setCanvasFailure(previous => previous?.baseUrl === baseUrl && previous.message === message
+            ? previous : { baseUrl, message });
         }
       }
     });
@@ -177,9 +177,6 @@ export default function App() {
       abortController.abort();
       snapshotRequestGate.current.invalidate();
       snapshotSingleFlight.current.invalidate();
-      otterCanvasReader.current = null;
-      otterCanvasRequestGate.current.invalidate();
-      otterCanvasSingleFlight.current.invalidate();
     };
   }, []);
 
@@ -202,27 +199,18 @@ export default function App() {
     };
   }, [snapshot.baseUrl, snapshot.connectionState]);
 
-  useEffect(() => {
-    if (otterCanvasRefreshTrigger === null) {
-      otterCanvasReader.current = null;
-      otterCanvasRequestGate.current.invalidate();
-      otterCanvasSingleFlight.current.invalidate();
-      return;
-    }
-    void refreshOtterCanvas(snapshot.baseUrl);
-  }, [otterCanvasRefreshTrigger, refreshOtterCanvas, snapshot.baseUrl]);
+  // Keep the default cursor across navigation, never across daemon sessions.
+  useEffect(() => () => {
+    otterCanvasReader.current = null;
+    otterCanvasRequestGate.current.invalidate();
+    otterCanvasSingleFlight.current.invalidate();
+  }, [snapshot.baseUrl, snapshot.connectionState]);
 
-  // Auto-sync the Otter canvas while online. Otter persists position and image
-  // edits to session.json without always emitting a bridge broadcast, so poll
-  // the snapshot on an interval. Conditional reads acknowledge unchanged content
-  // without returning nodes or reloading previews.
-  useEffect(() => {
-    if (otterCanvasRefreshTrigger === null || activeSection !== "otter-bridge") {
-      return;
-    }
-    return startDisplayPolling(() => {
-      void refreshOtterCanvas(snapshot.baseUrl);
-    }, HOOK_CANVAS_POLL_INTERVAL_MS);
+  // The workspace owns the timer. A bridge invalidation changes this callback so
+  // a visible default canvas catches up immediately, not on the next interval.
+  const refreshDefaultCanvas = useMemo(() => {
+    if (otterCanvasRefreshTrigger === null || activeSection !== "otter-bridge") return null;
+    return () => void refreshOtterCanvas(snapshot.baseUrl);
   }, [activeSection, otterCanvasRefreshTrigger, refreshOtterCanvas, snapshot.baseUrl]);
 
   useEffect(() => {
@@ -431,6 +419,7 @@ export default function App() {
                 baseUrl={snapshot.baseUrl}
                 otterCanvas={otterCanvas}
                 otterCanvasError={otterCanvasError}
+                refreshDefaultCanvas={refreshDefaultCanvas}
                 tools={snapshot.tools}
                 onCreateWorkflowArt={openWorkflowArtCreator}
               />

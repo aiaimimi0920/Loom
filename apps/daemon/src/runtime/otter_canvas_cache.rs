@@ -48,24 +48,14 @@ fn apply_otter_canvas_runtime_overlays(
         node.result_candidates = state.result_candidates.clone();
         node.selected_result_index = state.selected_result_index;
     }
-    let preview_overrides = statuses
-        .iter()
-        .filter_map(|(node_id, state)| {
-            state.preview_data_url.as_ref().map(|data_url| {
-                (
-                    node_id.clone(),
-                    data_url.clone(),
-                    state.preview_cache_token.clone(),
-                )
-            })
-        })
-        .collect::<Vec<_>>();
-    for (node_id, data_url, cache_token) in preview_overrides {
-        document.override_preview_source(
-            &node_id,
-            otter_canvas::OtterCanvasPreviewSource::DataUrl(data_url),
-            cache_token.as_deref(),
-        );
+    for (node_id, state) in statuses {
+        if let Some(data_url) = &state.preview_data_url {
+            document.override_preview_source(
+                node_id,
+                otter_canvas::OtterCanvasPreviewSource::DataUrl(Arc::clone(data_url)),
+                state.preview_cache_token.as_deref(),
+            );
+        }
     }
     if let Some(overlay_revision) = otter_canvas_overlay_revision(&document.snapshot, statuses) {
         document.snapshot.revision =
@@ -73,11 +63,18 @@ fn apply_otter_canvas_runtime_overlays(
     }
 }
 
-// The base cache and overlay cache each keep just the currently active document.
+struct ReconciledOtterCanvas {
+    base: Arc<otter_canvas::OtterCanvasDocument>,
+    probe_started_at: Instant,
+    probe: otter_canvas::LiveDesktopProbeSnapshot,
+    document: Arc<otter_canvas::OtterCanvasDocument>,
+}
+
+// Each layer keeps only the currently active document.
 #[derive(Default)]
 struct ActiveOtterCanvasCache {
     base: otter_canvas::OtterCanvasDocumentCache,
-    live_reconciled: Option<Arc<otter_canvas::OtterCanvasDocument>>,
+    live_reconciled: Option<ReconciledOtterCanvas>,
     overlay: Option<(
         Arc<otter_canvas::OtterCanvasDocument>,
         HashMap<String, OtterCanvasRuntimeNodeState>,
@@ -88,6 +85,7 @@ static ACTIVE_OTTER_CANVAS_CACHE: OnceLock<Mutex<ActiveOtterCanvasCache>> = Once
 
 fn load_active_otter_canvas_document() -> Result<Arc<otter_canvas::OtterCanvasDocument>> {
     let session_path = otter_session_path();
+    let requested_at = Instant::now();
     let mut cache = ACTIVE_OTTER_CANVAS_CACHE
         .get_or_init(|| Mutex::new(ActiveOtterCanvasCache::default()))
         .lock()
@@ -114,49 +112,87 @@ fn load_active_otter_canvas_document() -> Result<Arc<otter_canvas::OtterCanvasDo
         cache.base.read(&session_path)?
     };
     drop(live);
-    let base = if let Some(probe) = probe_local_otter_desktop_windows(&session_path) {
-        if let Some(reconciled) = otter_canvas::OtterCanvasDocument::reconcile_with_live_windows(
-            Some(persisted_base.as_ref()),
-            &probe,
-        ) {
-            if let Some(prior) = cache.live_reconciled.as_ref() {
-                if prior.snapshot.revision == reconciled.snapshot.revision
-                    && prior.snapshot.updated_at == reconciled.snapshot.updated_at
-                {
-                    Arc::clone(prior)
-                } else {
-                    let next = Arc::new(reconciled);
-                    cache.live_reconciled = Some(Arc::clone(&next));
-                    next
-                }
-            } else {
-                let next = Arc::new(reconciled);
-                cache.live_reconciled = Some(Arc::clone(&next));
-                next
-            }
-        } else {
+    // Check host isolation before even considering a shared observation.
+    let base = match local_otter_desktop_probe() {
+        Some(probe) => cache.refresh(persisted_base, requested_at, probe),
+        None => {
             cache.live_reconciled = None;
             persisted_base
         }
-    } else {
-        cache.live_reconciled = None;
-        persisted_base
     };
     let statuses = otter_canvas_runtime_statuses()
         .lock()
         .map_err(|_| anyhow::anyhow!("Otter canvas status lock poisoned"))?;
-    if statuses.is_empty() {
-        cache.overlay = None;
-        return Ok(base);
-    }
-    if let Some((prior_base, prior_statuses, document)) = cache.overlay.as_ref() {
-        if Arc::ptr_eq(prior_base, &base) && prior_statuses == &*statuses {
-            return Ok(Arc::clone(document));
+    Ok(cache.with_overlays(base, &statuses))
+}
+
+impl ActiveOtterCanvasCache {
+    fn refresh(
+        &mut self,
+        persisted_base: Arc<otter_canvas::OtterCanvasDocument>,
+        requested_at: Instant,
+        probe: impl FnOnce() -> Option<otter_canvas::LiveDesktopProbeSnapshot>,
+    ) -> Arc<otter_canvas::OtterCanvasDocument> {
+        // Only readers already waiting when enumeration began can share it. A hit
+        // must not move the cutoff forward, even if the queue never drains.
+        if let Some(prior) = &self.live_reconciled {
+            if requested_at < prior.probe_started_at && Arc::ptr_eq(&prior.base, &persisted_base) {
+                return Arc::clone(&prior.document);
+            }
         }
+        let probe_started_at = Instant::now();
+        let Some(probe) = probe() else {
+            self.live_reconciled = None;
+            return persisted_base;
+        };
+        // Compare the actual inputs before matching windows and rebuilding the graph.
+        // A revision alone does not cover the full preview payload.
+        if let Some(prior) = &mut self.live_reconciled {
+            if Arc::ptr_eq(&prior.base, &persisted_base) && prior.probe == probe {
+                prior.probe_started_at = probe_started_at;
+                return Arc::clone(&prior.document);
+            }
+        }
+        self.live_reconciled = None;
+        let Some(reconciled) = otter_canvas::OtterCanvasDocument::reconcile_with_live_windows(
+            Some(&persisted_base),
+            &probe,
+        ) else {
+            return persisted_base;
+        };
+        let document = Arc::new(reconciled);
+        // Don't retain more captured images than the native cache or unbounded link lists.
+        if probe.visible_windows.len() <= MAX_OTTER_LIVE_PREVIEWS
+            && probe.live_links.len() <= MAX_OTTER_LIVE_PREVIEWS * MAX_OTTER_LIVE_PREVIEWS
+        {
+            self.live_reconciled = Some(ReconciledOtterCanvas {
+                base: persisted_base,
+                probe_started_at,
+                probe,
+                document: Arc::clone(&document),
+            });
+        }
+        document
     }
-    let mut document = (*base).clone();
-    apply_otter_canvas_runtime_overlays(&mut document, &statuses);
-    let document = Arc::new(document);
-    cache.overlay = Some((base, statuses.clone(), Arc::clone(&document)));
-    Ok(document)
+
+    fn with_overlays(
+        &mut self,
+        base: Arc<otter_canvas::OtterCanvasDocument>,
+        statuses: &HashMap<String, OtterCanvasRuntimeNodeState>,
+    ) -> Arc<otter_canvas::OtterCanvasDocument> {
+        if statuses.is_empty() {
+            self.overlay = None;
+            return base;
+        }
+        if let Some((prior_base, prior_statuses, document)) = self.overlay.as_ref() {
+            if Arc::ptr_eq(prior_base, &base) && prior_statuses == statuses {
+                return Arc::clone(document);
+            }
+        }
+        let mut document = (*base).clone();
+        apply_otter_canvas_runtime_overlays(&mut document, statuses);
+        let document = Arc::new(document);
+        self.overlay = Some((base, statuses.clone(), Arc::clone(&document)));
+        document
+    }
 }

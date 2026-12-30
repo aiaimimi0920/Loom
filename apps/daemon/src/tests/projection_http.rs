@@ -1,5 +1,6 @@
 mod projection_http {
     include!("projection_fixture.rs");
+    include!("canvas_source_counts.rs");
     include!("projection_lan_http.rs");
     include!("projection_revocation.rs");
     include!("projection_delivery_tests.rs");

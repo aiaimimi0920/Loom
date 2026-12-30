@@ -1,6 +1,6 @@
 // Renders compact 2-column Art marketplace cards with trust confirmation on unverified packages.
 import { Badge, Button, EmptyState, Notice, Panel } from "@neuro/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { uiText, useUiText } from "../../i18n/index.ts";
 import { artPackageIdentity, filterArtStoreEntries, officialFrameworkDisplayName } from "../../services/artHubUi";
 import { fetchCloudArtCatalog, type CloudArtEntry } from "../../services/cloudCatalog";
@@ -8,7 +8,7 @@ import { canInstallCloudPackage, installCloudPackage } from "../../services/clou
 import type { LoomFramework, LoomToolDefinition } from "../../services/loomApi";
 import { pushAppToast, requestAppConfirmation } from "../feedback/AppFeedback";
 
-export function ArtStoreCard({
+export const ArtStoreCard = memo(function ArtStoreCard({
   baseUrl,
   active,
   frameworks,
@@ -174,4 +174,4 @@ export function ArtStoreCard({
       )}
     </section>
   );
-}
+});

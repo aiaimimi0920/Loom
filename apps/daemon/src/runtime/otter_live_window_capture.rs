@@ -1,5 +1,10 @@
 // Win32 window enumeration and bounded GDI/DWM pixel capture for live Otter desktop pins.
 
+#[cfg(any(test, target_os = "windows"))]
+mod otter_live_pixels {
+    include!("otter_live_pixels.rs");
+}
+
 #[cfg(all(not(test), target_os = "windows"))]
 mod win32_otter_live_capture {
     use super::win32_otter_live_dib::DibCapture;
@@ -24,7 +29,6 @@ mod win32_otter_live_capture {
     const SMTO_ABORTIFHUNG: u32 = 0x0002;
     const MAX_ENUM_OTTER_WINDOWS: usize = 128;
     const MAX_CAPTURE_DIMENSION: u32 = 4096;
-    const MAX_ENCODED_DIMENSION: u32 = 1600;
 
     #[link(name = "user32")]
     extern "system" {
@@ -254,11 +258,10 @@ mod win32_otter_live_capture {
     }
 
     pub(super) fn capture_bounded_rgba(hwnd: Hwnd, rect: RECT) -> Option<(u32, u32, Vec<u8>)> {
-        let (cap_w, cap_h, bgra) = unsafe { capture_window_bgra(hwnd, rect)? };
-        Some(bgra_to_bounded_rgba(cap_w, cap_h, bgra))
+        unsafe { capture_window_rgba(hwnd, rect) }
     }
 
-    unsafe fn capture_window_bgra(hwnd: Hwnd, rect: RECT) -> Option<(u32, u32, Vec<u8>)> {
+    unsafe fn capture_window_rgba(hwnd: Hwnd, rect: RECT) -> Option<(u32, u32, Vec<u8>)> {
         let width = u32::try_from(rect.right.saturating_sub(rect.left)).ok()?;
         let height = u32::try_from(rect.bottom.saturating_sub(rect.top)).ok()?;
         if width == 0
@@ -298,43 +301,13 @@ mod win32_otter_live_capture {
 
         if dib.print_window(hwnd) {
             if let Some(pixels) = dib.pixels().filter(|pixels| has_visible_rgb(pixels)) {
-                return Some((width, height, pixels.to_vec()));
+                return Some(otter_live_pixels::bounded_rgba(width, height, pixels));
             }
         }
         if is_occluded_by_higher_window(hwnd, rect) || !dib.copy_screen(rect.left, rect.top) {
             return None;
         }
         let pixels = dib.pixels().filter(|pixels| has_visible_rgb(pixels))?;
-        Some((width, height, pixels.to_vec()))
-    }
-
-    fn bgra_to_bounded_rgba(width: u32, height: u32, mut bgra: Vec<u8>) -> (u32, u32, Vec<u8>) {
-        let any_alpha = bgra.chunks_exact(4).any(|px| px[3] != 0);
-        for px in bgra.chunks_exact_mut(4) {
-            px.swap(0, 2);
-            if !any_alpha {
-                px[3] = 255;
-            }
-        }
-        let max_side = width.max(height);
-        if max_side <= MAX_ENCODED_DIMENSION {
-            return (width, height, bgra);
-        }
-        let scale = f64::from(MAX_ENCODED_DIMENSION) / f64::from(max_side);
-        let dst_w = ((f64::from(width) * scale).round() as u32).max(1);
-        let dst_h = ((f64::from(height) * scale).round() as u32).max(1);
-        let mut out = vec![0u8; (dst_w as usize) * (dst_h as usize) * 4];
-        for dy in 0..dst_h {
-            let sy = ((u64::from(dy) * u64::from(height)) / u64::from(dst_h))
-                .min(u64::from(height - 1)) as usize;
-            for dx in 0..dst_w {
-                let sx = ((u64::from(dx) * u64::from(width)) / u64::from(dst_w))
-                    .min(u64::from(width - 1)) as usize;
-                let src_idx = (sy * (width as usize) + sx) * 4;
-                let dst_idx = ((dy as usize) * (dst_w as usize) + (dx as usize)) * 4;
-                out[dst_idx..dst_idx + 4].copy_from_slice(&bgra[src_idx..src_idx + 4]);
-            }
-        }
-        (dst_w, dst_h, out)
+        Some(otter_live_pixels::bounded_rgba(width, height, pixels))
     }
 }

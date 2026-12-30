@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import App from "../src/App";
 import { LoomUiProvider } from "../src/components/LoomUiProvider";
 import { appToastSubscribers, type AppToastEntry } from "../src/components/feedback/AppFeedback";
 import { OtterCanvasThumbnail, type WorkflowArtCreationRequest } from "../src/components/otter/OtterCanvasThumbnail";
@@ -9,6 +10,8 @@ import { DEFAULT_LIVE_CANVAS_TARGET } from "../src/services/otterCanvas";
 import { setNativeDisplayVisible } from "../src/services/displayPolling";
 import { artNode, ioSnapshot } from "../src/services/otterCanvas.test-fixtures";
 import type { LoomToolDefinition } from "../src/services/loomApi";
+import "../src/styles/otter-canvas-controls.css";
+import "../src/styles/otter-canvas-surface.css";
 
 setLanguage("en");
 const network = window.fetch.bind(window);
@@ -72,10 +75,17 @@ window.fetch = async (input, init) => {
     return Response.json({ devices: [DEFAULT_LIVE_CANVAS_TARGET, "device:remote", "device:new"].map(id =>
       ({ id, deviceId: id, name: id, isLocal: id === DEFAULT_LIVE_CANVAS_TARGET, online: true, nodeCount: 1 })) });
   }
-  if (path.endsWith("?target=device%3Aremote")) {
+  if (path.endsWith("?target=device%3Aremote&ifCanvasToken=initial")) {
     calls.remote++; await remote.wait; return Response.json(graph("late-remote-node"));
   }
-  if (path.endsWith("?target=device%3Anew")) { calls.selected++; return Response.json(graph("new-target-node")); }
+  if (path.endsWith("?target=device%3Anew&ifCanvasToken=initial")) {
+    calls.selected++;
+    return Response.json({ snapshot: graph("new-target-node"), canvasToken: "a".repeat(64) });
+  }
+  if (path.endsWith(`?target=device%3Anew&ifCanvasToken=${"a".repeat(64)}`)) {
+    calls.selected++;
+    return Response.json({ unchanged: true });
+  }
   throw Error(`Unexpected daemon read: ${path}`);
 };
 
@@ -105,6 +115,146 @@ async function until(condition: () => unknown, message: string) {
     check(performance.now() < end, message);
     await tick();
   }
+}
+
+async function checkCanvasPan() {
+  const ids = Array.from({ length: 64 }, (_, i) => `pin-${i}`);
+  const snapshot = ioSnapshot(ids, ids.slice(1).map((id, i) => [ids[i], id]));
+  snapshot.bounds = { x: -400, y: 120, width: 1200, height: 800 };
+  snapshot.nodes.forEach((node, i) => {
+    node.x = -400 + (i % 8) * 150;
+    node.y = 120 + Math.floor(i / 8) * 100;
+  });
+  const root = createRoot(document.getElementById("root")!);
+  const render = (graph: typeof snapshot) => root.render(<LoomUiProvider><div style={{ width: 800, height: 600 }}>
+    <OtterCanvasThumbnail snapshot={graph} baseUrl="/first" error={null} />
+  </div></LoomUiProvider>);
+  render(snapshot);
+  await until(() => hasNode(ids[0]), "pan fixture did not mount");
+  const surface = document.querySelector<HTMLElement>(".otter-canvas-surface")!;
+  const key = (key: string) => surface.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  action("Minimap")!.click();
+  await until(() => surface.querySelectorAll(".otter-canvas-minimap line").length === 63, "missing minimap edges");
+  key("Home");
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+  const node = surface.querySelector<HTMLButtonElement>(".otter-canvas-node")!;
+  const wire = surface.querySelector(".otter-canvas-wire-group path")!;
+  const view = surface.querySelector(".otter-canvas-minimap__view")!;
+  const before = [node, wire, view].map(el => el.getBoundingClientRect());
+  const changes: MutationRecord[] = [];
+  const observer = new MutationObserver(records => changes.push(...records));
+  observer.observe(surface, { subtree: true, attributes: true, childList: true });
+  key("ArrowRight");
+  await until(() => view.getBoundingClientRect().left > before[2].left, "minimap did not follow pan");
+  observer.disconnect();
+  for (const [i, el] of [node, wire].entries()) {
+    const after = el.getBoundingClientRect();
+    check(Math.abs(after.left - before[i].left + 48) < 0.1 && Math.abs(after.top - before[i].top) < 0.1,
+      `node/wire ${i} did not pan by 48px`);
+  }
+  check(changes.length <= 3 && changes.every(change => change.target === view ||
+    change.target === surface.querySelector(".otter-canvas-scene")), `pan rewrote the graph: ${changes.length} DOM mutations`);
+  key("+");
+  await until(() => node.getBoundingClientRect().width > before[0].width &&
+    wire.getBoundingClientRect().width > before[1].width, "zoom did not update graph geometry");
+  node.click();
+  await until(() => surface.querySelectorAll(".otter-canvas-edge--active").length === 63 &&
+    surface.querySelectorAll(".otter-canvas-minimap__edge--active").length === 63, "stale graph selection");
+  const selectedX = node.getBoundingClientRect().left;
+  render({
+    ...snapshot,
+    nodes: snapshot.nodes.map((n, i) => i === 0 ? { ...n, x: n.x + 40 } : n),
+    edges: snapshot.edges.slice(1),
+  });
+  await until(() => node.getBoundingClientRect().left > selectedX &&
+    surface.querySelectorAll(".otter-canvas-wire-group").length === 62 &&
+    surface.querySelectorAll(".otter-canvas-minimap line").length === 62,
+  "same-revision snapshot did not replace cached geometry");
+  root.unmount();
+}
+
+// Mount the shell too: a standalone thumbnail cannot detect a second default-target timer in App.
+async function checkAppPolling() {
+  const root = createRoot(document.getElementById("root")!);
+  const fixtureFetch = window.fetch;
+  const token = "b".repeat(64);
+  const local: string[] = [];
+  let ready = false, offline = false, removed = false, malformed = false;
+  window.fetch = async (input, init) => {
+    const url = new URL(String(input), location.origin);
+    if (url.pathname === "/health" && offline) return Response.json({}, { status: 503 });
+    if (malformed && url.pathname === "/v1/hook-bridge/canvas/sources") return Response.json({ devices: null });
+    if (removed && url.pathname === "/v1/hook-bridge/canvas/sources") {
+      return Response.json({ devices: [], desktops: [] });
+    }
+    if (url.pathname === "/v1/hook-bridge/canvas" && !url.searchParams.has("target")) {
+      const cursor = url.searchParams.get("ifCanvasToken") ?? "";
+      local.push(cursor);
+      if (cursor === token) return Response.json({ unchanged: true });
+      return Response.json({ snapshot: graph("local-node"), canvasToken: token });
+    }
+    if (url.pathname.startsWith("/v1/hook-bridge/canvas")) return fixtureFetch(input, init);
+    if (url.pathname === "/v1/settings") ready = true;
+    return Response.json({ running: true, capabilities: [], servers: [], tools: [], arts: [], workflows: [] });
+  };
+  // Drive one minute of periodic ticks without waiting for wall-clock timers.
+  async function sample() {
+    const first = [local.length, calls.selected, calls.sources];
+    for (let ms = 500; ms <= 60_000; ms += 500) {
+      for (const poll of [...polls.values()]) if (ms % poll.ms === 0) poll.tick();
+      if (ms % 1500 === 0 || ms % 4000 === 0) await tick();
+    }
+    return [local.length - first[0], calls.selected - first[1], calls.sources - first[2]];
+  }
+  try {
+    root.render(<LoomUiProvider><App /></LoomUiProvider>);
+    await until(() => ready, "Shell did not come online");
+    await tick();
+    const beforeCanvas = local.length;
+    document.querySelector<HTMLButtonElement>('[data-testid="nav-otter-bridge"]')!.click();
+    await until(() => hasNode("local-node") && document.querySelector(`${target} option[value="device:new"]`),
+      "Default live canvas did not load");
+    const live = await sample();
+    choose(target, "device:new");
+    await until(() => hasNode("new-target-node"), "Targeted canvas did not load in shell");
+    const targeted = await sample();
+    choose(workflow, "atlas");
+    await until(() => hasNode("atlas-node"), "Frozen workflow did not load in shell");
+    const saved = await sample();
+    check(beforeCanvas === 0 && live.join() === "40,0,15" && targeted.join() === "0,40,15" && saved.join() === "0,0,0",
+      `Unexpected canvas reads: ${JSON.stringify({ beforeCanvas, live, targeted, saved })}`);
+    choose(workflow, LIVE_WORKFLOW_ID);
+    await until(() => hasNode("new-target-node") && !!document.querySelector(target), "Remote target was lost");
+    const beforeReturn = local.length;
+    choose(target, DEFAULT_LIVE_CANVAS_TARGET);
+    await until(() => local.length === beforeReturn + 1 && hasNode("local-node"), "Default target did not catch up");
+    check(local[0] === "initial" && local.slice(1).every(cursor => cursor === token), "Default cursor was discarded");
+    choose(target, "device:new");
+    await until(() => hasNode("new-target-node"), "Remote target did not resume");
+    malformed = true;
+    tickPoll(4000);
+    await tick();
+    check(hasNode("new-target-node") && local.length === beforeReturn + 1, "Bad discovery switched targets");
+    malformed = false;
+    removed = true;
+    tickPoll(4000);
+    await until(() => hasNode("local-node") && local.length === beforeReturn + 2, "Removed target did not fall back");
+    check(polls.size === 2, "Fallback left duplicate timers");
+    const refresh = () => document.querySelector<HTMLButtonElement>(".loom-window-control--refresh")!.click();
+    offline = true;
+    refresh();
+    await until(() => polls.size === 0, "Offline shell kept polling");
+    check(hasNode("local-node"), "Going offline discarded the last canvas");
+    offline = false;
+    refresh();
+    await until(() => polls.size === 2 && local.length === beforeReturn + 3, "Reconnect did not refresh exactly once");
+    check(local.at(-1) === "initial", "New daemon session reused a prior cursor");
+  } finally {
+    root.unmount();
+    window.fetch = fixtureFetch;
+  }
+  check(!polls.size, "Shell leaked canvas timers");
 }
 
 async function run() {
@@ -192,6 +342,8 @@ async function run() {
   root.unmount();
   setNativeDisplayVisible(false); setNativeDisplayVisible(true);
   check(!polls.size, "unmounted polls were rearmed");
+  await checkCanvasPan();
+  await checkAppPolling();
 }
 
 run().then(() => finish("PASS"), e => finish(String(e)));

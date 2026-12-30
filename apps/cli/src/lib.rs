@@ -10,6 +10,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde_json::Value;
 
 mod mcp_stdio;
+mod orch;
 
 const DAEMON_AUTH_TOKEN_FILE: &str = "daemon-token";
 const DEFAULT_CLI_TIMEOUT: Duration = Duration::from_secs(10);
@@ -37,6 +38,7 @@ where
     let options = CliOptions::parse(&args)?;
     let command: Vec<&str> = options.command.iter().map(String::as_str).collect();
     match command.as_slice() {
+        ["orch", rest @ ..] => orch::run(&options, rest, writer)?,
         ["status"] => {
             let response = http_get(
                 &options.daemon_url,
@@ -176,6 +178,21 @@ fn cli_help_text() -> &'static str {
         "  mcp list               List configured MCP servers\n",
         "  mcp-stdio              Bridge stdio MCP JSON-RPC to Loom's outbound /mcp server\n",
         "  ai status              Read global AI Gateway relay status\n",
+        "  orch connect <origin>  Connect this signed-in Loom to the Orch workspace\n",
+        "  orch status            Check catalog and control channel\n",
+        "  orch prepare <platform> Cache a signed executor package without starting it\n",
+        "  orch enable <root> [--herdr-config <path>]  Enable approved builds and optional Herdr review\n",
+        "  orch update            Verify a signed upgrade and switch only when idle\n",
+        "  orch compute-status    Check local executor and package status\n",
+        "  orch disable           Stop local builds and forget startup authorization\n",
+        "  orch devices           List local and approved Otter device IDs\n",
+        "  orch otter-status      List managed Otter compute grants and executor states\n",
+        "  orch otter-enable <id>...  Share selected devices and request compute via Loom\n",
+        "  orch otter-update <id>...  Check and upgrade selected executors when idle\n",
+        "  orch otter-disable <id>... Revoke compute and unshare selected devices\n",
+        "  orch share <id>...     Replace the shared Otter set and publish it\n",
+        "  orch unshare-all       Publish the local machine only\n",
+        "  orch disconnect        Stop the local uplink\n",
         "\n",
         "Options:\n",
         "  --daemon-url <URL>     Daemon URL [default: LOOM_DAEMON_URL or http://127.0.0.1:8765]\n",
@@ -331,10 +348,23 @@ fn select_daemon_auth_token(
 }
 
 fn http_get(base_url: &str, path: &str, bearer_token: Option<&str>) -> Result<String> {
+    http_request(base_url, path, bearer_token, None)
+}
+
+fn http_request(
+    base_url: &str,
+    path: &str,
+    bearer_token: Option<&str>,
+    json: Option<&Value>,
+) -> Result<String> {
     let endpoint = parse_http_url(base_url)?;
     let mut stream = TcpStream::connect((endpoint.host.as_str(), endpoint.port))
         .with_context(|| format!("connect daemon at {base_url}"))?;
-    stream.set_read_timeout(Some(DEFAULT_CLI_TIMEOUT))?;
+    stream.set_read_timeout(Some(if json.is_some() {
+        Duration::from_secs(60)
+    } else {
+        DEFAULT_CLI_TIMEOUT
+    }))?;
     stream.set_write_timeout(Some(DEFAULT_CLI_TIMEOUT))?;
     let auth_header = bearer_token
         .map(str::trim)
@@ -346,10 +376,20 @@ fn http_get(base_url: &str, path: &str, bearer_token: Option<&str>) -> Result<St
     } else {
         format!("{}:{}", endpoint.host, endpoint.port)
     };
-    write!(
-        stream,
-        "GET {path} HTTP/1.1\r\nHost: {host_header}\r\n{auth_header}Connection: close\r\n\r\n",
-    )?;
+    let (method, headers, payload) = if let Some(json) = json {
+        let payload = serde_json::to_string(json)?;
+        (
+            "POST",
+            format!(
+                "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                payload.len()
+            ),
+            payload,
+        )
+    } else {
+        ("GET", String::new(), String::new())
+    };
+    write!(stream, "{method} {path} HTTP/1.1\r\nHost: {host_header}\r\n{auth_header}{headers}Connection: close\r\n\r\n{payload}")?;
     let mut response_bytes = Vec::new();
     stream
         .take((MAX_CLI_RESPONSE_BYTES + 1) as u64)
@@ -362,6 +402,17 @@ fn http_get(base_url: &str, path: &str, bearer_token: Option<&str>) -> Result<St
         .split_once("\r\n\r\n")
         .ok_or_else(|| anyhow!("malformed daemon response"))?;
     if !head.starts_with("HTTP/1.1 200") {
+        if path.starts_with("/v1/orch-uplink/") {
+            let error = serde_json::from_str::<Value>(body).unwrap_or_default();
+            let code = error["code"]
+                .as_str()
+                .or_else(|| error["error"]["code"].as_str())
+                .filter(|s| {
+                    s.len() <= 80 && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                })
+                .unwrap_or("orch_uplink_unconfirmed");
+            bail!("{code}");
+        }
         bail!("daemon returned non-200 response: {head}");
     }
     Ok(body.to_owned())

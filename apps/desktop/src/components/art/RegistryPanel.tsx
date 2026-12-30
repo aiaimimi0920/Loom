@@ -1,16 +1,9 @@
 // Renders installed Arts as high-density single-line rows with inline Publish and direct Switches.
-import { Badge, Button, EmptyState, Notice, Panel, Switch } from "@neuro/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EmptyState, Notice, Panel } from "@neuro/ui";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUiText } from "../../i18n/index.ts";
-import {
-  artFrameworkReference,
-  artPackageIdentity,
-  filterToolsByFrameworks,
-  frameworkFilterLabel,
-  frameworkIdentity,
-  isLocallyAuthoredTool,
-} from "../../services/artHubUi";
-import { artMcpDependencyIds, resolveArtMcpDependencies } from "../../services/artMcpDependencies";
+import { artPackageIdentity, filterToolsByFrameworks, indexFrameworksForDisplay } from "../../services/artHubUi";
+import { artMcpDependencyIds, indexArtMcpServers } from "../../services/artMcpDependencies";
 import {
   autoUpdateArts,
   deleteToolDefinition,
@@ -28,17 +21,17 @@ import {
   updateArtToVersion,
   updateMcpServerCredentials,
 } from "../../services/loomApi";
-import { artFrameworkIconLabel, StudioMessage } from "../app/appShell";
+import type { StudioMessage } from "../app/appShell";
 import { pushAppToast, requestAppConfirmation, requestAppConfirmationWithOption } from "../feedback/AppFeedback";
 import { McpCredentialDialog } from "../mcp/McpHub";
 import { AddArtWizard } from "./AddArtWizard";
 import { ArtCreationDialog } from "./ArtCreationDialog";
 import { ArtEditDialog } from "./ArtEditDialog";
-import { authoredArtVersion } from "./ArtPublishDialog";
+import { ArtRegistryRow, type RegistryAction } from "./ArtRegistryRow";
 import type { ArtCreationRequest } from "./artWizardModel";
 import { useArtCreationSubmission } from "./useArtCreationSubmission";
 
-export function RegistryPanel({
+export const RegistryPanel = memo(function RegistryPanel({
   tools,
   mcpServers,
   workflows,
@@ -67,9 +60,10 @@ export function RegistryPanel({
   baseUrl: string;
   refresh: () => Promise<void>;
 }) {
-  const { t, tf } = useUiText();
+  const ui = useUiText();
+  const { t, tf } = ui;
   const [busyToolId, setBusyToolId] = useState<string | null>(null);
-  const [busyToolAction, setBusyToolAction] = useState<"delete" | "toggle" | "publish" | null>(null);
+  const [busyToolAction, setBusyToolAction] = useState<RegistryAction | null>(null);
   const [registryMessage, setRegistryMessage] = useState<StudioMessage | null>(null);
   const [editingTool, setEditingTool] = useState<LoomToolDefinition | null>(null);
   const [artManagement, setArtManagement] = useState<LoomArtManagement | null>(null);
@@ -89,8 +83,13 @@ export function RegistryPanel({
     setRegistryMessage,
   });
 
+  const frameworkIndex = useMemo(() => indexFrameworksForDisplay(frameworks), [frameworks]);
+  const serverIndex = useMemo(() => indexArtMcpServers(mcpServers), [mcpServers]);
+  const byFramework = useMemo(
+    () => filterToolsByFrameworks(tools, frameworks, selectedFrameworkIds),
+    [frameworks, selectedFrameworkIds, tools],
+  );
   const visibleTools = useMemo(() => {
-    const byFramework = filterToolsByFrameworks(tools, frameworks, selectedFrameworkIds);
     const query = searchText.trim().toLowerCase();
     if (!query) return byFramework;
     return byFramework.filter(
@@ -99,7 +98,7 @@ export function RegistryPanel({
         tool.id.toLowerCase().includes(query) ||
         (tool.description || "").toLowerCase().includes(query),
     );
-  }, [frameworks, searchText, selectedFrameworkIds, tools]);
+  }, [byFramework, searchText]);
 
   useEffect(() => {
     if (createDialogOpen) setRegistryMessage(null);
@@ -126,7 +125,7 @@ export function RegistryPanel({
     };
   }, [baseUrl, refresh]);
 
-  const removeTool = async (tool: LoomToolDefinition) => {
+  const removeTool = useCallback(async (tool: LoomToolDefinition) => {
     setRegistryMessage(null);
     setBusyToolId(tool.id);
     setBusyToolAction("delete");
@@ -196,9 +195,9 @@ export function RegistryPanel({
       setBusyToolId(null);
       setBusyToolAction(null);
     }
-  };
+  }, [baseUrl, refresh, t, tf]);
 
-  const toggleTool = async (tool: LoomToolDefinition) => {
+  const toggleTool = useCallback(async (tool: LoomToolDefinition) => {
     const nextEnabled = tool.enabled === false;
     setBusyToolId(tool.id);
     setBusyToolAction("toggle");
@@ -220,9 +219,9 @@ export function RegistryPanel({
       setBusyToolId(null);
       setBusyToolAction(null);
     }
-  };
+  }, [baseUrl, refresh, t, tf]);
 
-  const publishToolInline = async (tool: LoomToolDefinition) => {
+  const publishToolInline = useCallback(async (tool: LoomToolDefinition) => {
     if (busyToolId !== null) return;
     setBusyToolId(tool.id);
     setBusyToolAction("publish");
@@ -244,7 +243,7 @@ export function RegistryPanel({
       setBusyToolId(null);
       setBusyToolAction(null);
     }
-  };
+  }, [baseUrl, busyToolId, onPublished, refresh, t, tf]);
 
   const closeToolEditor = useCallback(() => {
     editLoadVersion.current += 1;
@@ -255,7 +254,7 @@ export function RegistryPanel({
     setEditError(null);
   }, []);
 
-  const openToolEditor = async (tool: LoomToolDefinition) => {
+  const openToolEditor = useCallback(async (tool: LoomToolDefinition) => {
     const version = ++editLoadVersion.current;
     setEditingTool(tool);
     setArtManagement(null);
@@ -272,7 +271,7 @@ export function RegistryPanel({
     } finally {
       if (version === editLoadVersion.current) setArtManagementLoading(false);
     }
-  };
+  }, [baseUrl, t]);
 
   const saveToolEdits = async (input: LoomArtManagementSettingsInput) => {
     if (!artManagement) return;
@@ -342,110 +341,23 @@ export function RegistryPanel({
         <EmptyState title={tools.length === 0 ? t("art.registry.empty") : t("art.store.empty")} />
       ) : (
         <Panel className="art-registry-list">
-          {visibleTools.map((tool) => {
-            const enabled = tool.enabled !== false;
-            const displayName = tool.name || tool.id;
-            const frameworkReference = artFrameworkReference(tool) || tool.execution?.type || null;
-            const framework = frameworks.find(
-              (candidate) => frameworkIdentity(candidate) === frameworkReference || candidate.id === frameworkReference,
-            );
-            const frameworkLabel = framework
-              ? frameworkFilterLabel(framework)
-              : artFrameworkIconLabel(frameworkReference);
-            const versionText = authoredArtVersion(tool);
-            const localAuthored = isLocallyAuthoredTool(tool);
-            const mcpDependencies = resolveArtMcpDependencies(tool, mcpServers);
-            const blockedMcpDependency = mcpDependencies.find((dependency) => dependency.status !== "ready");
-            const mcpStatus = blockedMcpDependency?.status;
-            const mcpStatusText =
-              mcpStatus === "credentials_required"
-                ? t("art.registry.mcpStatus.credentialsRequired")
-                : mcpStatus === "disabled"
-                  ? t("art.registry.mcpStatus.disabled")
-                  : mcpStatus === "missing"
-                    ? t("art.registry.mcpStatus.missing")
-                    : null;
-            const toolBusy = busyToolId === tool.id;
-
-            return (
-              <div className="art-registry-row" data-enabled={enabled} key={tool.id}>
-                <div className="art-registry-row__main">
-                  <span className="art-registry-row__tag">{frameworkLabel}</span>
-                  <strong className="art-registry-row__name" title={displayName}>
-                    {displayName}
-                  </strong>
-                  <code className="art-registry-row__version">v{versionText}</code>
-                  {mcpStatusText && blockedMcpDependency ? (
-                    mcpStatus === "credentials_required" && blockedMcpDependency.server ? (
-                      <Button
-                        compact
-                        type="button"
-                        variant="quiet"
-                        className="mcp-service-row__warn-pill"
-                        title={blockedMcpDependency.dependencyId}
-                        aria-label={tf("art.registry.configureMcpCredentialsAria", {
-                          art: displayName,
-                          server: blockedMcpDependency.server.name || blockedMcpDependency.server.id,
-                        })}
-                        onClick={() => setCredentialServer(blockedMcpDependency.server)}
-                        disabled={toolBusy || credentialBusy}
-                      >
-                        {mcpStatusText}
-                      </Button>
-                    ) : (
-                      <Badge
-                        tone={mcpStatus === "missing" ? "danger" : "warning"}
-                        title={blockedMcpDependency.dependencyId}
-                      >
-                        {mcpStatusText}
-                      </Badge>
-                    )
-                  ) : null}
-                </div>
-
-                <div className="art-registry-row__actions">
-                  {localAuthored ? (
-                    <Button
-                      compact
-                      variant="quiet"
-                      loading={toolBusy && busyToolAction === "publish"}
-                      disabled={busyToolId !== null}
-                      onClick={() => void publishToolInline(tool)}
-                    >
-                      {t("art.action.publish")}
-                    </Button>
-                  ) : null}
-                  <Button
-                    compact
-                    variant="quiet"
-                    aria-label={tf("art.action.editFor", { name: displayName })}
-                    disabled={toolBusy}
-                    onClick={() => void openToolEditor(tool)}
-                  >
-                    {t("art.action.edit")}
-                  </Button>
-                  <Button
-                    compact
-                    variant="quiet"
-                    className="mcp-service-row__delete"
-                    aria-label={tf("art.action.deleteFor", { name: displayName })}
-                    loading={toolBusy && busyToolAction === "delete"}
-                    disabled={toolBusy}
-                    onClick={() => void removeTool(tool)}
-                  >
-                    {t("art.action.removeShort")}
-                  </Button>
-                  <Switch
-                    className="mcp-service-row__switch"
-                    aria-label={tf(enabled ? "art.action.disableFor" : "art.action.enableFor", { name: displayName })}
-                    checked={enabled}
-                    disabled={toolBusy}
-                    onChange={() => void toggleTool(tool)}
-                  />
-                </div>
-              </div>
-            );
-          })}
+          {visibleTools.map((tool) => (
+            <ArtRegistryRow
+              key={tool.id}
+              tool={tool}
+              ui={ui}
+              frameworks={frameworkIndex}
+              mcpServers={serverIndex}
+              busyToolId={busyToolId}
+              busyToolAction={busyToolAction}
+              credentialBusy={credentialBusy}
+              setCredentialServer={setCredentialServer}
+              publishToolInline={publishToolInline}
+              openToolEditor={openToolEditor}
+              removeTool={removeTool}
+              toggleTool={toggleTool}
+            />
+          ))}
         </Panel>
       )}
 
@@ -493,4 +405,4 @@ export function RegistryPanel({
       </ArtCreationDialog>
     </section>
   );
-}
+});

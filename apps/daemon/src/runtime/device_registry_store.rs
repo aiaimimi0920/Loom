@@ -1,9 +1,9 @@
 // Managed-device persistence, device sessions, authentication, and attachment validation.
-type SharedDeviceRegistryStore = Arc<Mutex<DeviceRegistryStore>>;
+pub(crate) type SharedDeviceRegistryStore = Arc<Mutex<DeviceRegistryStore>>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum ManagedDeviceKind {
+pub(crate) enum ManagedDeviceKind {
     Computer,
     Tablet,
     Phone,
@@ -12,7 +12,7 @@ enum ManagedDeviceKind {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ManagedDevice {
+pub(crate) struct ManagedDevice {
     #[serde(default)]
     otter_connected: bool,
     id: String,
@@ -44,7 +44,7 @@ struct DeviceRegistryDocument {
     devices: Vec<ManagedDevice>,
 }
 
-struct DeviceRegistryStore {
+pub(crate) struct DeviceRegistryStore {
     lan: lan_listener::Manager,
     path: PathBuf,
     connection_policy: connection_policy::Store,
@@ -157,7 +157,7 @@ impl DeviceRegistryStore {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64;
-        let local_id = "device-000-local".to_owned();
+        let local_id = LOCAL_REGISTRY_HOST.to_owned();
         let created_at = devices
             .get(&local_id)
             .map(|device| device.created_at)

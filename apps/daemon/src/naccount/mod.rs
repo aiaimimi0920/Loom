@@ -1,6 +1,11 @@
 //! Native NAccount OAuth session; does not replace Platform projection device identity.
 mod browser;
 pub(crate) use browser::callback_response;
+mod loom_api;
+pub(crate) use loom_api::{
+    active_callback_url, active_issuer, current_session, expected_callback_origin,
+    is_loopback_issuer_active, loom_call,
+};
 mod oidc;
 mod store;
 mod transport;
@@ -23,7 +28,7 @@ pub(crate) fn user_summary(root: &Path) -> Result<Option<crate::connected_users:
         .read()?
         .filter(|a| !a.access_token.is_empty())
         .map(|a| crate::connected_users::User {
-            issuer: ISSUER.into(),
+            issuer: a.issuer,
             name: if a.name.is_empty() {
                 a.principal.clone()
             } else {
@@ -32,6 +37,7 @@ pub(crate) fn user_summary(root: &Path) -> Result<Option<crate::connected_users:
             account_id: a.principal,
         }))
 }
+#[cfg(test)]
 pub(crate) const CALLBACK: &str = "http://127.0.0.1:8765/v1/naccount/callback";
 const DEFAULT_CLIENT_ID: &str = "E2C4ea99CC5Fee924b9023D76986397f7593282D25AF979d727D26eaB09A0c10";
 static LOCK: Mutex<()> = Mutex::new(());
@@ -69,17 +75,28 @@ fn client_id() -> Result<String> {
     Ok(value)
 }
 fn authorization(account: &Account) -> String {
+    let issuer = if account.issuer.is_empty() {
+        active_issuer()
+    } else {
+        account.issuer.clone()
+    };
     let mut url =
-        reqwest::Url::parse(&format!("{ISSUER}/oauth2/v1/authorize")).expect("fixed issuer");
+        reqwest::Url::parse(&format!("{issuer}/oauth2/v1/authorize")).expect("valid issuer");
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(account.verifier.as_bytes()));
+    let scope = if account.loom_bind {
+        "openid profile offline_access loom.bind"
+    } else {
+        "openid profile offline_access"
+    };
+    let redirect = active_callback_url();
     url.query_pairs_mut().extend_pairs([
         ("client_id", account.client_id.as_str()),
         ("response_type", "code"),
-        ("redirect_uri", CALLBACK),
+        ("redirect_uri", redirect.as_str()),
         ("state", &account.state),
         ("code_challenge", &challenge),
         ("code_challenge_method", "S256"),
-        ("scope", "openid profile offline_access"),
+        ("scope", scope),
     ]);
     url.into()
 }
@@ -191,7 +208,34 @@ fn accept(account: &mut Account, provider: &oidc::Provider, token: Value) -> Res
     account.state.clear();
     Ok(())
 }
+fn parse_loom_bind_opt_in(body: &[u8]) -> Result<bool> {
+    if body.iter().all(|b| b.is_ascii_whitespace()) {
+        return Ok(true);
+    }
+    let parsed: Value =
+        serde_json::from_slice(body).map_err(|_| error(400, "naccount_input_invalid"))?;
+    let Some(obj) = parsed.as_object() else {
+        return Err(error(400, "naccount_input_invalid"));
+    };
+    if obj.keys().any(|k| k != "loomBind") {
+        return Err(error(400, "naccount_input_invalid"));
+    }
+    match obj.get("loomBind") {
+        None => Ok(true),
+        Some(Value::Bool(v)) => Ok(*v),
+        Some(_) => Err(error(400, "naccount_input_invalid")),
+    }
+}
+#[cfg(test)]
 pub(crate) fn handle(root: &Path, action: &str) -> Result<Value> {
+    handle_with_body(root, action, &[])
+}
+pub(crate) fn handle_with_body(root: &Path, action: &str, body: &[u8]) -> Result<Value> {
+    let loom_bind = if action == "start" {
+        parse_loom_bind_opt_in(body)?
+    } else {
+        false
+    };
     let _lock = LOCK.lock().map_err(|_| error(503, "naccount_busy"))?;
     let store = Store::new(root);
     let mut current = store.read()?;
@@ -210,7 +254,8 @@ pub(crate) fn handle(root: &Path, action: &str) -> Result<Value> {
             }
             oidc::Provider::discover()?;
             let account = Account {
-                issuer: ISSUER.into(),
+                issuer: active_issuer(),
+                loom_bind,
                 client_id: client_id()?,
                 state: random(),
                 verifier: random(),
@@ -304,13 +349,14 @@ pub(crate) fn callback(root: &Path, path: &str) -> Result<Value> {
     store.clear()?;
     let code = code.ok_or(error(403, "naccount_authorization_denied"))?;
     let provider = oidc::Provider::discover()?;
+    let redirect = active_callback_url();
     let token = transport::token(
         &provider.token,
         &[
             ("grant_type", "authorization_code"),
             ("client_id", &a.client_id),
             ("code", &code),
-            ("redirect_uri", CALLBACK),
+            ("redirect_uri", redirect.as_str()),
             ("code_verifier", &a.verifier),
         ],
     )?;
@@ -377,89 +423,5 @@ pub(crate) fn vault_call(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[cfg(windows)]
-    #[test]
-    fn naccount_cutover_and_denied_callback_never_reuse_credentials() {
-        let root = tempfile::tempdir().unwrap();
-        let store = Store::new(root.path());
-        let mut a = Account {
-            state: random(),
-            verifier: random(),
-            client_id: "fixture".into(),
-            started: now(),
-            ..Default::default()
-        };
-        store.save(&a).unwrap();
-        assert!(store.read().unwrap().is_none());
-        a.issuer = ISSUER.into();
-        store.save(&a).unwrap();
-        assert_eq!(
-            callback(
-                root.path(),
-                "/v1/naccount/callback?error=denied&state=wrong"
-            )
-            .unwrap_err()
-            .status,
-            400
-        );
-        assert!(store.read().unwrap().is_some());
-        let denied = format!("/v1/naccount/callback?error=denied&state={}", a.state);
-        assert_eq!(
-            callback(root.path(), &denied).unwrap_err().code,
-            "naccount_authorization_denied"
-        );
-        assert_eq!(callback(root.path(), &denied).unwrap_err().status, 400);
-        assert!(store.read().unwrap().is_none());
-    }
-    #[test]
-    fn naccount_pkce_and_callback_contract() {
-        let a = Account {
-            client_id: "loom".into(),
-            state: random(),
-            verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into(),
-            started: 100,
-            ..Default::default()
-        };
-        let url = reqwest::Url::parse(&authorization(&a)).unwrap();
-        assert_eq!(url.origin().ascii_serialization(), ISSUER);
-        assert_eq!(url.path(), "/oauth2/v1/authorize");
-        for (name, expected) in [
-            ("redirect_uri", CALLBACK),
-            ("client_id", "loom"),
-            ("response_type", "code"),
-            ("state", a.state.as_str()),
-            ("code_challenge_method", "S256"),
-            (
-                "code_challenge",
-                "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-            ),
-        ] {
-            let values: Vec<_> = url
-                .query_pairs()
-                .filter(|(key, _)| key == name)
-                .map(|(_, value)| value)
-                .collect();
-            assert_eq!(values, [expected], "{name}");
-        }
-        assert!(!url.as_str().contains(&a.verifier));
-        let path = format!("/v1/naccount/callback?state={}&code=one", a.state);
-        assert_eq!(
-            callback_code(&path, &a, 101).unwrap().as_deref(),
-            Some("one")
-        );
-        let denial = format!(
-            "/v1/naccount/callback?state={}&error=access_denied",
-            a.state
-        );
-        assert_eq!(callback_code(&denial, &a, 101).unwrap(), None);
-        assert!(callback_code(&format!("{denial}&code=x"), &a, 101).is_err());
-        assert!(callback_code(&format!("{denial}&error=y"), &a, 101).is_err());
-        assert!(callback_code(&path, &a, 700).is_err());
-        assert!(callback_code(&format!("{path}&code=two"), &a, 101).is_err());
-        assert!(callback_code("/v1/naccount/callback?state=wrong&code=x", &a, 101).is_err());
-        let visible = view(Some(&a)).to_string();
-        assert!(!visible.contains(&a.verifier));
-    }
-}
+#[path = "mod_tests.rs"]
+mod tests;

@@ -1,8 +1,21 @@
 pub(super) fn read_session_value(
     session_path: &Path,
 ) -> Result<Option<(Vec<u8>, Value)>, OtterCanvasError> {
+    read_session_value_starting_with(session_path, None)
+}
+
+// The bounded read used to check cache identity is also the first parse attempt.
+// Only a transient JSON failure should cause another read.
+fn read_session_value_starting_with(
+    session_path: &Path,
+    mut first: Option<Vec<u8>>,
+) -> Result<Option<(Vec<u8>, Value)>, OtterCanvasError> {
     read_session_value_with(
-        || read_session_bytes(session_path),
+        || {
+            first
+                .take()
+                .map_or_else(|| read_session_bytes(session_path), Ok)
+        },
         || thread::sleep(SESSION_READ_RETRY_DELAY),
     )
 }

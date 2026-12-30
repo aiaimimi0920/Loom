@@ -1,21 +1,29 @@
 // Bounded preview caching and host isolation policy for live Otter desktop window observation.
 
+const MAX_OTTER_LIVE_PREVIEWS: usize = 64;
+
+#[cfg(any(test, target_os = "windows"))]
+fn encode_otter_live_preview(width: u32, height: u32, rgba: &[u8]) -> Option<Arc<str>> {
+    loom_image_io::rgba8_to_png_data_url(width, height, rgba)
+        .ok()
+        .map(Into::into)
+}
+
+type OtterDesktopProbe = fn() -> Option<otter_canvas::LiveDesktopProbeSnapshot>;
+
 #[cfg(any(test, not(target_os = "windows")))]
-fn probe_local_otter_desktop_windows(
-    _session_path: &Path,
-) -> Option<otter_canvas::LiveDesktopProbeSnapshot> {
+fn local_otter_desktop_probe() -> Option<OtterDesktopProbe> {
     None
 }
 
 #[cfg(all(not(test), target_os = "windows"))]
 mod win32_otter_live_probe {
     use super::win32_otter_chrome_links::analyze as analyze_chrome_links;
-    use super::win32_otter_live_capture::{capture_bounded_rgba, enumerate_otter_windows, DpiScope};
+    use super::win32_otter_live_capture::{
+        capture_bounded_rgba, enumerate_otter_windows, DpiScope,
+    };
     use super::*;
-    use image::codecs::png::PngEncoder;
-    use image::{ExtendedColorType, ImageEncoder as _};
 
-    const MAX_PREVIEW_CACHE_ENTRIES: usize = 64;
     const PREVIEW_REFRESH_TTL: Duration = Duration::from_millis(1800);
 
     #[derive(Clone)]
@@ -24,7 +32,7 @@ mod win32_otter_live_probe {
         height: u32,
         captured_at: Instant,
         pixel_digest: String,
-        data_url: String,
+        data_url: Arc<str>,
     }
 
     #[derive(Default)]
@@ -53,18 +61,11 @@ mod win32_otter_live_probe {
         }
     }
 
-    fn encode_rgba_data_url(width: u32, height: u32, rgba: &[u8]) -> Option<String> {
-        let mut png_bytes = Vec::new();
-        PngEncoder::new(&mut png_bytes)
-            .write_image(rgba, width, height, ExtendedColorType::Rgba8)
-            .ok()?;
-        Some(format!("data:image/png;base64,{}", BASE64.encode(&png_bytes)))
+    pub(super) fn local_otter_desktop_probe() -> Option<OtterDesktopProbe> {
+        should_probe_host_desktop().then_some(probe)
     }
 
-    pub(super) fn probe(_session_path: &Path) -> Option<otter_canvas::LiveDesktopProbeSnapshot> {
-        if !should_probe_host_desktop() {
-            return None;
-        }
+    fn probe() -> Option<otter_canvas::LiveDesktopProbeSnapshot> {
         let _dpi = DpiScope::enter_per_monitor_v2();
         let enum_state = enumerate_otter_windows()?;
         if !enum_state.otter_running {
@@ -111,10 +112,10 @@ mod win32_otter_live_probe {
                     .filter(|entry| entry.pixel_digest == digest)
                     .map(|entry| entry.data_url.clone());
                 let resolved_url =
-                    unchanged_url.or_else(|| encode_rgba_data_url(enc_w, enc_h, &rgba));
+                    unchanged_url.or_else(|| encode_otter_live_preview(enc_w, enc_h, &rgba));
                 if let Some(url) = resolved_url {
                     if cache.windows.contains_key(&window_id)
-                        || cache.windows.len() < MAX_PREVIEW_CACHE_ENTRIES
+                        || cache.windows.len() < MAX_OTTER_LIVE_PREVIEWS
                     {
                         cache.windows.insert(
                             window_id,
@@ -132,7 +133,10 @@ mod win32_otter_live_probe {
                     (None, None)
                 }
             } else if let Some(prior) = cache.windows.get(&window_id) {
-                (Some(prior.pixel_digest.clone()), Some(prior.data_url.clone()))
+                (
+                    Some(prior.pixel_digest.clone()),
+                    Some(prior.data_url.clone()),
+                )
             } else {
                 (None, None)
             };
@@ -167,8 +171,4 @@ mod win32_otter_live_probe {
 }
 
 #[cfg(all(not(test), target_os = "windows"))]
-fn probe_local_otter_desktop_windows(
-    session_path: &Path,
-) -> Option<otter_canvas::LiveDesktopProbeSnapshot> {
-    win32_otter_live_probe::probe(session_path)
-}
+use win32_otter_live_probe::local_otter_desktop_probe;

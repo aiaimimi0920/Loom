@@ -22,6 +22,7 @@ export const appSource = [
   "../components/art/useArtWorkflowInterface.ts",
   "../components/art/ArtCreationDialog.tsx",
   "../components/art/RegistryPanel.tsx",
+  "../components/art/ArtRegistryRow.tsx",
   "../components/art/ArtMarketplace.tsx",
   "../components/art/ArtPublishDialog.tsx",
   "../components/art/FrameworkFilter.tsx",

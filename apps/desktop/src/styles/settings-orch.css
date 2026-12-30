@@ -1,0 +1,106 @@
+/* Owns inline registration, compute and upgrade rows in network settings. */
+.settings-orch__row,
+.settings-orch__fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  padding: 8px 16px;
+  color: var(--loom-theme-muted);
+  font-size: 0.75rem;
+}
+
+.settings-orch__row code,
+.settings-orch__config {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--n-mono);
+}
+
+.settings-orch__fields {
+  padding-block: 2px;
+  align-items: end;
+}
+
+.settings-orch__fields > * {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.settings-orch__actions {
+  justify-content: flex-end;
+}
+
+.settings-orch__actions:empty {
+  display: none;
+}
+
+.settings-orch__otter {
+  border-top: 1px solid var(--loom-theme-line);
+}
+
+.settings-orch__devices,
+.settings-orch__targets {
+  max-height: min(42vh, 340px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.settings-orch__device {
+  border-bottom: 1px solid var(--loom-theme-line);
+}
+
+.settings-orch__device:hover {
+  background: var(--loom-theme-hover);
+}
+
+.settings-orch__device[data-selected="true"] {
+  background: color-mix(in srgb, var(--loom-theme-accent) 6%, var(--loom-theme-panel));
+  box-shadow: inset 2px 0 var(--loom-theme-accent);
+}
+
+.settings-orch__device > .n-check {
+  flex: 1 1 210px;
+  color: var(--loom-theme-text);
+}
+
+.settings-orch__device > .n-check > span {
+  min-width: 0;
+}
+
+.settings-orch__identity {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.settings-orch__identity code {
+  color: var(--loom-theme-muted);
+  font-size: 0.7rem;
+}
+
+.settings-orch__signals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.settings-orch__issue {
+  flex-basis: 100%;
+  color: var(--loom-theme-warning);
+}
+
+.settings-orch__targets {
+  margin: 6px 0;
+  padding-inline-start: 18px;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+}
+
+.settings-orch__otter .settings-orch__actions > [role="status"] {
+  margin-right: auto;
+}

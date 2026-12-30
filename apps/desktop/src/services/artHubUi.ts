@@ -216,10 +216,28 @@ export function artFrameworkReference(tool: LoomToolDefinition): string | null {
   return executionType && officialFrameworkExecutionTypes.has(executionType) ? executionType : null;
 }
 
-function frameworkMatchesReference(framework: LoomFramework, reference: string, frameworks: LoomFramework[]): boolean {
-  if (reference === frameworkIdentity(framework)) return true;
-  if (reference !== framework.id) return false;
-  return frameworks.filter((candidate) => candidate.id === reference).length === 1;
+// Display uses the first catalog match, but filtering must not guess a publisher.
+export function indexFrameworksForDisplay(frameworks: readonly LoomFramework[]): ReadonlyMap<string, LoomFramework> {
+  const byReference = new Map<string, LoomFramework>();
+  for (const framework of frameworks) {
+    const identity = frameworkIdentity(framework);
+    if (!byReference.has(identity)) byReference.set(identity, framework);
+    if (!byReference.has(framework.id)) byReference.set(framework.id, framework);
+  }
+  return byReference;
+}
+
+function selectedFrameworkReferences(frameworks: readonly LoomFramework[], selected: ReadonlySet<string>) {
+  const counts = new Map<string, number>();
+  for (const { id } of frameworks) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const references = new Set<string>();
+  for (const framework of frameworks) {
+    const identity = frameworkIdentity(framework);
+    if (!selected.has(identity)) continue;
+    references.add(identity);
+    if (counts.get(framework.id) === 1) references.add(framework.id);
+  }
+  return references;
 }
 
 export function filterToolsByFrameworks(
@@ -230,13 +248,11 @@ export function filterToolsByFrameworks(
   if (selectedFrameworkIds === null) return tools;
   if (selectedFrameworkIds.size === 0) return [];
 
-  const selectedFrameworks = frameworks.filter((framework) => selectedFrameworkIds.has(frameworkIdentity(framework)));
+  const references = selectedFrameworkReferences(frameworks, selectedFrameworkIds);
+  if (!references.size) return [];
   return tools.filter((tool) => {
     const reference = artFrameworkReference(tool);
-    return (
-      reference !== null &&
-      selectedFrameworks.some((framework) => frameworkMatchesReference(framework, reference, frameworks))
-    );
+    return reference !== null && references.has(reference);
   });
 }
 
@@ -254,21 +270,14 @@ export function filterArtStoreEntries<T extends ArtStoreEntry>(
   officialOnly: boolean,
 ): T[] {
   const query = searchText.trim().toLocaleLowerCase();
-  const selectedFrameworks =
-    selectedFrameworkIds === null
-      ? null
-      : frameworks.filter((framework) => selectedFrameworkIds.has(frameworkIdentity(framework)));
+  const references = selectedFrameworkIds === null ? null : selectedFrameworkReferences(frameworks, selectedFrameworkIds);
+  if (references?.size === 0) return [];
 
   return entries.filter((entry) => {
     if (officialOnly && entry.official !== true) return false;
-    if (selectedFrameworks !== null) {
+    if (references !== null) {
       const reference = nonEmptyString(entry.framework);
-      if (
-        !reference ||
-        !selectedFrameworks.some((framework) => frameworkMatchesReference(framework, reference, frameworks))
-      ) {
-        return false;
-      }
+      if (!reference || !references.has(reference)) return false;
     }
     if (!query) return true;
     return [entry.id, entry.qualifiedId, entry.globalId, entry.name, entry.description, entry.framework].some((value) =>

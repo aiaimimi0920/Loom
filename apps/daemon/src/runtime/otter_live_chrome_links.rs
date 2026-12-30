@@ -58,10 +58,12 @@ mod win32_otter_chrome_links {
         out
     }
 
-    unsafe fn capture_chrome_drawing_bgra(
+    // Consume the borrowed pixels synchronously, before the owning DC is released.
+    fn with_chrome_drawing_bgra<T>(
         hwnd: Hwnd,
         rect: RECT,
-    ) -> Option<(u32, u32, Vec<u8>, bool)> {
+        inspect: impl FnOnce(u32, u32, &[u8], bool) -> T,
+    ) -> Option<T> {
         let width = u32::try_from(rect.right.saturating_sub(rect.left)).ok()?;
         let height = u32::try_from(rect.bottom.saturating_sub(rect.top)).ok()?;
         if width <= 4
@@ -73,7 +75,7 @@ mod win32_otter_chrome_links {
             return None;
         }
         let mut affinity: u32 = 0;
-        if GetWindowDisplayAffinity(hwnd, &mut affinity) != 0 && affinity != 0 {
+        if unsafe { GetWindowDisplayAffinity(hwnd, &mut affinity) } != 0 && affinity != 0 {
             return None;
         }
         let mut dib = DibCapture::new(width, height)?;
@@ -83,7 +85,7 @@ mod win32_otter_chrome_links {
                     .chunks_exact(4)
                     .any(|px| is_otter_wire_bgra_on_black(px[0], px[1], px[2]))
             }) {
-                return Some((width, height, pixels.to_vec(), false));
+                return Some(inspect(width, height, pixels, false));
             }
         }
         if !dib.copy_screen(rect.left, rect.top) {
@@ -94,7 +96,7 @@ mod win32_otter_chrome_links {
                 .chunks_exact(4)
                 .any(|px| is_otter_cyan_bgra_on_screen(px[0], px[1], px[2]))
         })?;
-        Some((width, height, pixels.to_vec(), true))
+        Some(inspect(width, height, pixels, true))
     }
 
     fn resolve_pin_side_ports(
@@ -214,36 +216,32 @@ mod win32_otter_chrome_links {
         };
 
         let drawing_rect = to_chrome_rect(raw_drawing_rect);
-        let mut live_links = Vec::new();
-        if let Some((w, h, bgra, from_screen)) =
-            unsafe { capture_chrome_drawing_bgra(drawing_hwnd, raw_drawing_rect) }
-        {
-            let mut occluders: Vec<ChromeRect> = if from_screen {
-                unsafe { collect_non_otter_occluders(drawing_hwnd, raw_drawing_rect) }
-                    .into_iter()
-                    .map(to_chrome_rect)
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            if from_screen {
-                for pin in &pins {
-                    occluders.push(pin.rect);
+        let live_links = resolve_chrome_links(&pins, drawing_rect, || {
+            with_chrome_drawing_bgra(drawing_hwnd, raw_drawing_rect, |w, h, bgra, from_screen| {
+                let mut occluders: Vec<ChromeRect> = if from_screen {
+                    unsafe { collect_non_otter_occluders(drawing_hwnd, raw_drawing_rect) }
+                        .into_iter()
+                        .map(to_chrome_rect)
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                if from_screen {
+                    for pin in &pins {
+                        occluders.push(pin.rect);
+                    }
                 }
-            }
-            live_links = detect_links_from_wire_bitmap(
-                &pins,
-                drawing_rect,
-                w,
-                h,
-                &bgra,
-                from_screen,
-                &occluders,
-            );
-        }
-        if live_links.is_empty() {
-            live_links = detect_links_from_drawing_hull(&pins, drawing_rect);
-        }
+                detect_links_from_wire_bitmap(
+                    &pins,
+                    drawing_rect,
+                    w,
+                    h,
+                    bgra,
+                    from_screen,
+                    &occluders,
+                )
+            })
+        });
 
         LiveChromeAnalysis {
             link_layer_active: Some(true),
@@ -251,4 +249,59 @@ mod win32_otter_chrome_links {
             port_counts,
         }
     }
+}
+
+#[cfg(any(test, target_os = "windows"))]
+fn resolve_chrome_links(
+    pins: &[ChromePinPorts],
+    drawing_rect: ChromeRect,
+    trace: impl FnOnce() -> Option<Vec<otter_canvas::LiveDesktopLinkObservation>>,
+) -> Vec<otter_canvas::LiveDesktopLinkObservation> {
+    // Both bitmap tracing and the hull fallback require ports on two distinct
+    // pins inside the same padded drawing rectangle. Avoid GDI entirely otherwise.
+    let mut candidates = pins.iter().filter(|pin| {
+        pin.inputs
+            .iter()
+            .chain(&pin.outputs)
+            .any(|&(_, (x, y))| drawing_rect.contains_point(x, y, 8))
+    });
+    if candidates.nth(1).is_none() {
+        return Vec::new();
+    }
+    trace()
+        .filter(|links| !links.is_empty())
+        .unwrap_or_else(|| detect_links_from_drawing_hull(pins, drawing_rect))
+}
+
+#[test]
+fn chrome_trace_skips_unconnectable_pins_and_preserves_hull_fallback() {
+    let rect = ChromeRect {
+        left: 0,
+        top: 0,
+        right: 400,
+        bottom: 100,
+    };
+    let mut pins = [1, 2].map(|window_id| ChromePinPorts {
+        window_id,
+        rect,
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+    });
+    pins[0].outputs = vec![(1, (50, 40)), (2, (60, 40))];
+    pins[1].inputs = vec![(0, (409, 60))];
+    assert!(resolve_chrome_links(&pins, rect, || panic!("unexpected capture")).is_empty());
+    pins[1].inputs = vec![(0, (350, 60))];
+    let fallback = detect_links_from_drawing_hull(&pins, rect);
+    assert_eq!(fallback.len(), 1);
+    assert_eq!(resolve_chrome_links(&pins, rect, || None), fallback);
+    assert_eq!(
+        resolve_chrome_links(&pins, rect, || Some(Vec::new())),
+        fallback
+    );
+    let mut traced = fallback;
+    traced[0].from_port_index = 2;
+    assert_eq!(
+        resolve_chrome_links(&pins, rect, || Some(traced.clone())),
+        traced
+    );
 }

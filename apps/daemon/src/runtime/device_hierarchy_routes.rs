@@ -1,20 +1,20 @@
 // Registry identity -> observed connections. Names and addresses never establish host identity.
 
 // Only the public host fields and device-bound presence leave the registry lock.
-struct HierarchyDevice {
-    id: String,
-    name: String,
-    kind: ManagedDeviceKind,
-    address: String,
-    is_local: bool,
-    enabled: bool,
-    online: bool,
-    last_seen_at: Option<u64>,
-    activity: Option<u64>,
-    otter_connected: Option<bool>,
+pub(crate) struct HierarchyDevice {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) kind: ManagedDeviceKind,
+    pub(crate) address: String,
+    pub(crate) is_local: bool,
+    pub(crate) enabled: bool,
+    pub(crate) online: bool,
+    pub(crate) last_seen_at: Option<u64>,
+    pub(crate) activity: Option<u64>,
+    pub(crate) otter_connected: Option<bool>,
 }
 
-fn hierarchy_devices(device_registry: &SharedDeviceRegistryStore) -> Result<Vec<HierarchyDevice>> {
+pub(crate) fn hierarchy_devices(device_registry: &SharedDeviceRegistryStore) -> Result<Vec<HierarchyDevice>> {
     let mut store = device_registry
         .lock()
         .map_err(|_| anyhow::anyhow!("device registry is unavailable"))?;

@@ -29,6 +29,11 @@ enum RouteResponse {
         content_type: String,
         body: Vec<u8>,
     },
+    SharedBinary {
+        status: u16,
+        content_type: &'static str,
+        body: Arc<Vec<u8>>,
+    },
 }
 
 fn loopback_host_from_authority(authority: &str) -> Option<&str> {
@@ -437,6 +442,11 @@ fn write_route_response_safely(mut stream: TcpStream, response: RouteResponse) {
             content_type,
             body,
         } => write_binary_response(&mut stream, status, &content_type, &body),
+        RouteResponse::SharedBinary {
+            status,
+            content_type,
+            body,
+        } => write_binary_response(&mut stream, status, content_type, &body),
     };
     if let Err(error) = result {
         eprintln!("loom response write failed: {error:#}");

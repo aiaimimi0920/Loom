@@ -19,6 +19,7 @@ const expectedImportOrder = [
   "./styles/account-workspace.css",
   "./styles/settings-shortcuts.css",
   "./styles/settings-panels.css",
+  "./styles/settings-orch.css",
   "./styles/settings-capabilities.css",
   "./styles/devices.css",
   "./styles/walls.css",

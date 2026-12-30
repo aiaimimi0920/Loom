@@ -4,7 +4,9 @@ import { createSingleFlightGate } from "./latestRequest.ts";
 import {
   createOtterCanvasReader,
   DEFAULT_LIVE_CANVAS_TARGET,
+  listOtterCanvasSources,
   readOtterCanvasSnapshot,
+  sameOtterCanvasSources,
   updateOwnedCanvasSnapshot,
 } from "./otterCanvas.ts";
 import { snapshot } from "./otterCanvas.test-fixtures.ts";
@@ -13,6 +15,37 @@ const baseUrl = "http://127.0.0.1:18765";
 const route = "/v1/hook-bridge/canvas";
 const tokenA = "a".repeat(64);
 const tokenB = "b".repeat(64);
+
+test("discovery skips identical source lists but retains picker order, identity and status updates", () => {
+  const local = { id: "device:a", deviceId: "a", name: "A", isLocal: true, online: true, nodeCount: 1 };
+  const remote = { ...local, id: "device:b", deviceId: "b", name: "B", isLocal: false };
+  const desktop = { id: "wall:1", kind: "wall" as const, name: "Wall" };
+  const current = { devices: [local, remote], desktops: [desktop] };
+  assert.ok(sameOtterCanvasSources(current, { devices: [{ ...local }, { ...remote }], desktops: [{ ...desktop }] }));
+  assert.ok(!sameOtterCanvasSources(current, { ...current, devices: [remote, local] }));
+  assert.ok(!sameOtterCanvasSources(current, { ...current, devices: [local] }));
+  assert.ok(!sameOtterCanvasSources(current, { ...current, desktops: [] }));
+  for (const change of [{ id: "device:c" }, { deviceId: "c" }, { name: "C" }, { isLocal: true },
+    { online: false }, { nodeCount: 2 }]) {
+    assert.ok(!sameOtterCanvasSources(current, { ...current, devices: [local, { ...remote, ...change }] }));
+  }
+  for (const change of [{ id: "wall:2" }, { name: "Wall 2" }, { kind: "group" as const }]) {
+    assert.ok(!sameOtterCanvasSources(current, { ...current, desktops: [{ ...desktop, ...change }] }));
+  }
+});
+
+test("malformed discovery is a read failure, not confirmation that the selected target disappeared", async context => {
+  const original = globalThis.fetch;
+  context.after(() => { globalThis.fetch = original; });
+  const device = { id: "device:a", deviceId: "a", name: "A", isLocal: true, online: true, nodeCount: 1 };
+  for (const reply of [null, {}, { devices: "offline" }, { devices: [null] },
+    { devices: [{ ...device, nodeCount: -1 }] }, { devices: [], desktops: [{ id: "x", kind: "bad", name: "A" }] }]) {
+    globalThis.fetch = async () => Response.json(reply);
+    await assert.rejects(listOtterCanvasSources(baseUrl));
+  }
+  globalThis.fetch = async () => Response.json({ devices: [device] });
+  assert.deepEqual(await listOtterCanvasSources(baseUrl), { devices: [device], desktops: [] });
+});
 
 test("browser polling reuses only accepted cursors and applies same-revision changes", async (context) => {
   const original = globalThis.fetch;

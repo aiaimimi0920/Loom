@@ -1,3 +1,5 @@
+include!("checkpoint.rs");
+
 #[test]
 fn unchanged_canvas_reads_share_one_normalized_document() {
     let root = test_root("cache-shared");

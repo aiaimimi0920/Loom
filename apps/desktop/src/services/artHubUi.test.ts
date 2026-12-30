@@ -10,6 +10,7 @@ import {
   filterArtStoreEntries,
   filterToolsByFrameworks,
   frameworkFilterLabel,
+  indexFrameworksForDisplay,
   isLocallyAuthoredTool,
   officialFrameworkDisplayName,
   toggleArtFrameworkFilter,
@@ -221,6 +222,38 @@ test("filters registry Arts by exact framework identity", () => {
   );
   assert.equal(filterToolsByFrameworks(tools, frameworks, new Set()).length, 0);
   assert.equal(filterToolsByFrameworks(tools, frameworks, null).length, tools.length);
+});
+
+test("registry and store keep exact catalog slots distinct from ambiguous aliases and missing selections", () => {
+  const frameworks = [framework("shared", "alpha/shared"), framework("shared"), framework("unique", "beta/unique")];
+  const display = indexFrameworksForDisplay(frameworks);
+  assert.equal(display.get("shared"), frameworks[0]);
+  assert.equal(display.get("beta/unique"), frameworks[2]);
+  const entries = ["shared", "alpha/shared", "unique", "beta/unique", "absent"].map((id) => ({
+    id, name: id, framework: ` ${id} `, description: "", official: true,
+  }));
+  const tools = entries.map(({ id, name, framework }) => ({ id, name, metadata: { dependencies: { framework } } }));
+  assert.equal(filterToolsByFrameworks(tools, frameworks, null), tools);
+  for (const [ids, expected] of [
+    [["alpha/shared", "absent"], ["alpha/shared"]],
+    [["shared", "beta/unique"], ["shared", "unique", "beta/unique"]],
+    [["absent"], []],
+  ]) {
+    const selected = new Set(ids);
+    assert.deepEqual(filterToolsByFrameworks(tools, frameworks, selected).map((tool) => tool.id), expected);
+    assert.deepEqual(filterArtStoreEntries(entries, frameworks, selected, "", true).map((entry) => entry.id), expected);
+  }
+});
+
+test("framework alias resolution scans the catalog independently of the number of matching Arts", () => {
+  let reads = 0;
+  const catalog = [{ ...framework("process", "neuro.official/process"), get id() { ++reads; return "process"; } }];
+  const selected = new Set(["neuro.official/process"]);
+  const entries = Array.from({ length: 100 }, (_, i) => ({ id: `art-${i}`, name: "Art", framework: "process" }));
+  const tools = entries.map((entry) => ({ ...entry, execution: { type: "process" } }));
+  assert.equal(filterToolsByFrameworks(tools, catalog, selected).length, tools.length);
+  assert.equal(filterArtStoreEntries(entries, catalog, selected, "", false).length, entries.length);
+  assert.ok(reads < 20, `Unexpected repeated catalog scans: ${reads}`);
 });
 
 test("recognizes only unpublished locally authored Arts", () => {

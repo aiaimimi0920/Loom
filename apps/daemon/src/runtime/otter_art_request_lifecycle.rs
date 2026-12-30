@@ -41,7 +41,7 @@ impl OtterCanvasPersistError {
 struct OtterCanvasRuntimeNodeState {
     status: String,
     error_message: Option<String>,
-    preview_data_url: Option<String>,
+    preview_data_url: Option<Arc<str>>,
     preview_cache_token: Option<String>,
     result_candidates: Vec<otter_canvas::OtterCanvasResultCandidate>,
     selected_result_index: Option<usize>,
@@ -92,6 +92,7 @@ fn release_shared_image_handles(
 }
 
 fn clear_otter_canvas_runtime_state(shared_images: Option<&SharedImageStoreHandle>) {
+    inline_preview::CACHE.clear();
     if let Ok(mut snapshots) = otter_live_workflow_snapshots().lock() {
         snapshots.clear();
     }
@@ -149,7 +150,8 @@ fn reserve_otter_art_request(
             ))
         }
     };
-    let request_scope = OtterArtRequestScope::new(request.device_id.as_deref(), &request.request_id);
+    let request_scope =
+        OtterArtRequestScope::new(request.device_id.as_deref(), &request.request_id);
     let node_scope = OtterArtNodeScope::new(request.device_id.as_deref(), &request.node_id);
     let request_fingerprint = otter_art_request_fingerprint(request);
     if let Some(terminal) = state.terminal_by_request.get(&request_scope) {
@@ -266,7 +268,8 @@ fn register_otter_art_resource_handles(
     let Ok(mut state) = otter_art_requests().lock() else {
         return false;
     };
-    let request_scope = OtterArtRequestScope::new(request.device_id.as_deref(), &request.request_id);
+    let request_scope =
+        OtterArtRequestScope::new(request.device_id.as_deref(), &request.request_id);
     let node_scope = OtterArtNodeScope::new(request.device_id.as_deref(), &request.node_id);
     let owns_node =
         state.active_by_node.get(&node_scope).map(String::as_str) == Some(&request.request_id);
