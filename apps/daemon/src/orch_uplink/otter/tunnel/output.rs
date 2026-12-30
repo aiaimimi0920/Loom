@@ -159,7 +159,11 @@ impl<'a> Outputs<'a> {
     // and let Drop interrupt its socket without ever joining a blocked POST.
     fn post(&mut self, body: String) -> Option<JoinHandle<bool>> {
         if self.http.is_none() {
-            self.http = Some(client::orch_http_client(&self.target.origin).ok()?);
+            self.http = Some(
+                client::orch_http_client(&self.target.origin)
+                    .ok()?
+                    .into_http(),
+            );
         }
         let http = self.http.clone()?;
         let url = format!("{}/v1/loom-outputs", self.target.hub);

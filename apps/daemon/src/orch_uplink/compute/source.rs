@@ -76,7 +76,7 @@ impl Source {
                 .build()
                 .map_err(|_| err(400, "orch_package_test_origin_invalid"));
         }
-        client::orch_http_client(&self.base)
+        Ok(client::orch_http_client(&self.base)?.into_http())
     }
 }
 

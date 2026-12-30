@@ -113,7 +113,7 @@ async function exerciseOtter() {
   await click("Enable (2)");
   await until(() => !!dialog(), "missing Otter authorization");
   check(dialog()?.textContent?.includes("device-a") && dialog()?.textContent?.includes("device-b")
-    && !dialog()?.textContent?.includes("device-c") && dialog()?.textContent?.includes(origin), "approval scope mixed up");
+    && !dialog()?.textContent?.includes("device-c") && dialog()?.textContent?.split(/\s+/u).some(word => word === origin), "approval scope mixed up");
   document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await until(() => !dialog(), "Escape did not dismiss Otter authorization");
   check(writes.length === 6, "Escape caused a grant");

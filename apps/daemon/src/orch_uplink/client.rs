@@ -1,11 +1,11 @@
-use loom_security::network::{secure_client, OutboundPolicy};
-use reqwest::blocking::Client;
+mod transport;
+use loom_security::network::OutboundPolicy;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use std::io::Read;
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
+pub(super) use transport::{orch_http_client, send_orch_json};
 
 use crate::naccount;
 use crate::SharedDeviceRegistryStore;
@@ -29,10 +29,11 @@ fn now_ms() -> u64 {
 pub(crate) fn validate_audience(raw: &str) -> UplinkResult<String> {
     let parsed =
         reqwest::Url::parse(raw.trim()).map_err(|_| err(400, "orch_uplink_audience_invalid"))?;
-    let allow_loopback = cfg!(test) || naccount::is_loopback_issuer_active();
+    let allow_loopback =
+        cfg!(test) || (cfg!(debug_assertions) && naccount::is_loopback_issuer_active());
     let is_loopback = parsed.scheme() == "http"
         && parsed.host_str() == Some("127.0.0.1")
-        && parsed.port().is_some();
+        && parsed.port().is_some_and(|port| port != 0);
     // IP literals bypass the client's policy-aware DNS resolver.
     if parsed.scheme() == "https"
         && parsed.host_str().is_some_and(|h| {
@@ -54,50 +55,6 @@ pub(crate) fn validate_audience(raw: &str) -> UplinkResult<String> {
         return Err(err(400, "orch_uplink_audience_invalid"));
     }
     Ok(parsed.origin().ascii_serialization())
-}
-
-pub(super) fn orch_http_client(audience: &str) -> UplinkResult<Client> {
-    let allow_http_loopback = audience.starts_with("http://127.0.0.1:");
-    secure_client(
-        "Loom-OrchUplink/1",
-        Duration::from_secs(10),
-        OutboundPolicy {
-            allow_http_loopback,
-            allow_private_networks: false,
-            allowed_domains: vec![],
-            max_redirects: 0,
-        },
-    )
-    .map_err(|_| err(503, "orch_uplink_network_unavailable"))
-}
-
-pub(super) fn send_orch_json(
-    client: &Client,
-    method: &str,
-    url: &str,
-    raw_body: String,
-) -> std::result::Result<(u16, Value), UplinkError> {
-    let req = match method {
-        "POST" => client.post(url),
-        "PUT" => client.put(url),
-        _ => return Err(err(400, "orch_uplink_method_invalid")),
-    }
-    .header("Content-Type", "application/json")
-    .body(raw_body);
-    let response = req
-        .send()
-        .map_err(|_| err(503, "orch_uplink_transport_unconfirmed"))?;
-    let status = response.status().as_u16();
-    let mut bytes = Vec::new();
-    response
-        .take(65_537)
-        .read_to_end(&mut bytes)
-        .map_err(|_| err(503, "orch_uplink_transport_unconfirmed"))?;
-    if bytes.len() > 65_536 {
-        return Err(err(502, "orch_uplink_response_invalid"));
-    }
-    let parsed = serde_json::from_slice::<Value>(&bytes).unwrap_or_else(|_| json!({}));
-    Ok((status, parsed))
 }
 
 fn map_naccount_err(e: naccount::Error) -> UplinkError {
