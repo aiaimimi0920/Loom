@@ -3,7 +3,11 @@ use crate::{request_security_error, ParsedHttpRequest, RouteResponse};
 use std::path::Path;
 
 pub(crate) fn callback_response(root: &Path, request: &ParsedHttpRequest) -> RouteResponse {
-    if request.header("host") != Some("127.0.0.1:8765") {
+    let expected_origin = super::expected_callback_origin();
+    let expected_host = expected_origin
+        .strip_prefix("http://")
+        .unwrap_or("127.0.0.1:8765");
+    if request.header("host") != Some(expected_host) {
         let (status, body) = request_security_error(
             400,
             "naccount_callback_invalid",

@@ -55,6 +55,7 @@ loom_workflow_runtime.workspace = true
 loom_workflow_store.workspace = true
 mio = { version = "1", features = ["net", "os-poll"] }
 reqwest.workspace = true
+rustls.workspace = true
 rand_core.workspace = true
 ring = "=0.17.14"
 serde.workspace = true
@@ -65,6 +66,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tungstenite.workspace = true
 uuid.workspace = true
+webpki-roots = "1.0"
 windows-sys = { workspace = true, features = ["Win32_System_LibraryLoader", "Win32_NetworkManagement_IpHelper"] }
 zip.workspace = true
 

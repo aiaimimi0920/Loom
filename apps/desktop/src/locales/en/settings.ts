@@ -3,11 +3,13 @@
 import { enSettingsCapabilities } from "./settingsCapabilities.ts";
 import { enSettingsCloud } from "./settingsCloud.ts";
 import { enSettingsAi } from "./settingsAi.ts";
+import { enSettingsOrch } from "./settingsOrch.ts";
 
 export const enSettings = {
   ...enSettingsCapabilities,
   ...enSettingsCloud,
   ...enSettingsAi,
+  ...enSettingsOrch,
   "settings.builtin.title": "Global Shortcuts",
   "settings.builtin.action": "Action to bind",
   "settings.builtin.suppress": "Release capture shortcuts in full screen",

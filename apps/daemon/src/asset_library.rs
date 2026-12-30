@@ -22,7 +22,7 @@ pub(crate) fn start_engine_download(
     } else {
         expected_or_max
     };
-    let relay = aria2_relay::Relay::start_model_stream(client, url, max_bytes)
+    let relay = aria2_relay::Relay::start_model_stream(client, url, max_bytes, timeout)
         .map_err(|_| "could not start download engine relay")?;
     let (task, engine) = if aria2_native::native_available() {
         (

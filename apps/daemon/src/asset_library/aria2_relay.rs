@@ -61,6 +61,7 @@ impl Relay {
         client: reqwest::blocking::Client,
         remote: String,
         max_bytes: u64,
+        timeout: Duration,
     ) -> Result<Self> {
         Self::start_with_config(
             client,
@@ -71,7 +72,7 @@ impl Relay {
             RelayConfig {
                 require_zip: false,
                 max_workers: 8,
-                timeout: Duration::from_secs(4 * 3600),
+                timeout,
             },
         )
     }

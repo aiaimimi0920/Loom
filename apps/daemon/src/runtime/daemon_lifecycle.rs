@@ -363,6 +363,10 @@ impl LoomDaemon {
 
         let mut read_stage_result: std::io::Result<()> = Ok(());
         let mut maintenance = periodic_maintenance::start_daemon(Arc::clone(&self.runtime))?;
+        crate::orch_uplink::restore(
+            &self.runtime.control_plane_root,
+            &self.runtime.device_registry,
+        );
         let mut interrupted = None;
         let serve_result: Result<()> = 'serve: loop {
             if stop_requested(&self.shutdown, &mut legacy_stop) {

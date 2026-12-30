@@ -18,6 +18,9 @@ pub(super) fn percent_encode_path_segment(value: &str) -> String {
 pub(super) fn http_get_binary(base_url: &str, path: &str) -> Result<Vec<u8>, String> {
     let (authority, addr) = parse_daemon_http_endpoint(base_url)?;
     let path = normalize_daemon_path(path.to_owned())?;
+    if path.starts_with("/v1/orch-uplink/") {
+        return Err("Orch does not expose raster previews.".to_owned());
+    }
     let authorization = daemon_auth_token_for(base_url)?
         .map(|token| format!("Authorization: Bearer {token}\r\n"))
         .unwrap_or_default();

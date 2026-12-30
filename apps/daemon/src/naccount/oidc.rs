@@ -1,5 +1,7 @@
 //! Discovery and signed ID-token validation for Loom's single trusted issuer.
-use super::{error, now, transport, Result, ISSUER};
+#[cfg(test)]
+use super::ISSUER;
+use super::{active_issuer, error, now, transport, Result};
 use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
 use serde_json::Value;
@@ -30,14 +32,23 @@ pub(super) fn get(url: &str) -> Result<Value> {
 
 impl Provider {
     pub fn discover() -> Result<Self> {
-        Self::parse(&get(&format!("{ISSUER}/.well-known/openid-configuration"))?)
+        let issuer = active_issuer();
+        Self::parse_for(
+            &issuer,
+            &get(&format!("{issuer}/.well-known/openid-configuration"))?,
+        )
     }
 
+    #[cfg(test)]
     fn parse(doc: &Value) -> Result<Self> {
+        Self::parse_for(ISSUER, doc)
+    }
+
+    fn parse_for(issuer: &str, doc: &Value) -> Result<Self> {
         let endpoint = |key: &str| -> Result<String> {
             let raw = doc[key].as_str().ok_or_else(invalid)?;
             let url = reqwest::Url::parse(raw).map_err(|_| invalid())?;
-            if url.origin().ascii_serialization() != ISSUER
+            if url.origin().ascii_serialization() != issuer
                 || !url.username().is_empty()
                 || url.password().is_some()
                 || url.fragment().is_some()
@@ -52,8 +63,8 @@ impl Provider {
                 .as_array()
                 .is_some_and(|values| values.iter().any(|v| v == value))
         };
-        if doc["issuer"] != ISSUER
-            || endpoint("authorization_endpoint")? != format!("{ISSUER}/oauth2/v1/authorize")
+        if doc["issuer"].as_str() != Some(issuer)
+            || endpoint("authorization_endpoint")? != format!("{issuer}/oauth2/v1/authorize")
             || !supports("code_challenge_methods_supported", "S256")
             || !supports("token_endpoint_auth_methods_supported", "none")
             || !supports("id_token_signing_alg_values_supported", "RS256")
@@ -107,16 +118,17 @@ pub(super) fn verified_subject(jwt: &str, client_id: &str, keys: &Value) -> Resu
         key["e"].as_str().ok_or_else(invalid)?,
     )
     .map_err(|_| invalid())?;
+    let issuer = active_issuer();
     let mut validation = Validation::new(Algorithm::RS256);
     validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
     validation.set_audience(&[client_id]);
-    validation.set_issuer(&[ISSUER]);
+    validation.set_issuer(&[issuer.as_str()]);
     validation.leeway = 0;
     let claims = decode::<Claims>(jwt, &key, &validation)
         .map_err(|_| invalid())?
         .claims;
     let time = now();
-    if claims.iss != ISSUER
+    if claims.iss != issuer
         || claims.sub.trim().is_empty()
         || claims.sub.len() > 200
         || claims.iat > time

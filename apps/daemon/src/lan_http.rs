@@ -45,6 +45,7 @@ fn allowed(method: &str, path: &str) -> bool {
             | "/v1/otter/connections/activate"
             | "/v1/otter/connections/disconnect"
             | "/v1/otter/locale-report"
+            | crate::orch_uplink::OTTER_COMPUTE
             | "/v1/otter/shortcut-report"
             | crate::otter_pin_interaction::REPORT
             | crate::otter_visual_wire::ROUTE

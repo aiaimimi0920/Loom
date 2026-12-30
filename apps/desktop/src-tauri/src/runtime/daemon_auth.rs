@@ -35,8 +35,18 @@ pub(super) fn normalize_daemon_auth_token(value: &str, source: &str) -> Result<S
 }
 
 pub(super) fn daemon_auth_token_for(base_url: &str) -> Result<Option<String>, String> {
+    daemon_request_auth_token_for(base_url, false)
+}
+
+pub(super) fn daemon_request_auth_token_for(
+    base_url: &str,
+    local_only: bool,
+) -> Result<Option<String>, String> {
     let profile = connection_store().load_profile()?;
     if profile.mode == loom_local_data::ConnectionMode::Remote {
+        if local_only {
+            return Err("Orch requires a local Loom daemon.".to_owned());
+        }
         return connection_store().load_remote_token_for(base_url);
     }
     // Never attach the local administrator bearer to an arbitrary remote destination.

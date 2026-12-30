@@ -9,6 +9,8 @@ fn cloud_actions_have_bounded_network_budget_without_extending_local_routes() {
     for path in [
         "/v1/naccount/refresh",
         "/v1/naccount/logout",
+        "/v1/orch-uplink/connect",
+        "/v1/orch-uplink/otter-compute",
         "/v1/asset-library/library",
         "/v1/asset-library/resources",
     ] {
@@ -39,12 +41,71 @@ fn cloud_actions_have_bounded_network_budget_without_extending_local_routes() {
         "/v1/asset-library/download/other",
         "/v1/asset-library/install/other",
         "/v1/naccount/unknown",
+        "/v1/orch-uplink/disconnect",
+        "/v1/orch-uplink/compute-enable",
+        "/v1/orch-uplink/compute-status",
+        "/v1/orch-uplink/otter-compute/other",
     ] {
         assert_eq!(
             daemon_action_timeout(path),
             LOOM_DAEMON_DEFAULT_REQUEST_TIMEOUT
         );
     }
+}
+
+#[test]
+fn otter_compute_accepts_exact_local_requests_only() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let _origin = TestDaemonOrigin::bind(&listener);
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let path = "/v1/orch-uplink/otter-compute";
+    assert_eq!(
+        daemon_get_timeout(path),
+        LOOM_DAEMON_DEFAULT_REQUEST_TIMEOUT
+    );
+    let body = serde_json::json!({"action":"enable", "deviceIds":["device-a", "device-b"]});
+    let server = listener.try_clone().unwrap();
+    let requests = thread::spawn(move || {
+        ["GET", "POST"].map(|method| {
+            let (mut stream, _) = server.accept().unwrap();
+            let request = read_test_http_request(&mut stream);
+            write_test_json_response(
+                &mut stream,
+                "200 OK",
+                r#"{"devices":[],"packageConfigured":true}"#,
+            );
+            assert!(request.starts_with(&format!("{method} {path} HTTP/1.1\r\n")));
+            request
+        })
+    });
+    http_get_json(&url, path).unwrap();
+    http_post_json(&url, path, &body).unwrap();
+    let [_, post] = requests.join().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(post.split_once("\r\n\r\n").unwrap().1).unwrap(),
+        body
+    );
+
+    listener.set_nonblocking(true).unwrap();
+    assert!(http_get_binary(&url, path).is_err());
+    assert!(http_delete_json(&url, path, None).is_err());
+    assert!(http_post_json(&url, &format!("{path}?other"), &body).is_err());
+    connection_store()
+        .save_update(
+            loom_local_data::LoomConnectionUpdate {
+                mode: loom_local_data::ConnectionMode::Remote,
+                remote_url: Some(url.clone()),
+                ..Default::default()
+            },
+            &url,
+        )
+        .unwrap();
+    assert!(http_get_json(&url, path).is_err());
+    assert!(http_post_json(&url, path, &body).is_err());
+    assert!(
+        matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
+    );
 }
 
 #[test]

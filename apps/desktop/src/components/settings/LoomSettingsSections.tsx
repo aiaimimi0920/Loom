@@ -3,6 +3,7 @@ import { parsePersistedDisplayLanguage, setLanguage } from "../../i18n/index.ts"
 import { AboutPanel } from "./AboutPanel";
 import { ConnectionModeSettingsPanel } from "./ConnectionModeSettingsPanel";
 import { McpShareSettingsPanel } from "./McpShareSettingsPanel";
+import { OrchComputePanel } from "./orch/OrchComputePanel";
 import { CapabilityExtensionsPanel } from "./capabilities/CapabilityExtensionsPanel";
 import { AiModelSettingsPanel } from "./ai/AiModelSettingsPanel";
 import {
@@ -119,6 +120,7 @@ export function LoomSettingsSections({
           value={draft.network.loom}
           onChange={(patch) => updateNetworkDraft("loom", patch)}
         />
+        <OrchComputePanel baseUrl={baseUrl} online={online && !controller.connectionSwitching} />
       </div>
     );
   }

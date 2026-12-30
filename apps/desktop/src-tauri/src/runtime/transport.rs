@@ -172,6 +172,8 @@ pub(super) fn daemon_action_timeout(path: &str) -> Duration {
     if matches!(
         path,
         "/v1/naccount/start"
+            | "/v1/orch-uplink/connect"
+            | "/v1/orch-uplink/otter-compute"
             | "/v1/naccount/status"
             | "/v1/naccount/refresh"
             | "/v1/naccount/logout"
@@ -204,7 +206,30 @@ pub(super) fn http_request_json_with_timeout(
         _ => return Err("Invalid HTTP method for Loom local service.".to_owned()),
     };
     let path = normalize_daemon_path(path.to_owned())?;
-    let authorization = daemon_auth_token_for(base_url)?
+    let orch = path.strip_prefix("/v1/orch-uplink/");
+    if let Some(route) = orch {
+        if !addr.ip().is_loopback() {
+            return Err("Orch requires a local Loom daemon.".to_owned());
+        }
+        // The desktop controls may read status and change grants, not issue arbitrary
+        // administrative requests through the generic JSON bridge.
+        if !matches!(
+            (method, route),
+            ("GET", "status" | "compute-status" | "otter-compute")
+                | (
+                    "POST",
+                    "connect"
+                        | "disconnect"
+                        | "compute-enable"
+                        | "compute-disable"
+                        | "compute-update"
+                        | "otter-compute"
+                )
+        ) {
+            return Err("Unsupported Orch desktop request.".to_owned());
+        }
+    }
+    let authorization = daemon_request_auth_token_for(base_url, orch.is_some())?
         .map(|token| format!("Authorization: Bearer {token}\r\n"))
         .unwrap_or_default();
     let mut stream = TcpStream::connect_timeout(&addr, LOOM_DAEMON_CONNECT_TIMEOUT)
